@@ -7,6 +7,24 @@ container staging or firmware qualification. Cura printer upload and start
 remain blocked. The dated sections below describe earlier design passes;
 their initial blockers are not the current status.
 
+### Native uniform layer height and direct feed controls
+
+On the qualified plain signed-nozzle path, the normal layer height and the
+first-layer height are independent optional plate values. The installed
+signed nozzle bounds each selected height. The binder derives infill and
+support thickness, support interfaces and raft sizing from the resulting
+height pair without modifying or replacing the signed preset. Omitting a
+value retains that preset's choice. Automatic adaptive layers remain a
+separate plate control; independent per-object layer bands are not mapped.
+
+The plate can also select native outer-wall, inner-wall, sparse-fill and
+travel speeds. Cura keeps its own startup/slow-layer, signed material,
+cooling and limited feed rules. The output audit measures actual positive
+deposition and movement, not just reported configuration. Outer/inner
+wall feeds also apply alongside the corresponding signed exposed-skin wall
+aliases when an exterior pattern is selected. Speed settings are offline
+slice intent only, not firmware or printer submission approval.
+
 ### Native plate density, walls and shell layers
 
 The qualified plain single-tool Workbench exposes plate-wide sparse infill

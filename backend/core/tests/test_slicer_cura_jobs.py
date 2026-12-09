@@ -1292,7 +1292,9 @@ class CuraJobTests(TestCase):
         for key, value in (("sparse_infill_density", float("nan")), ("sparse_infill_density", .2),
                            ("sparse_infill_density", True), ("wall_loops", 0), ("wall_loops", 4.0),
                            ("wall_loops", 13), ("top_shell_layers", -1), ("bottom_shell_layers", 21),
-                           ("initial_bottom_layers", 7), ("infill_line_distance", 1)):
+                           ("initial_bottom_layers", 7), ("infill_line_distance", 1),
+                           ("layer_height", .01), ("initial_layer_print_height", True),
+                           ("outer_wall_speed", float("inf")), ("travel_speed", 301)):
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 validate_nozzle_plate_controls(dict(base, **{key: value}), 1)
 
@@ -1356,6 +1358,55 @@ class CuraJobTests(TestCase):
             print("Signed plate density, Z4 mm: default", default_fill[mid], "70% Lines",
                   dense_fill[mid], "70% Grid with 0% local", grid_fill[mid],
                   "paired inner walls mm", pair_walls[4., b"WALL-INNER"], "skin Z", sorted(closed), flush=True)
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
+    @tag("signed_cura_workbench_controls")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_plate_heights_and_feed_controls_change_only_selected_motion(self):
+        from scripts.check_cura_nozzle_plate_controls import infill_pattern_fixture, layer_and_feed_paths
+        from scripts.check_cura_nozzle_variant import MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY
+
+        self.raw = infill_pattern_fixture()
+        model = self.make_asset(self.owner, "native-layer-and-speed.stl")
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL, variant_path=STOCK_VARIANT,
+                      variant_quality_path=STOCK_VARIANT_QUALITY)
+        with native_transport(recipe) as (receipt, _, _):
+            def native(**settings):
+                controls = {"adhesion": "none", "auto_supports": False, **settings}
+                job = self.create_and_start(cura_selection=recipe, source_receipt=receipt,
+                                            plate_objects=[self.item(model, 0)], plate_controls=controls)
+                result = process_queued_job(job)
+                self.assertEqual(result["status"], "completed", (controls, result))
+                output = self.assert_library_roundtrip(job)
+                self.assertEqual(output.metadata["cura_plate_controls"], controls)
+                with output.file.storage.open(output.file.name, "rb") as stream:
+                    return layer_and_feed_paths(stream.read())
+
+            default, before, before_travel = native()
+            first_only, _, _ = native(initial_layer_print_height=.24)
+            main_only, _, _ = native(layer_height=.16)
+            combined, feeds, travels = native(layer_height=.16, initial_layer_print_height=.24,
+                outer_wall_speed=37, inner_wall_speed=43, sparse_infill_speed=47, travel_speed=131)
+            self.assertEqual(default[:4], [.2, .4, .6, .8])
+            self.assertEqual(first_only[:4], [.24, .44, .64, .84])
+            self.assertEqual(main_only[:4], [.2, .36, .52, .68])
+            self.assertEqual(combined[:4], [.24, .4, .56, .72])
+            for feature, baseline, target in ((b"WALL-OUTER", 30, 37), (b"WALL-INNER", 60, 43),
+                                              (b"FILL", 60, 47), (b"SKIN", 30, 30)):
+                self.assertEqual(before[feature].most_common(1)[0][0], baseline)
+                self.assertEqual(feeds[feature].most_common(1)[0][0], target)
+            self.assertEqual(before_travel.most_common(1)[0][0], 120)
+            self.assertEqual(travels.most_common(1)[0][0], 131)
+            # Native resolution validation uses the exact selected nozzle and fails
+            # closed even though .5 is numerically valid for a larger nozzle.
+            rejected = self.create_and_start(cura_selection=recipe, source_receipt=receipt,
+                plate_objects=[self.item(model, 0)], plate_controls={
+                    "adhesion": "none", "auto_supports": False, "layer_height": .5,
+                })
+            self.assertEqual(process_queued_job(rejected)["status"], "failed")
+            self.assertIsNone(SliceJob.objects.get(pk=rejected, owner=self.owner).output_asset_id)
+            print("Signed main/first heights Z:", default[:4], main_only[:4], first_only[:4], combined[:4],
+                  "feeds mm/s [outer, inner, fill, skin, travel] 37,43,47,30,131", flush=True)
         self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     def test_cura_exterior_surface_controls_reject_shared_skin_or_native_settings(self):

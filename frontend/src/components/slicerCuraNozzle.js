@@ -9,6 +9,12 @@ export const CURA_PLATE_PROCESS = Object.freeze({
   wall_loops: {label: "Plate wall loops", min: 1, max: 12, step: 1},
   top_shell_layers: {label: "Top shell layers", min: 0, max: 20, step: 1},
   bottom_shell_layers: {label: "Bottom shell layers", min: 0, max: 20, step: 1},
+  layer_height: {label: "Layer height (mm)", min: .05, max: .8, step: "any", nozzleBound: true},
+  initial_layer_print_height: {label: "First layer height (mm)", min: .05, max: .8, step: "any", nozzleBound: true},
+  outer_wall_speed: {label: "Outer wall speed (mm/s)", min: 5, max: 150, step: "any"},
+  inner_wall_speed: {label: "Inner wall speed (mm/s)", min: 5, max: 150, step: "any"},
+  sparse_infill_speed: {label: "Sparse infill speed (mm/s)", min: 5, max: 150, step: "any"},
+  travel_speed: {label: "Travel speed (mm/s)", min: 10, max: 300, step: "any"},
 });
 
 export function curaPlateProcess(controls) {

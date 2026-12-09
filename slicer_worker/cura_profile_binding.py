@@ -718,7 +718,7 @@ _NOZZLE_PLATE_COUNT_MAP = {
     "bottom_shell_layers": ("bottom_layers", "initial_bottom_layers"),
 }
 _NOZZLE_PLATE_COUNT_GRAPH = {
-    "wall_line_count": "1 if magic_spiralize else max(1, round((wall_thickness - wall_line_width_0) / wall_line_width_x) + 1) if wall_thickness != 0 else 0",
+    "wall_line_count": _WALL_COUNT_EXPRESSION,
     "top_layers": "math.ceil(round(top_thickness / resolveOrValue('layer_height'), 4))",
     "bottom_layers": "math.ceil(round(bottom_thickness / resolveOrValue('layer_height'), 4))",
     "initial_bottom_layers": "max(0, int(round((bottom_thickness - layer_height_0) / resolveOrValue('layer_height'), 4) + 1))",
@@ -733,6 +733,42 @@ def _nozzle_plate_counts(definitions, train, quality, process):
                    or not quality["values"].keys().isdisjoint(result)):
         raise CuraPlateProcessProfileError("The signed Cura profile needs unqualified wall or shell expressions.")
     return result
+
+
+_NOZZLE_PLATE_HEIGHT_MAP = {"layer_height": "layer_height", "initial_layer_print_height": "layer_height_0"}
+_NOZZLE_PLATE_SPEED_MAP = {
+    "outer_wall_speed": "speed_wall_0", "inner_wall_speed": "speed_wall_x",
+    "sparse_infill_speed": "speed_infill", "travel_speed": "speed_travel",
+}
+_NOZZLE_PLATE_SPEED_GRAPH = {
+    "speed_wall_0": "speed_wall", "speed_wall_x": "speed_wall", "speed_infill": "speed_print",
+    "speed_travel": "150.0 if speed_print < 60 else 250.0 if speed_print > 100 else speed_print * 2.5",
+}
+
+
+def _nozzle_plate_motion(definitions, train, quality, diameter, process, exterior):
+    heights = {target: process[key] for key, target in _NOZZLE_PLATE_HEIGHT_MAP.items() if key in process}
+    # The signed Cura base declares its height warning at 80% of the active
+    # nozzle diameter. Do not alter an unselected preset height to satisfy it.
+    if heights and (any(value > round(.8 * diameter, 5) for value in heights.values())
+                    or not heights.keys() <= quality["values"].keys()):
+        raise CuraPlateProcessProfileError("Choose Cura layer heights no greater than 80% of the signed nozzle diameter.")
+    speeds = {target: process[key] for key, target in _NOZZLE_PLATE_SPEED_MAP.items() if key in process}
+    if speeds:
+        limit_keys = ("machine_max_feedrate_x", "machine_max_feedrate_y")
+        graph = {key: _NOZZLE_PLATE_SPEED_GRAPH[key] for key in speeds}
+        for side in ("roofing", "flooring"):
+            if f"{side}_pattern" in exterior:
+                graph.update({f"{key}_{side}": key for key in speeds if key in ("speed_wall_0", "speed_wall_x")})
+        actual = _effective_properties(definitions, train, (*graph, *limit_keys))
+        if ({key: actual.get(key) for key in graph} != graph
+                or any(type(actual.get(key)) not in (int, float) or not math.isfinite(actual[key])
+                       or actual[key] < max(speeds.values()) for key in limit_keys)):
+            raise CuraPlateProcessProfileError("The selected Cura profile has unqualified speed or feed limits.")
+        # In Cura the exposed roofs/floors can have their own wall feed leaves.
+        # Their signed aliases must continue inheriting our chosen wall speed.
+        speeds.update({key: speeds[alias] for key, alias in graph.items() if key not in speeds and alias in speeds})
+    return heights, speeds
 
 
 def _bind_nozzle_witness(resources, index, version, machine_id, trains, definitions,
@@ -802,28 +838,34 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
     if (expressions != _SHELL_WIDTH_ALIASES
             or not quality["values"].keys().isdisjoint((*_SHELL_WIDTH_ALIASES, "machine_nozzle_size"))):
         raise WorkerError("The selected Cura nozzle needs unqualified shell width expressions.")
+    from backend.core.slicer_cura_preview_contract import cura_plate_process_settings
+
+    process = cura_plate_process_settings(plate_process or {})
+    exterior = _nozzle_exterior_settings(
+        definitions, train, quality, diameter, top_surface_pattern, bottom_surface_pattern,
+    )
+    heights, speeds = _nozzle_plate_motion(definitions, train, quality, diameter, process, exterior)
+    # Keep the audited signed quality and receipt intact. Derive ephemeral
+    # dependent layers, support distances and raft sizing from the chosen height.
+    if heights:
+        quality = {**quality, "values": {**quality["values"], **{key: str(value) for key, value in heights.items()}}}
     raft = _nozzle_raft_settings(definitions, train, quality, diameter) if raft_adhesion else {}
     ironing = (_nozzle_ironing_settings(definitions, train, quality, diameter, ironing_type)
                if ironing_type is not None else {})
     seam = (_nozzle_seam_settings(definitions, train, quality, seam_position)
             if seam_position is not None else {})
-    from backend.core.slicer_cura_preview_contract import cura_plate_process_settings
-
-    process = cura_plate_process_settings(plate_process or {})
     density = process.get("sparse_infill_density")
     surface = _nozzle_surface_settings(definitions, train, quality, diameter, sparse_infill_pattern, density)
     counts = _nozzle_plate_counts(definitions, train, quality, process)
-    plate_pattern = {key: surface[key] for key in ("infill_pattern", "infill_angles", "infill_line_distance",
-                                                    "infill_sparse_density")} if sparse_infill_pattern is not None or density is not None else {}
-    exterior = _nozzle_exterior_settings(
-        definitions, train, quality, diameter, top_surface_pattern, bottom_surface_pattern,
-    )
+    plate_pattern = ({key: surface[key] for key in ("infill_pattern", "infill_angles", "infill_line_distance",
+                                                     "infill_sparse_density")}
+                     if sparse_infill_pattern is not None or density is not None else {})
     raft_overlap = {"layer_0_z_overlap": raft.pop("layer_0_z_overlap")} if raft else {}
     return (
-        {"adhesion_type": "skirt", **raft_overlap, **ironing, **seam, **plate_pattern, **exterior, **counts,
+        {"adhesion_type": "skirt", **raft_overlap, **ironing, **seam, **plate_pattern, **exterior, **counts, **heights, **speeds,
          **({"support_type": "buildplate"} if buildplate_supports else {})},
         {"machine_nozzle_size": diameter, **dict.fromkeys(_SHELL_WIDTH_LEAVES, diameter),
-         **surface, **exterior, **counts,
+         **surface, **exterior, **counts, **heights, **speeds,
          **_nozzle_adhesion_settings(definitions, train, quality, diameter),
          **raft, **ironing, **seam,
          **_nozzle_support_settings(definitions, train, quality, diameter, tree_supports=tree_supports,

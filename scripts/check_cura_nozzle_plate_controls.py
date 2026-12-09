@@ -7,6 +7,7 @@ import json
 from itertools import product
 import math
 import os
+import re
 from pathlib import Path
 import secrets
 from tempfile import TemporaryDirectory
@@ -72,6 +73,40 @@ def exterior_surface_paths(raw):
         path.write_bytes(raw)
         inspect_cura_gcode_tools(path, _observe_flow=observe)
     return dict(skins), dict(surrounding)
+
+
+def layer_and_feed_paths(raw):
+    """Measure native outer-wall layer Z, signed depositing feeds and travel."""
+    layers, extruding = set(), set()
+    speeds, travel = defaultdict(Counter), Counter()
+
+    def wall(tool, a, b, z, feature, extrusion):
+        if feature == b"WALL-OUTER":
+            layers.add(z)
+
+    with TemporaryDirectory(prefix="mv-cura-quality-feed-audit-") as folder:
+        path = Path(folder) / "slice.gcode"
+        path.write_bytes(raw)
+        inspect_cura_gcode_tools(path, _observe_flow=wall, _observe_deposition_line=lambda index, tool: extruding.add(index))
+        layer, feed, feature = -1, None, b""
+        with path.open("rb") as stream:
+            for number, line in enumerate(stream, 1):
+                command = line.strip()
+                if command.startswith(b";LAYER:"):
+                    layer = int(command[7:])
+                if command.startswith(b";TYPE:"):
+                    feature = command[6:]
+                if not re.match(rb"^G0?[01] ", command):
+                    continue
+                if matched := re.search(rb" F([0-9]+(?:[.][0-9]+)?)", command):
+                    feed = round(float(matched[1]) / 60, 3)
+                if layer <= 3:
+                    continue  # Native first-layer feed and slow-layer ramp are intentional.
+                if number in extruding:
+                    speeds[feature][feed] += 1
+                if command.startswith((b"G0 ", b"G00 ")) and (b" X" in command or b" Y" in command):
+                    travel[feed] += 1
+    return sorted(layers), dict(speeds), travel
 
 
 def exterior_orientation(segments):

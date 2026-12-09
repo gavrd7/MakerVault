@@ -243,7 +243,15 @@ CURA_EXTERIOR_SURFACE_OPTIONS = {
     "top_surface_pattern": CURA_TOP_SURFACE_PATTERNS,
     "bottom_surface_pattern": CURA_SURFACE_PATTERNS,
 }
-CURA_PLATE_PROCESS_FIELDS = ("sparse_infill_density", "wall_loops", "top_shell_layers", "bottom_shell_layers")
+CURA_PLATE_HEIGHTS = ("layer_height", "initial_layer_print_height")
+CURA_PLATE_SPEEDS = {
+    "outer_wall_speed": (5, 150), "inner_wall_speed": (5, 150),
+    "sparse_infill_speed": (5, 150), "travel_speed": (10, 300),
+}
+CURA_PLATE_PROCESS_FIELDS = (
+    "sparse_infill_density", "wall_loops", "top_shell_layers", "bottom_shell_layers",
+    *CURA_PLATE_HEIGHTS, *CURA_PLATE_SPEEDS,
+)
 
 
 def cura_plate_process_settings(controls):
@@ -254,6 +262,11 @@ def cura_plate_process_settings(controls):
         value = controls[key]
         if key == "sparse_infill_density":
             value = object_infill_density(value)
+        elif key in CURA_PLATE_HEIGHTS or key in CURA_PLATE_SPEEDS:
+            low, high = (.05, .8) if key in CURA_PLATE_HEIGHTS else CURA_PLATE_SPEEDS[key]
+            if type(value) not in (int, float) or not low <= value <= high:
+                raise ValueError("Cura plate layer height or speed is outside the supported range.")
+            value = round(float(value), 4)
         else:
             low, high = (1, 12) if key == "wall_loops" else (0, 20)
             if type(value) is not int or not low <= value <= high:

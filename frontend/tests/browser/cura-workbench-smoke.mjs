@@ -14,6 +14,9 @@ import {createServer} from "vite";
 const CURA_PLATE_INPUTS = [
   ["sparse_infill_density", "Plate sparse infill (%)"], ["wall_loops", "Plate wall loops"],
   ["top_shell_layers", "Top shell layers"], ["bottom_shell_layers", "Bottom shell layers"],
+  ["layer_height", "Layer height (mm)"], ["initial_layer_print_height", "First layer height (mm)"],
+  ["outer_wall_speed", "Outer wall speed (mm/s)"], ["inner_wall_speed", "Inner wall speed (mm/s)"],
+  ["sparse_infill_speed", "Sparse infill speed (mm/s)"], ["travel_speed", "Travel speed (mm/s)"],
 ];
 
 const {chromium} = await import(process.env.MAKERVAULT_PLAYWRIGHT_MODULE || "playwright-core");

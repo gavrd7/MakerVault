@@ -6,9 +6,9 @@ import unittest
 from unittest.mock import patch
 
 from slicer_worker.cura_profile_binding import (
-    CuraExteriorSurfaceProfileError, CuraInfillPatternProfileError, CuraIroningProfileError, CuraSeamProfileError, CuraTreeProfileError,
+    CuraExteriorSurfaceProfileError, CuraPlateProcessProfileError, CuraInfillPatternProfileError, CuraIroningProfileError, CuraSeamProfileError, CuraTreeProfileError,
     _NOZZLE_INFILL_ANGLES, _NOZZLE_IRON_GRAPH, _NOZZLE_SEAM_GRAPH,
-    _nozzle_exterior_settings, _nozzle_ironing_settings, _nozzle_seam_settings, _nozzle_surface_settings, nozzle_density_settings,
+    _nozzle_exterior_settings, _nozzle_plate_motion, _nozzle_ironing_settings, _nozzle_seam_settings, _nozzle_surface_settings, nozzle_density_settings,
     _NOZZLE_ADHESION_GRAPH, _NOZZLE_SUPPORT_GRAPH, _NOZZLE_SURFACE_ALIASES,
     _NOZZLE_TREE_GRAPH, _NOZZLE_RAFT_GRAPH, _nozzle_raft_settings, _qualified_nozzle_tree,
     _hotend_targets, bind_signed_cura_profiles,
@@ -83,6 +83,19 @@ top_bottom_thickness = =layer_height*5
     def bind(self, **kwargs):
         supplied = {"quality_path": QUALITY, "material_paths": {0: MATERIAL}, **kwargs}
         return bind_signed_cura_profiles(self.root, self.root.name, "model", 1, **supplied)
+
+    def test_plate_height_limits_and_speed_aliases_fail_closed(self):
+        quality = {"values": {"layer_height": ".2", "layer_height_0": ".2"}}
+        heights, speeds = _nozzle_plate_motion({}, {}, quality, .4, {"layer_height": .32}, {})
+        self.assertEqual((heights, speeds), ({"layer_height": .32}, {}))
+        for requested in ({"layer_height": .321}, {"initial_layer_print_height": .4}, {"outer_wall_speed": 37}):
+            with self.subTest(requested=requested), self.assertRaises(CuraPlateProcessProfileError):
+                _nozzle_plate_motion({}, {}, quality, .4, requested, {})
+        with patch("slicer_worker.cura_profile_binding._effective_properties", return_value={
+                "speed_wall_0": "speed_wall", "machine_max_feedrate_x": 500, "machine_max_feedrate_y": 500,
+                "speed_wall_0_flooring": "speed_wall_0"}):
+            self.assertEqual(_nozzle_plate_motion({}, {}, quality, .4, {"outer_wall_speed": 37},
+                             {"flooring_pattern": "concentric"})[1], {"speed_wall_0": 37, "speed_wall_0_flooring": 37})
 
     def test_bounded_native_shell_counts_accept_zero_not_booleans_or_negative_counts(self):
         for key in ("top_layers", "bottom_layers", "initial_bottom_layers"):

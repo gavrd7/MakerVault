@@ -557,12 +557,14 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             if any(scope.get(key) != expected[key] for scope in (settings, tool_settings) for key in keys):
                 raise WorkerError("Cura did not use the requested native exterior surface settings.")
         if plate_process:
-            from .cura_profile_binding import _NOZZLE_PLATE_COUNT_MAP
+            from .cura_profile_binding import _NOZZLE_PLATE_COUNT_MAP, _NOZZLE_PLATE_HEIGHT_MAP, _NOZZLE_PLATE_SPEED_MAP
 
-            counts = (target for field, targets in _NOZZLE_PLATE_COUNT_MAP.items()
-                      if field in plate_process for target in targets)
-            if any(scope.get(key) != profile_binding.settings[key] for key in counts for scope in (settings, tool_settings)):
-                raise WorkerError("Cura did not use the requested native wall or shell counts.")
+            native_keys = {target for field, targets in _NOZZLE_PLATE_COUNT_MAP.items()
+                           if field in plate_process for target in targets}
+            native_keys.update(target for field, target in (_NOZZLE_PLATE_HEIGHT_MAP | _NOZZLE_PLATE_SPEED_MAP).items()
+                               if field in plate_process)
+            if any(scope.get(key) != profile_binding.settings[key] for key in native_keys for scope in (settings, tool_settings)):
+                raise WorkerError("Cura did not use the requested native plate process settings.")
         if sparse_infill_pattern is not None or "sparse_infill_density" in plate_process:
             expected = profile_binding.tools[0]
             for scope in (settings, tool_settings):

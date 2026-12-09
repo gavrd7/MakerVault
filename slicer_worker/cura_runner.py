@@ -122,7 +122,11 @@ _NOZZLE_EXTERIOR_BOUNDS = {
     "roofing_material_flow": (100, 100), "flooring_material_flow": (100, 100),
     "speed_roofing": (1, 250), "speed_flooring": (1, 250),
 }
-_NOZZLE_PATH_BOUNDS = {**_NOZZLE_EXTERIOR_BOUNDS, **_NOZZLE_ADHESION_BOUNDS, **_NOZZLE_SUPPORT_NUMBERS, **_NOZZLE_IRON_NUMBERS,
+_NOZZLE_PLATE_SPEED_BOUNDS = {
+    key: (5, 150) for key in ("speed_wall_0", "speed_wall_x", "speed_infill", "speed_wall_0_roofing",
+                              "speed_wall_x_roofing", "speed_wall_0_flooring", "speed_wall_x_flooring")
+}
+_NOZZLE_PATH_BOUNDS = {**_NOZZLE_PLATE_SPEED_BOUNDS, **_NOZZLE_EXTERIOR_BOUNDS, **_NOZZLE_ADHESION_BOUNDS, **_NOZZLE_SUPPORT_NUMBERS, **_NOZZLE_IRON_NUMBERS,
                        "z_seam_x": (0, 0), "z_seam_y": (10, 1000)}
 CURA_OBJECT_EXTERNAL_FUZZY = {
     "magic_fuzzy_skin_enabled": True,

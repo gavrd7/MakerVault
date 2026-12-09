@@ -1714,17 +1714,19 @@ export default function SlicerPrepareWorkspace({
           </select>
           {curaPreviewMode.supportPlacementBlocked && <small>Choose Everywhere to use this plate configuration.</small>}
         </label>}
-        {Object.entries(CURA_PLATE_PROCESS).map(([key, {label, min, max, step}]) => {
+        {Object.entries(CURA_PLATE_PROCESS).map(([key, {label, min, max, step, nozzleBound}]) => {
           const value = curaPreviewMode.process?.[key];
           if (!curaPreviewMode.adaptiveAvailable && value == null) return null;
+          const maximum = nozzleBound && curaPreviewMode.nozzle
+            ? Math.min(max, Number((.8 * curaPreviewMode.nozzle.diameter_mm).toFixed(5))) : max;
           return <label key={key}>
             {label}
-            <input key={value ?? "profile-default"} aria-label={label} type="number" min={min} max={max}
+            <input key={value ?? "profile-default"} aria-label={label} type="number" min={min} max={maximum}
               step={step} placeholder="Profile default" defaultValue={value ?? ""} disabled={busy || !canEdit}
               onBlur={event => {
                 const raw = event.currentTarget.value;
                 const parsed = curaPlateProcess({[key]: Number(raw)})[key];
-                if (event.currentTarget.validity.badInput || (raw && (parsed == null || !curaPreviewMode.adaptiveAvailable))) {
+                if (event.currentTarget.validity.badInput || (raw && (parsed == null || parsed > maximum || !curaPreviewMode.adaptiveAvailable))) {
                   event.currentTarget.value = value ?? "";
                 } else {
                   onCuraProcess?.(key, raw ? parsed : null);
