@@ -1285,7 +1285,7 @@ profiles and does not qualify those other combinations, other nozzle
 variants, or sending G-code to a printer. K1 Max is not a substitute for
 K1 or K2.
 
-#### Signed non-default nozzle: offline shell, skin and infill evidence
+#### Signed non-default nozzle: offline extrusion and auxiliary geometry
 
 The isolated signed Cura 5.14.0 worker resolves the exact Ender-3
 0.4 and 0.6 mm nozzle resources with matching PLA tool qualities,
@@ -1306,8 +1306,25 @@ is not the reference for the two explicitly bound cubic profiles
 and is not changed by this pass. The signed source receipt and
 selected resource hashes remain in the operator report.
 
+On an unpainted cantilever, normal zigzag supports are confined to the
+overhang. Their equivalent extrusion widths are 0.40/0.60 mm, with
+native 2.00/3.00 mm spacing at the same signed nominal 20% setting.
+The separate support roof has matching equivalent widths on four
+0.20 mm layers from Z=7.20–7.80 mm. A support-only brim remains
+under the overhang when model adhesion is off. Turning supports off
+produces neither support infill nor roof nor support brim.
+
+The signed default skirt uses three first-layer tracks around the
+same cube with a 10 mm nominal gap and a three-layer skirt height.
+Selecting brim yields 20/14 touching first-layer tracks, with
+0.40/0.60 mm equivalent widths, 0.398/0.600 mm spacing and 7.974/8.400 mm outer
+centreline offsets from the outer wall. The control with both supports
+and adhesion off has no auxiliary paths. These tests qualify normal
+support and skirt/brim/none separately for this exact offline stack;
+not trees, rafts, or arbitrary combinations with painting or modifiers.
+
 Wrong or incomplete selectors, arbitrary layer overrides and preview
-transport attempts fail before nozzle selection is admitted. Support,
-adhesion and other nozzle-dependent paths still need native evidence
-before product selection is enabled through Workbench or SliceJobs.
+transport attempts still fail before nozzle selection is admitted.
+Next: verify a receipt-bound selection through the prepared worker and
+normal owner-bound SliceJob, reopened Library output and Workbench.
 This is not printer submission or hardware qualification.

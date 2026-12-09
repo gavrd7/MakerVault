@@ -57,11 +57,13 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             or record["status"] != "baseline_qualified"):
         raise WorkerError("Cura release has no offline candidate approval.")
     nozzle_witness = variant_path is not None or variant_quality_path is not None
-    if nozzle_witness and (_placed_models is not None
+    if nozzle_witness and ((adhesion is not None and adhesion not in ("skirt", "brim", "none"))
+                           or (supports is not None and type(supports) is not bool)
+                           or _placed_models is not None
                            or any(option is not None for option in (
-                               layer_height, infill_density, wall_count, supports, mesh_settings,
+                               layer_height, infill_density, wall_count, mesh_settings,
                                tool_temperatures, tool_retractions, fuzzy_skin, adaptive_layers,
-                               adaptive_variation, adhesion, prime_tower, prime_tower_xy, _placed_tower,
+                               adaptive_variation, prime_tower, prime_tower_xy, _placed_tower,
                                _placed_infill, _placed_brush, _placed_model_brushes,
                            )) or _placed_cutters or _placed_colour or extra_models):
         raise WorkerError("The Cura nozzle witness supports only an offline, unedited one-model fixture.")

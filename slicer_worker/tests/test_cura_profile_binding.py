@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from slicer_worker.cura_profile_binding import (
-    _NOZZLE_SURFACE_ALIASES, _hotend_targets, bind_signed_cura_profiles,
+    _NOZZLE_ADHESION_GRAPH, _NOZZLE_SUPPORT_GRAPH, _NOZZLE_SURFACE_ALIASES, _hotend_targets, bind_signed_cura_profiles,
 )
 from slicer_worker.cura_runner import _checked_literal
 from slicer_worker.cura_resource_manifest import create_cura_resource_manifest
@@ -140,13 +140,15 @@ top_bottom_thickness = =layer_height*5
         variant = "variants/model_0.6.inst.cfg"
         tool_quality = "quality/test/model_0.6_PLA_super.inst.cfg"
         q = self.root / "resources" / QUALITY
-        q.write_text(q.read_text().replace("type = quality", "type = quality\nquality_type = super"))
+        q.write_text(q.read_text().replace("type = quality", "type = quality\nquality_type = super")
+                     + "\nsupport_interface_height = =layer_height*4\n")
         alias = {"line_width": "machine_nozzle_size", "wall_line_width": "line_width",
                  "wall_line_width_0": "wall_line_width", "wall_line_width_x": "wall_line_width"}
         self.write("definitions/fdmprinter.def.json", {
             "version": 2, "name": "Base",
             "settings": {**NATIVE, "infill_sparse_density": {"default_value": 20},
-                         **{k: {"value": v} for k, v in (alias | _NOZZLE_SURFACE_ALIASES).items()}},
+                         **{k: {"value": v} for k, v in (alias | _NOZZLE_SURFACE_ALIASES
+                              | _NOZZLE_ADHESION_GRAPH | _NOZZLE_SUPPORT_GRAPH).items()}},
         })
         variant_contents = """[general]
 definition = model
@@ -184,6 +186,26 @@ material = generic_pla
             self.assertEqual(result.tools[0]["skin_line_width"], .6)
             self.assertEqual(result.tools[0]["infill_line_width"], .6)
             self.assertEqual(result.tools[0]["infill_sparse_thickness"], .12)
+            self.assertEqual(result.settings["adhesion_type"], "skirt")
+            self.assertEqual(result.tools[0]["skirt_line_count"], 3)
+            self.assertEqual(result.tools[0]["brim_line_count"], 14)
+            self.assertEqual(result.tools[0]["support_line_distance"], 3)
+            self.assertEqual(result.tools[0]["support_pattern"], "zigzag")
+            self.assertEqual(result.tools[0]["support_roof_pattern"], "grid")
+            self.assertAlmostEqual(result.tools[0]["support_roof_height"], .48)
+            self.assertAlmostEqual(result.tools[0]["support_bottom_distance"], .24)
+            self.assertNotIn("support_interface_height", result.sources["quality"]["not_mapped"])
+            original_quality = q.read_text()
+            for override, rejection in (
+                ("brim_width = 7.0", "unqualified skirt or brim"),
+                ("support_pattern = grid", "unqualified normal support"),
+            ):
+                q.write_text(original_quality + override + "\n")
+                self.seal()
+                with self.assertRaisesRegex(WorkerError, rejection):
+                    self.bind(**selectors)
+            q.write_text(original_quality)
+            self.seal()
             self.assertEqual(result.sources["nozzle"]["sha256"],
                              hashlib.sha256(variant_file.read_bytes()).hexdigest())
             variant_file.write_text(variant_contents.replace("0.6\n", "0.8\n"))
@@ -209,6 +231,11 @@ material = generic_pla
             _checked_literal("infill_pattern", "grid")
         with self.assertRaises(WorkerError):
             _checked_literal("infill_line_distance", -1)
+        for key, value in (("support_structure", "tree"), ("support_roof_enable", 1),
+                           ("support_initial_layer_line_distance", -1), ("brim_line_count", 1.5),
+                           ("initial_layer_line_width_factor", True), ("support_roof_line_width", "0.6")):
+            with self.subTest(key=key), self.assertRaises(WorkerError):
+                _checked_literal(key, value)
         for width in ("0.6", True, 0, 3, float("nan")):
             with self.subTest(width=width), self.assertRaises(WorkerError):
                 _checked_literal("machine_nozzle_size", width)

@@ -233,6 +233,137 @@ def _nozzle_surface_settings(definitions, train, quality, diameter):
     }
 
 
+_NOZZLE_ADHESION_GRAPH = {
+    "skirt_brim_line_width": "line_width",
+    "initial_layer_line_width_factor": 100.0,
+    "adhesion_type": "'skirt'",
+    "skirt_line_count": 3,
+    "skirt_height": "3 if resolveOrValue('skirt_gap') > 0.0 else 1",
+    "brim_location": "outside",
+    "skirt_gap": 10.0,
+    "skirt_brim_minimal_length": 250,
+    "brim_width": 8.0,
+    "brim_gap": 0,
+    "brim_line_count": (
+        "math.ceil(brim_width / (skirt_brim_line_width * initial_layer_line_width_factor / 100.0))"
+    ),
+}
+
+
+def _nozzle_adhesion_settings(definitions, train, quality, diameter):
+    derived = _effective_properties(definitions, train, _NOZZLE_ADHESION_GRAPH)
+    if derived != _NOZZLE_ADHESION_GRAPH or not quality["values"].keys().isdisjoint(derived):
+        raise WorkerError("The selected Cura nozzle needs unqualified skirt or brim settings.")
+    factor = derived["initial_layer_line_width_factor"]
+    return {
+        "skirt_brim_line_width": diameter,
+        "initial_layer_line_width_factor": factor,
+        "skirt_line_count": derived["skirt_line_count"],
+        "skirt_height": 3 if derived["skirt_gap"] > 0 else 1,
+        "brim_location": derived["brim_location"],
+        "skirt_gap": derived["skirt_gap"],
+        "skirt_brim_minimal_length": derived["skirt_brim_minimal_length"],
+        "brim_width": derived["brim_width"],
+        "brim_gap": derived["brim_gap"],
+        "brim_line_count": math.ceil(derived["brim_width"] / (diameter * factor / 100)),
+    }
+
+
+_NOZZLE_SUPPORT_GRAPH = {
+    "support_structure": "normal",
+    "support_type": "everywhere",
+    "support_line_width": "line_width",
+    "support_infill_rate": "0 if support_enable and support_structure == 'tree' else 20",
+    "support_pattern": "'zigzag'",
+    "support_line_distance": (
+        "0 if support_infill_rate == 0 else (support_line_width * 100) / support_infill_rate * "
+        "(2 if support_pattern == 'grid' else (3 if support_pattern == 'triangles' else 1))"
+    ),
+    "support_initial_layer_line_distance": "support_line_distance",
+    "support_infill_sparse_thickness": "resolveOrValue('layer_height')",
+    "support_angle": "math.floor(math.degrees(math.atan(line_width / 2.0 /layer_height)))",
+    "support_z_distance": "layer_height if layer_height >= 0.16 else layer_height * 2",
+    "support_xy_distance": "wall_line_width_0 * 2",
+    "support_xy_distance_overhang": "wall_line_width_0",
+    "support_offset": "support_line_width + 0.4 if support_structure == 'normal' else 0.0",
+    "support_wall_count": (
+        "1 if support_structure == 'tree' else (1 if (support_pattern == 'grid' or "
+        "support_pattern == 'triangles' or support_pattern == 'concentric') else 0)"
+    ),
+    "support_interface_enable": True,
+    "support_interface_pattern": "'grid'",
+    "support_interface_line_width": "line_width",
+    "support_interface_density": 33.333,
+    "support_interface_height": "layer_height * 4",
+    "support_brim_enable": True,
+    "support_brim_width": 4,
+    "support_brim_line_count": (
+        "round(support_brim_width / (skirt_brim_line_width * initial_layer_line_width_factor / 100.0))"
+    ),
+}
+
+for _side in ("roof", "bottom"):
+    for _key in ("enable", "height", "pattern", "line_width", "density"):
+        _suffix = "interface_enable" if _key == "enable" else f"interface_{_key}"
+        _NOZZLE_SUPPORT_GRAPH[f"support_{_side}_{_key}"] = (
+            f"extruderValue(support_{_side}_extruder_nr, 'support_{_suffix}')"
+        )
+    _NOZZLE_SUPPORT_GRAPH[f"support_{_side}_line_distance"] = (
+        f"0 if support_{_side}_density == 0 else (support_{_side}_line_width * 100) / "
+        f"support_{_side}_density * (2 if support_{_side}_pattern == 'grid' else "
+        f"(3 if support_{_side}_pattern == 'triangles' else 1))"
+    )
+_NOZZLE_SUPPORT_GRAPH.update(
+    support_top_distance=(
+        "extruderValue(support_roof_extruder_nr if support_roof_enable else support_infill_extruder_nr, "
+        "'support_z_distance')"
+    ),
+    support_bottom_distance=(
+        "extruderValue(support_bottom_extruder_nr if support_bottom_enable else support_infill_extruder_nr, "
+        "'support_z_distance') if support_type == 'everywhere' else 0"
+    ),
+)
+
+
+def _nozzle_support_settings(definitions, train, quality, diameter):
+    derived = _effective_properties(definitions, train, _NOZZLE_SUPPORT_GRAPH)
+    values = quality["values"]
+    key = "support_interface_height"
+    if (derived != _NOZZLE_SUPPORT_GRAPH or values.get(key) != "=layer_height*4"
+            or not values.keys().isdisjoint(derived.keys() - {key})):
+        raise WorkerError("The selected Cura nozzle needs unqualified normal support settings.")
+    layer = _profile_number(_literal(values.get("layer_height"), "float"), .04, .8)
+    distance = layer if layer >= .16 else layer * 2
+    result = {
+        "support_structure": "normal",
+        "support_type": "everywhere",
+        "support_line_width": diameter,
+        "support_infill_rate": 20,
+        "support_pattern": "zigzag",
+        "support_line_distance": 5 * diameter,
+        "support_initial_layer_line_distance": 5 * diameter,
+        "support_infill_sparse_thickness": layer,
+        "support_angle": math.floor(math.degrees(math.atan(diameter / (2 * layer)))),
+        "support_top_distance": distance,
+        "support_bottom_distance": distance,
+        "support_xy_distance": 2 * diameter,
+        "support_xy_distance_overhang": diameter,
+        "support_offset": diameter + .4,
+        "support_wall_count": 0,
+        "support_brim_enable": True,
+        "support_brim_line_count": round(derived["support_brim_width"] / diameter),
+    }
+    for side in ("roof", "bottom"):
+        result.update({
+            f"support_{side}_enable": True,
+            f"support_{side}_height": 4 * layer,
+            f"support_{side}_pattern": "grid",
+            f"support_{side}_line_width": diameter,
+            f"support_{side}_line_distance": 200 * diameter / derived["support_interface_density"],
+        })
+    return result
+
+
 def _bind_nozzle_witness(resources, index, version, machine_id, trains, definitions,
                          quality_path, quality, material_paths, variant_path, variant_quality_path):
     expected = _NOZZLE_WITNESS.get((version, machine_id, variant_path)) if isinstance(variant_path, str) else None
@@ -260,7 +391,9 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
         raise WorkerError("The selected Cura nozzle needs unqualified shell width expressions.")
     return (
         {"machine_nozzle_size": diameter, **dict.fromkeys(_SHELL_WIDTH_LEAVES, diameter),
-         **_nozzle_surface_settings(definitions, train, quality, diameter)},
+         **_nozzle_surface_settings(definitions, train, quality, diameter),
+         **_nozzle_adhesion_settings(definitions, train, quality, diameter),
+         **_nozzle_support_settings(definitions, train, quality, diameter)},
         {"resource": variant_path, "sha256": index[variant_path], "diameter_mm": diameter,
          "tool_quality_resource": variant_quality_path, "tool_quality_sha256": index[variant_quality_path]},
     )
@@ -359,6 +492,9 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
         )
         tools[0].update(nozzle_settings)
         sources["nozzle"] = nozzle_source
+        sources["quality"]["not_mapped"].remove("support_interface_height")
+        # The signed Ender-3 expression chooses skirt, not the CLI fallback brim.
+        settings["adhesion_type"] = "skirt"
     if len(beds) > 1:
         raise WorkerError("Selected Cura materials disagree on the one shared bed temperature.")
     if beds:

@@ -10,6 +10,7 @@ from statistics import median
 from tempfile import TemporaryDirectory
 
 from backend.core.slicer_preview import generated_preview
+from scripts.check_cura_brush_preview import _cantilever, _stl
 from scripts.check_cura_native_profiles import _cube_fixture, _startup_targets
 from slicer_worker import combined_service, cura_preview_service as worker
 from slicer_worker.cura_placed_plate import signed_cura_plate
@@ -136,6 +137,135 @@ def _slice(store, receipt, index, plate, mesh, expected_width, **selectors):
             "source_receipt_sha256": receipt, "profile_sources": sources, "surfaces": surfaces}
 
 
+def _auxiliary_paths(output, width, adhesion, supported):
+    """Measure the material actually laid down, not travels or setting echoes."""
+    tracks = defaultdict(list)
+
+    def observe(tool, start, end, z, feature, extrusion):
+        if feature in (b"SUPPORT", b"SUPPORT-INTERFACE", b"SKIRT", b"WALL-OUTER"):
+            _require(tool == 0, "Unexpected tool in the nozzle witness.")
+            tracks[feature].append((start, end, z, extrusion))
+
+    inspect_cura_gcode_tools(output, _observe_flow=observe)
+
+    def long_tracks(rows, length=5):
+        for a, b, z, delta in rows:
+            dist = math.dist(a, b)
+            if dist >= length:
+                yield a, b, z, delta * math.pi * .875**2 / (.2 * dist)
+
+    def prove_width(samples):
+        _require(len(samples) >= 4 and sum(abs(a - width) < .025 for a in samples) >= .9 * len(samples),
+                 f"Expected positive-E paths {width:.2f} mm wide, samples: {samples[:12]}")
+        return round(median(samples), 3)
+
+    report = {}
+    if supported:
+        infill = tracks[b"SUPPORT"]
+        interface = tracks[b"SUPPORT-INTERFACE"]
+        _require(len(infill) >= 500 and len(interface) >= 40, "Cura omitted a support region or roof.")
+        # The centered 20 mm cantilever starts at X=117.5, with the
+        # six-millimetre post ending at X=123.5; distinguish the region
+        # underneath the overhang from the actual print.
+        _require(all(p[0] >= 123.5 and p[0] < 139.5 and p[1] > 115 and p[1] < 140
+                     for rows in (infill, interface) for a, b, z, _ in rows
+                     if z >= .6 for p in (a, b)), "Support escaped the cantilever witness.")
+        roof_layers = sorted({row[2] for row in interface})
+        _require(roof_layers == [7.2, 7.4, 7.6, 7.8], f"Unexpected support interface Z: {roof_layers}")
+        columns = defaultdict(set)
+        heights = []
+        for a, b, z, measured in long_tracks(infill, 15):
+            if .8 <= z <= 6 and 125 <= a[0] <= 137 and abs(a[0] - b[0]) < .002:
+                columns[z].add(round(a[0], 3))
+                heights.append(measured)
+        gaps = [b - a for line in columns.values() for a, b in zip(sorted(line), sorted(line)[1:])
+                if b - a > .15]
+        pitch = width * 5
+        common = Counter(round(x, 2) for x in gaps).most_common(5)
+        _require(len(gaps) >= 60 and sum(abs(d - pitch) < .025 for d in gaps) >= .65 * len(gaps),
+                 f"Missing {pitch:.2f} mm support pitch; observed {common}")
+        report["support"] = {"width_mm": prove_width(heights), "pitch_mm": round(median(gaps), 3),
+                             "paths": len(infill)}
+        report["roof"] = {"width_mm": prove_width([flow for _, _, _, flow in long_tracks(interface)]),
+                          "layers_mm": roof_layers, "paths": len(interface)}
+    else:
+        _require(not tracks[b"SUPPORT"] and not tracks[b"SUPPORT-INTERFACE"], "Supports-off emitted supports.")
+        report["support"] = {"paths": 0}
+    skirt = tracks[b"SKIRT"]  # Cura labels both skirt and brim with this type.
+    if adhesion == "none":
+        # Signed normal supports explicitly retain their own brim even
+        # with model adhesion off. It must stay under the overhang,
+        # separate from the model foot on the left.
+        if supported:
+            _require(len(skirt) > 20 and all(z == .2 and 124 < p[0] < 139
+                                            for a, b, z, _ in skirt for p in (a, b)),
+                     "Unexpected native support-only brim.")
+            report["support_brim"] = {"paths": len(skirt), "first_layer_mm": .2}
+        else:
+            _require(not skirt, "Supports and adhesion off still emitted adhesion paths.")
+        report["adhesion"] = {"model_paths": 0}
+        return report
+
+    layers = sorted({z for _, _, z, _ in skirt})
+    _require(layers == ([.2, .4, .6] if adhesion == "skirt" else [.2]),
+             f"Unexpected {adhesion} layers: {layers}")
+    wall_points = [point for a, b, z, _ in tracks[b"WALL-OUTER"] if z == .2 for point in (a, b)]
+    world_min = min(point[0] for point in wall_points)
+    y_mid = (min(point[1] for point in wall_points) + max(point[1] for point in wall_points)) / 2
+    # Intersect loops with the cube's XY centreline, including slightly
+    # tilted runs introduced by native perimeter simplification.
+    coords = set()
+    for a, b, z, _ in skirt:
+        if z == .2 and min(a[1], b[1]) <= y_mid < max(a[1], b[1]):
+            x = a[0] + (b[0] - a[0]) * (y_mid - a[1]) / (b[1] - a[1])
+            if x < world_min:
+                coords.add(round(x, 3))
+    coords = sorted(coords)
+    spans = [b - a for a, b in zip(coords, coords[1:])]
+    _require(spans and all(abs(d - width) < .025 for d in spans), f"Wrong {adhesion} pitch: {spans}")
+    gap = world_min - coords[-1]
+    spread = coords[-1] - coords[0]
+    if adhesion == "skirt":
+        _require(len(coords) == 3 and 9.8 <= gap <= 10.8, f"Wrong signed skirt count or gap: {coords}, {gap}")
+    else:
+        _require(abs(gap - width) < .03 and len(coords) == math.ceil(8 / width)
+                 and abs(gap + spread - math.ceil(8 / width) * width) < .06,
+                 f"Brim did not touch and surround the cube across the signed ~8 mm extent: {coords}, {gap}")
+    first_layer_flows = [flow for _, _, z, flow in long_tracks(skirt, 3) if z == .2]
+    report["adhesion"] = {
+        "type": adhesion, "paths": len(skirt), "width_mm": prove_width(first_layer_flows),
+        "pitch_mm": round(median(spans), 3), "loop_tracks": len(coords), "layers_mm": layers,
+        "inner_centreline_gap_mm": round(gap, 3), "outer_offset_mm": round(gap + spread, 3),
+    }
+    return report
+
+
+def _verify_auxiliaries(store, receipt):
+    results = {}
+    for width, variant, tool_quality in ((.4, STOCK_VARIANT, STOCK_VARIANT_QUALITY), (.6, VARIANT, VARIANT_QUALITY)):
+        for label, mesh, adhesion, supports in (
+            ("signed_skirt", _cube_fixture(), None, False),
+            ("brim", _cube_fixture(), "brim", False),
+            ("no_adhesion", _cube_fixture(), "none", False),
+            ("normal_support", _stl(_cantilever()), "none", True),
+            ("no_support", _stl(_cantilever()), "none", False),
+        ):
+            with TemporaryDirectory(prefix="makervault-cura-nozzle-aux-") as scratch:
+                (Path(scratch) / "input.stl").write_bytes(mesh)
+                report = run_qualified_cura_offline(
+                    store, VERSION, scratch, machine_id=MACHINE, quality_path=QUALITY,
+                    material_paths={0: MATERIAL}, variant_path=variant, variant_quality_path=tool_quality,
+                    timeout_seconds=45, supports=supports, adhesion=adhesion,
+                )
+                _require(report["source_receipt_sha256"] == receipt, "Auxiliary output lost the signed receipt.")
+                style = adhesion or "skirt"
+                _require(report["controls"]["adhesion_type"] == style, "Wrong signed or selected adhesion type.")
+                results[f"{width}-{label}"] = _auxiliary_paths(
+                    Path(scratch) / "output.gcode", width, style, supports,
+                )
+    return results
+
+
 def _reject(store, receipt, mesh):
     selection = {"machine_id": MACHINE, "quality_path": QUALITY, "material_paths": {0: MATERIAL},
                  "variant_path": VARIANT, "variant_quality_path": VARIANT_QUALITY}
@@ -148,6 +278,8 @@ def _reject(store, receipt, mesh):
         "missing_variant": {"variant_path": None},
         "preview_only": {"_preview_receipt": receipt},
         "manual_layer_override": {"layer_height": .2},
+        "unqualified_raft": {"adhesion": "raft"},
+        "invalid_support_switch": {"supports": "true"},
     }
     rejected = []
     for label, change in cases.items():
@@ -189,9 +321,10 @@ def verify(store):
                      variant_quality_path=VARIANT_QUALITY)
     _require(len({case["gcode_sha256"] for case in (default, stock, variant)}) == 3,
              "The signed nozzle or the cubic profile change had no effect.")
-    return {"candidate_only": True, "scope": "signed-offline-nozzle-surface-witness",
+    return {"candidate_only": True, "scope": "signed-offline-nozzle-witness",
             "version": VERSION, "machine": MACHINE, "default_cli": default, "stock": stock, "variant": variant,
-            "rejects": _reject(store, receipt, mesh), "printer_submission_verified": False}
+            "auxiliaries": _verify_auxiliaries(store, receipt), "rejects": _reject(store, receipt, mesh),
+            "printer_submission_verified": False}
 
 
 if __name__ == "__main__":

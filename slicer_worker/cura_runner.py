@@ -46,6 +46,46 @@ _SIMPLE_SETTINGS = frozenset({
     "wall_line_width_0", "wall_line_width_x", "machine_nozzle_size", "skin_line_width",
     "infill_line_width", "infill_sparse_thickness", "infill_pattern", "infill_line_distance",
 })
+_NOZZLE_ADHESION_BOUNDS = {
+    "skirt_brim_line_width": (.1, 2),
+    "initial_layer_line_width_factor": (1, 200),
+    "skirt_line_count": (0, 20),
+    "skirt_height": (1, 20),
+    "skirt_gap": (0, 30),
+    "skirt_brim_minimal_length": (0, 1000),
+    "brim_width": (0, 30),
+    "brim_gap": (0, 5),
+    "brim_line_count": (0, 100),
+}
+_NOZZLE_SUPPORT_NUMBERS = {
+    "support_line_width": (.1, 2),
+    "support_infill_rate": (0, 100),
+    "support_line_distance": (0, 20),
+    "support_initial_layer_line_distance": (0, 20),
+    "support_infill_sparse_thickness": (.04, .8),
+    "support_angle": (0, 89),
+    "support_top_distance": (0, 2),
+    "support_bottom_distance": (0, 2),
+    "support_xy_distance": (0, 5),
+    "support_xy_distance_overhang": (0, 5),
+    "support_offset": (0, 5),
+    "support_wall_count": (0, 5),
+    "support_brim_line_count": (0, 100),
+    **{f"support_{side}_{key}": bounds
+       for side in ("roof", "bottom")
+       for key, bounds in {"height": (0, 4), "line_width": (.1, 2), "line_distance": (0, 20)}.items()},
+}
+_NOZZLE_ENUMS = {
+    "brim_location": ("outside",),
+    "support_structure": ("normal",),
+    "support_pattern": ("zigzag",),
+    "support_roof_pattern": ("grid",),
+    "support_bottom_pattern": ("grid",),
+}
+_NOZZLE_SUPPORT_FLAGS = frozenset({"support_roof_enable", "support_bottom_enable", "support_brim_enable"})
+_NOZZLE_PATH_BOUNDS = {**_NOZZLE_ADHESION_BOUNDS, **_NOZZLE_SUPPORT_NUMBERS}
+_SIMPLE_SETTINGS |= frozenset(_NOZZLE_PATH_BOUNDS) | frozenset(_NOZZLE_ENUMS) | _NOZZLE_SUPPORT_FLAGS
+
 # CuraEngine CLI supports a mesh-specific -s context after -l.
 # These native geometry roles are exploratory until real cutter and support
 # semantics are confirmed; they are never enabled by the HTTP service.
@@ -61,6 +101,15 @@ def _checked_literal(key, value):
                         (.04, .8) if key == "infill_sparse_thickness" else (.1, 2))
         if type(value) not in (int, float) or not math.isfinite(value) or not lower <= value <= upper:
             raise WorkerError("Cura path width, spacing or height is outside the reviewed literal bounds.")
+    if key in _NOZZLE_PATH_BOUNDS:
+        lower, upper = _NOZZLE_PATH_BOUNDS[key]
+        is_count = key.endswith("_count") or key == "skirt_height"
+        if ((type(value) is not int if is_count else type(value) not in (int, float))
+                or not math.isfinite(value) or not lower <= value <= upper):
+            raise WorkerError("Cura support or adhesion setting is outside the reviewed literal bounds.")
+    if ((key in _NOZZLE_ENUMS and value not in _NOZZLE_ENUMS[key])
+            or (key in _NOZZLE_SUPPORT_FLAGS and type(value) is not bool)):
+        raise WorkerError("Unsupported Cura nozzle witness support setting.")
     if key == "infill_pattern" and value not in ("lines", "cubic"):
         raise WorkerError("Unsupported Cura nozzle witness infill pattern.")
     if type(value) is bool:
