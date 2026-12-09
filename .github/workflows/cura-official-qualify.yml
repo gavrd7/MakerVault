@@ -908,7 +908,7 @@ jobs:
             test_count: 8
           - suite: workbench-motion
             test_tag: signed_cura_workbench_motion
-            test_count: 10
+            test_count: 11
     env:
       CURA_VERSION: '5.14.0'
       TRUSTED_FINGERPRINT: '1889EAED2DB93BF7DFFB3CA6C1A1B91069C4AF59'

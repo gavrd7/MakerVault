@@ -134,6 +134,23 @@ def startup_feeds(raw):
     return feeds, travels
 
 
+def long_wall_flow(raw):
+    """Extrusion per mm of long outer wall on each printed layer."""
+    from statistics import median
+    samples = defaultdict(list)
+
+    def observe(_tool, a, b, z, feature, extrusion):
+        length = math.hypot(b[0] - a[0], b[1] - a[1])
+        if feature == b"WALL-OUTER" and length > 4:
+            samples[z].append(extrusion / length)
+
+    with TemporaryDirectory(prefix="mv-cura-wall-flow-") as folder:
+        path = Path(folder) / "slice.gcode"
+        path.write_bytes(raw)
+        inspect_cura_gcode_tools(path, _observe_flow=observe)
+    return {z: median(values) for z, values in samples.items()}
+
+
 def exterior_orientation(segments):
     return Counter(round(math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) % 180) % 180
                    for a, b, _ in segments if math.hypot(b[0] - a[0], b[1] - a[1]) > 2)

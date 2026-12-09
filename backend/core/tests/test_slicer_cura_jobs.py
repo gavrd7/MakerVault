@@ -299,7 +299,8 @@ class CuraJobTests(TestCase):
                                "ironing_type": "topmost", "seam_position": "rear", "sparse_infill_pattern": "gyroid",
                                "top_surface_pattern": "monotonic_lines", "bottom_surface_pattern": "concentric",
                                "sparse_infill_density": 0, "wall_loops": 4, "top_shell_layers": 0, "bottom_shell_layers": 7,
-                               "support_bottom_z_distance": .4, "support_interface_top_layers": 0}}
+                               "support_bottom_z_distance": .4, "support_interface_top_layers": 0,
+                               "support_interface_bottom_layers": 0, "initial_layer_width_percent": 125}}
         exported = self.project_archive(plates, recipe, options=options)
         self.assertEqual(exported.status_code, 200, exported.content[:200])
         imported = self.import_archive(exported.content)
@@ -322,6 +323,7 @@ class CuraJobTests(TestCase):
         self.assertEqual([saved[key] for key in ("sparse_infill_density", "wall_loops", "top_shell_layers", "bottom_shell_layers")], [0, 4, 0, 7])
         self.assertEqual((saved["top_surface_pattern"], saved["bottom_surface_pattern"]), ("monotonic_lines", "concentric"))
         self.assertEqual((saved["support_bottom_z_distance"], saved["support_interface_top_layers"]), (.4, 0))
+        self.assertEqual((saved["support_interface_bottom_layers"], saved["initial_layer_width_percent"]), (0, 125))
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"bottom_surface_pattern": "monotonic_lines"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"sparse_infill_pattern": "adaptivecubic"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"seam_position": "aligned"}}).status_code, 422)
@@ -1304,7 +1306,9 @@ class CuraJobTests(TestCase):
                            ("support_threshold_angle", 90), ("support_top_z_distance", -1),
                            ("skirt_loops", 0), ("skirt_distance", 31), ("brim_width", 0),
                            ("support_bottom_z_distance", -1), ("support_interface_top_layers", 11),
-                           ("support_interface_top_layers", True), ("support_interface_top_layers", 1.5)):
+                           ("support_interface_top_layers", True), ("support_interface_top_layers", 1.5),
+                           ("support_interface_bottom_layers", False), ("support_interface_bottom_layers", 11),
+                           ("initial_layer_width_percent", 151)):
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 validate_nozzle_plate_controls(dict(base, **{key: value}), 1)
 
@@ -1936,6 +1940,57 @@ class CuraJobTests(TestCase):
             self.assertEqual(floor[roof], low[roof])
             self.assertTrue(tree[bed])
             self.assertEqual(tree[roof], low[roof])
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
+    @tag("signed_cura_workbench_controls", "signed_cura_workbench_motion")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_first_layer_width_and_independent_support_floor(self):
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_nozzle_plate_controls import (
+            infill_pattern_fixture, long_wall_flow, support_and_adhesion_paths,
+            support_interface_planes, support_landing_fixture,
+        )
+        from scripts.check_cura_nozzle_variant import MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY
+
+        self.raw = infill_pattern_fixture()
+        box = self.make_asset(self.owner, "native-first-layer-width.stl")
+        self.raw = support_landing_fixture()
+        bridge = self.make_asset(self.owner, "native-support-floor.stl")
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL,
+                      variant_path=STOCK_VARIANT, variant_quality_path=STOCK_VARIANT_QUALITY)
+        with native_transport(recipe) as (receipt, plate, _):
+            def native(model, **controls):
+                job_id = self.create_and_start(cura_selection=recipe, source_receipt=receipt,
+                                               plate_objects=[self.item(model, 0)], plate_controls=controls)
+                completed = process_queued_job(job_id)
+                self.assertEqual(completed["status"], "completed", (controls, completed))
+                asset = self.assert_library_roundtrip(job_id)
+                self.assertEqual(asset.metadata["cura_plate_controls"], controls)
+                with asset.file.storage.open(asset.file.name, "rb") as file:
+                    return file.read()
+
+            normal = native(box, auto_supports=False, adhesion="brim", brim_width=6)
+            wide = native(box, auto_supports=False, adhesion="brim", brim_width=6, initial_layer_width_percent=125)
+            normal_flow, wide_flow = long_wall_flow(normal), long_wall_flow(wide)
+            self.assertAlmostEqual(wide_flow[.2] / normal_flow[.2], 1.25, delta=.002)
+            self.assertAlmostEqual(wide_flow[1.], normal_flow[1.], delta=.0001)
+            size = [round(support_and_adhesion_paths(raw)[2], 2) for raw in (normal, wide)]
+            self.assertEqual(size, [35.6, 35.5])  # 15x0.4 and 12x0.5 tracks preserve 6 mm nominal brim.
+
+            cave, bed = ("cavity", "SUPPORT-INTERFACE"), ("bed", "SUPPORT-INTERFACE")
+            for structure, count in (("normal", 0), ("normal", 1), ("normal", 4), ("tree", 0), ("tree", 4)):
+                raw = native(bridge, auto_supports=True, adhesion="none", support_structure=structure,
+                             support_interface_bottom_layers=count)
+                preview = generated_preview(raw.decode())
+                self.assertTrue(preview["complete"])
+                self.assertFalse(preview["sampled"])
+                result = support_interface_planes(preview["segments"], (plate.width / 2, plate.depth / 2))
+                floor = sorted(z for z in result[cave] if z < 6)
+                self.assertEqual(floor, [3.4, 3.6, 3.8, 4.][:count])
+                self.assertEqual(sorted(result[bed]), [9.2, 9.4, 9.6, 9.8])
+                self.assertTrue(result["cavity", "SUPPORT"])
+            print("Signed first layer wall flow:", normal_flow[.2], wide_flow[.2],
+                  "brim spans:", size, "support floor: 0/1/4 with bed roof unchanged", flush=True)
         self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     def test_cura_raft_is_a_plate_style_not_a_paint_or_arbitrary_override(self):

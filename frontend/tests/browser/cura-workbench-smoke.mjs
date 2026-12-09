@@ -18,6 +18,7 @@ const CURA_PLATE_INPUTS = [
   ["outer_wall_speed", "Outer wall speed (mm/s)"], ["inner_wall_speed", "Inner wall speed (mm/s)"],
   ["sparse_infill_speed", "Sparse infill speed (mm/s)"], ["travel_speed", "Travel speed (mm/s)"],
   ["initial_layer_speed", "First layer print speed (mm/s)"], ["initial_layer_travel_speed", "First layer travel speed (mm/s)"],
+  ["initial_layer_width_percent", "First layer line width (%)"], ["support_interface_bottom_layers", "Bottom support interface layers"],
   ["support_threshold_angle", "Support overhang angle (°)"], ["support_top_z_distance", "Top support gap (mm)"],
   ["support_bottom_z_distance", "Bottom support gap (mm)"], ["support_interface_top_layers", "Top support interface layers"],
   ["skirt_loops", "Skirt loops"], ["skirt_distance", "Skirt distance (mm)"], ["brim_width", "Brim width (mm)"],

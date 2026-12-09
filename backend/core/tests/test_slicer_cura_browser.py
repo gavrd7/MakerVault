@@ -100,6 +100,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             "adhesion": "brim", "auto_supports": False, "brim_width": 6,
             "support_threshold_angle": 65, "support_top_z_distance": .6,
             "support_bottom_z_distance": .4, "support_interface_top_layers": 6,
+            "support_interface_bottom_layers": 0, "initial_layer_width_percent": 125,
         })
 
     def test_mobile_signed_plate_quality_speed(self):
@@ -528,8 +529,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         self.assertEqual(job.output_asset.metadata["cura_plate_controls"], plate_controls)
                         deposition, support_z, brim_width, _ = support_and_adhesion_paths(downloaded)
                         self.assertEqual(support_z, 0)
-                        self.assertGreater(deposition[b"SKIRT"], 1500)
-                        self.assertAlmostEqual(brim_width, 35.6, delta=.05)
+                        # Wider tracks keep the brim span with fewer native loops.
+                        self.assertAlmostEqual(deposition[b"SKIRT"], 1330.0, delta=.2)
+                        self.assertAlmostEqual(brim_width, 35.5, delta=.05)
                     elif quality_speed:
                         from scripts.check_cura_nozzle_plate_controls import layer_and_feed_paths, startup_feeds
 

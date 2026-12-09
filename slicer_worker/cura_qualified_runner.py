@@ -581,6 +581,10 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                        if field in plate_process}
             if "support_interface_top_layers" in plate_process:
                 derived.update(("support_roof_enable", "support_roof_height"))
+            if "support_interface_bottom_layers" in plate_process:
+                derived.update(("support_bottom_enable", "support_bottom_height"))
+            if "initial_layer_width_percent" in plate_process:
+                derived.update(("initial_layer_line_width_factor", "brim_line_count", "support_brim_line_count"))
             if adhesion == "skirt":
                 if "skirt_distance" in plate_process:
                     derived.update(("skirt_gap", "skirt_height"))

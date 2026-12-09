@@ -17,14 +17,22 @@ bottom layers. This is not a regional shell modifier or a change to other
 objects. Drafts, project archives and private Library results retain the
 selected counts.
 
-### Native support landing gap and top interface layers
+### Native first-layer line-width percentage
+
+On the qualified plain signed-nozzle path, Cura can scale first-layer
+paths by an explicit percentage of their current widths. This does not
+change higher layers or reinterpret the percentage as an absolute width.
+Brim and support brim track counts follow the signed width and spacing
+expressions so a wider track does not widen a selected brim arbitrarily.
+
+### Native support landing gap and independent interface layers
 
 The bottom support gap applies only to support landing on a model. The
 native build-plate-only mode does not land support on models, and neither
 setting moves support that starts on the bed. Cura translates the selected
-top interface count to native interface height at the selected nominal
-layer height. Zero turns off only the top interface; omission retains the
-signed profile and does not enable supports.
+top and bottom interface counts to independent native interface heights
+at the selected nominal layer height. Zero turns off only that interface;
+omission retains the signed profile and does not enable supports.
 
 ### Native overhang support and adhesion dimensions
 

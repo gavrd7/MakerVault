@@ -267,12 +267,13 @@ CURA_PLATE_SPEEDS = {
 }
 CURA_PLATE_SUPPORT_ADHESION = {
     "support_threshold_angle": (0, 89), "support_top_z_distance": (0, 2),
-    "support_bottom_z_distance": (0, 2),
+    "support_bottom_z_distance": (0, 2), "initial_layer_width_percent": (80, 150),
     "brim_width": (.1, 30), "skirt_distance": (0, 30),
 }
 CURA_PLATE_PROCESS_FIELDS = (
     "sparse_infill_density", "wall_loops", "top_shell_layers", "bottom_shell_layers",
-    "skirt_loops", "support_interface_top_layers", *CURA_PLATE_HEIGHTS, *CURA_PLATE_SPEEDS, *CURA_PLATE_SUPPORT_ADHESION,
+    "skirt_loops", "support_interface_top_layers", "support_interface_bottom_layers",
+    *CURA_PLATE_HEIGHTS, *CURA_PLATE_SPEEDS, *CURA_PLATE_SUPPORT_ADHESION,
 )
 
 
@@ -291,7 +292,8 @@ def cura_plate_process_settings(controls):
             value = round(float(value), 4)
         else:
             low, high = {
-                "wall_loops": (1, 12), "skirt_loops": (1, 20), "support_interface_top_layers": (0, 10),
+                "wall_loops": (1, 12), "skirt_loops": (1, 20),
+                "support_interface_top_layers": (0, 10), "support_interface_bottom_layers": (0, 10),
             }.get(key, (0, 20))
             if type(value) is not int or not low <= value <= high:
                 raise ValueError("Cura plate process counts must be within the supported whole-number range.")

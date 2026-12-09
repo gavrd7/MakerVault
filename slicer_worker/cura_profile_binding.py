@@ -347,8 +347,8 @@ def _nozzle_adhesion_settings(definitions, train, quality, diameter, process=Non
     derived = _effective_properties(definitions, train, _NOZZLE_ADHESION_GRAPH)
     if derived != _NOZZLE_ADHESION_GRAPH or not quality["values"].keys().isdisjoint(derived):
         raise WorkerError("The selected Cura nozzle needs unqualified skirt or brim settings.")
-    factor = derived["initial_layer_line_width_factor"]
     process = process or {}
+    factor = process.get("initial_layer_width_percent", derived["initial_layer_line_width_factor"])
     gap = process.get("skirt_distance", derived["skirt_gap"]) if adhesion_mode == "skirt" else derived["skirt_gap"]
     width = process.get("brim_width", derived["brim_width"]) if adhesion_mode == "brim" else derived["brim_width"]
     exact_loops = adhesion_mode == "skirt" and "skirt_loops" in process
@@ -626,7 +626,8 @@ def _nozzle_support_settings(definitions, train, quality, diameter, *, tree_supp
         "support_offset": diameter + .4,
         "support_wall_count": 0,
         "support_brim_enable": True,
-        "support_brim_line_count": round(derived["support_brim_width"] / diameter),
+        "support_brim_line_count": round(derived["support_brim_width"] /
+                                         (diameter * process.get("initial_layer_width_percent", 100) / 100)),
     }
     for side in ("roof", "bottom"):
         result.update({
@@ -636,9 +637,11 @@ def _nozzle_support_settings(definitions, train, quality, diameter, *, tree_supp
             f"support_{side}_line_width": diameter,
             f"support_{side}_line_distance": 200 * diameter / derived["support_interface_density"],
         })
-    if "support_interface_top_layers" in process:
-        top_layers = process["support_interface_top_layers"]
-        result.update(support_roof_enable=top_layers > 0, support_roof_height=top_layers * layer)
+    for side, field in (("roof", "support_interface_top_layers"), ("bottom", "support_interface_bottom_layers")):
+        if field in process:
+            count = process[field]
+            result[f"support_{side}_enable"] = count > 0
+            result[f"support_{side}_height"] = count * layer
     if tree_supports:
         # Cura's tree body uses its walls rather than the normal support
         # grid. Mesh-local enable can request trees even when the plate

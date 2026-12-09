@@ -1735,7 +1735,8 @@ export default function SlicerPrepareWorkspace({
               }} />
             {adhesion && adhesion !== curaPreviewMode.adhesion && <small>Applies only to {adhesion}.</small>}
             {modelLanding && <small>Applies to supports that start on a model, not on the bed.</small>}
-            {key === "support_interface_top_layers" && <small>Uses Cura's nominal layer height. Zero disables only the top interface.</small>}
+            {["support_interface_top_layers", "support_interface_bottom_layers"].includes(key) &&
+              <small>Uses Cura's nominal layer height. Zero disables only this interface.</small>}
             {!curaPreviewMode.adaptiveAvailable && <small>Clear this value to use Profile default on this plate.</small>}
           </label>;
         })}
