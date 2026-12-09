@@ -1417,3 +1417,28 @@ owner-bound SliceJobs with original G-code in the private Library.
 This does not qualify other paint types, multi-model paint, extra modifiers
 or global adhesion overrides on these explicit nozzles. No printer
 submission or hardware qualification is granted.
+
+
+#### Prepared plain-plate automatic supports and model adhesion
+
+A separate authenticated plate-controls scope adds normal automatic
+supports and Cura's own Skirt, Brim and None choices on one unpainted,
+unmodified model using either of the signed Ender-3 0.4/0.6 mm nozzle
+recipes above. Official native Cura, not a geometric workaround,
+generates and combines the paths. Workbench and private SliceJobs retain
+the choices with the selected nozzle; portable recipes keep them as
+advisory settings until the exact signed source is selected again.
+Cura's separate first-layer support brim can remain even with model
+adhesion set to None. Supports turned on need not generate supports
+when a model has no qualifying overhang.
+
+On a cube and a prepared cantilever, native Skirt used three tracks on
+three layers and native Brim surrounded the model on the first layer
+(20/14 tracks at 0.40/0.60 mm). With normal supports, the cantilever's
+roof retained four 0.20 mm layers. Setting model adhesion to None left
+only a separate brim below the supports (40/28 extrusion moves); turning
+both off removed all those paths. All six support/adhesion combinations
+on each fixture and each signed nozzle were checked for actual deposition.
+All original plain and painted scopes retain their own behavior. This does
+not qualify automatic supports/adhesion with paint, more than one model,
+other modifiers, trees, rafts or physical printer submission.

@@ -20,7 +20,8 @@ from .slicer_cura_preview_contract import (
     PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, MULTI_MODEL_BRUSH_SCOPE,
     CURA_TOWER_FOOTPRINT_MM, dual_model_tools, infill_brush_qualified, preview_machine, preview_selection, preview_tower_position,
     MAX_CURA_NOZZLE_MODELS, MAX_NOZZLE_OPTIONS, NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS,
-    preview_nozzle_provenance, preview_nozzle_recipe, preview_nozzle_selection, validate_nozzle_brush_intent,
+    NOZZLE_CONTROLS_SCOPE, preview_nozzle_provenance, preview_nozzle_recipe, preview_nozzle_selection,
+    validate_nozzle_brush_intent, validate_nozzle_plate_controls,
 )
 from .slicer_engine_installer_client import installer_request
 from .slicer_execution import _read_owned_file, approved_worker_image
@@ -470,7 +471,7 @@ class CuraPlateRejected(ValueError):
 
 
 def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brush=None,
-                       expected_nozzle=None, _return_gcode=False):
+                       expected_nozzle=None, plate_controls=None, _return_gcode=False):
     # Require the exact paired worker image, the same configuration boundary
     # as native production jobs. The preview is not an active engine approval.
     image, digest = approved_worker_image()
@@ -490,6 +491,10 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
         preview_nozzle_provenance(selection, expected_nozzle)
     elif expected_nozzle is not None:
         raise ValueError("Missing signed Cura nozzle recipe.")
+    if plate_controls is not None:
+        if not nozzle or brush is not None:
+            raise ValueError("Cura plate controls require one plain signed nozzle model.")
+        plate_controls = validate_nozzle_plate_controls(plate_controls, len(raw))
     dual = "tools" in selection
     if dual and not placed:
         raise ValueError("Dual-tool Cura preview requires prepared models.")
@@ -519,7 +524,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
                               or (brush_infill and (brush[2] not in INFILL_BRUSH_SCOPES
                                                     or (brush[2] == "seam" and brush[3])))):
         raise ValueError("This Cura brush and modifier combination is not qualified.")
-    scope = (NOZZLE_BRUSH_SCOPES[brush[2]] if nozzle and brush is not None else NOZZLE_PLACED_SCOPE if nozzle else COLOUR_PAIR_PLACED_SCOPE if colour_pair else MULTI_MODEL_BRUSH_SCOPE if multi_brush else SEAM_MIXED_PLACED_SCOPE if brush_infill and cutters
+    scope = (NOZZLE_CONTROLS_SCOPE if plate_controls is not None else NOZZLE_BRUSH_SCOPES[brush[2]] if nozzle and brush is not None else NOZZLE_PLACED_SCOPE if nozzle else COLOUR_PAIR_PLACED_SCOPE if colour_pair else MULTI_MODEL_BRUSH_SCOPE if multi_brush else SEAM_MIXED_PLACED_SCOPE if brush_infill and cutters
              else SEAM_CUTTER_PLACED_SCOPE if brush is not None and cutters
              else INFILL_BRUSH_SCOPES[brush[2]] if brush_infill
              else COLOUR_PLACED_SCOPE if colour else BRUSH_PLACED_SCOPE if brush is not None
@@ -555,6 +560,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
                           "png": base64.b64encode(brush[1]).decode("ascii"),
                           **({"auto_supports": brush[3]} if "support" in brush[2] or not colour else {})}
     payload = dict(selection, scope=scope, receipt=receipt, **files)
+    if plate_controls is not None:
+        payload["plate_controls"] = plate_controls
     with _session() as session, session.post(
             url + PREVIEW_PATH, json=payload, headers={"Authorization": "Bearer " + token},
             timeout=(3, 85), allow_redirects=False, stream=True) as response:
@@ -583,7 +590,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             raise CuraPlateRejected("Move the Cura prime tower clear of models and excluded bed edges.")
         if placed and isinstance(data, dict) and data.get("reason") == "cura-plate-placement":
             if nozzle:
-                raise CuraPlateRejected("Move the model, Cura skirt and any supports clear of the bed edges and exclusion zones.")
+                raise CuraPlateRejected("Move the model, Cura skirt or brim, and any supports clear of the bed edges and exclusion zones.")
             raise CuraPlateRejected("Move the models within Cura’s signed build volume and away from excluded bed edges.")
         raise ValueError("The worker could not build this Cura preview.")
     if (not isinstance(data, dict) or data.get("scope") != scope
@@ -595,11 +602,16 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
         raise ValueError("Invalid Cura preview result.")
     if nozzle and preview_nozzle_provenance(selection, data.get("nozzle")) != expected_nozzle:
         raise ValueError("The Cura worker returned a different signed nozzle recipe.")
+    if (plate_controls is not None and validate_nozzle_plate_controls(data.get("plate_controls"), len(raw))
+            != plate_controls):
+        raise ValueError("The Cura worker did not confirm the requested plate controls.")
     gcode = base64.b64decode(data["gcode"], validate=True)
     if (not 0 < len(gcode) <= MAX_GCODE_BYTES or b"\0" in gcode
             or hashlib.sha256(gcode).hexdigest() != data.get("gcode_sha256")):
         raise ValueError("Cura preview output integrity check failed.")
     preview = generated_preview(gcode.decode("utf-8", errors="strict"))
+    if plate_controls is not None:
+        preview["cura_plate_controls"] = plate_controls
     if nozzle:
         preview["cura_nozzle"] = data["nozzle"]
         if len(raw) > 1:
@@ -754,6 +766,7 @@ def cura_slice_preview(request):
         if not isinstance(values, dict) or set(values) not in (
                 NOZZLE_RECIPE_FIELDS | {"plate_objects", "source_receipt"},
                 NOZZLE_RECIPE_FIELDS | {"plate_objects", "source_receipt", "brush"},
+                NOZZLE_RECIPE_FIELDS | {"plate_objects", "source_receipt", "plate_controls"},
                 fields | {"asset_id"}, fields | {"plate_objects"},
                 fields | {"plate_objects", "negative_volumes", "infill_volume"},
                 fields | {"plate_objects", "negative_volumes"},
@@ -798,6 +811,10 @@ def cura_slice_preview(request):
                     if receipt != values["source_receipt"]:
                         raise ValueError("The signed Cura source changed. Choose the version and profiles again.")
                     modifiers["expected_nozzle"] = _approved_nozzle(selection, receipt)
+                    if "plate_controls" in values:
+                        modifiers["plate_controls"] = validate_nozzle_plate_controls(
+                            values["plate_controls"], len(values["plate_objects"]),
+                        )
                 if dual:
                     selection["tools"] = _ordered_tool_assignments(
                         values["plate_objects"], values["tool_assignments"], require_both="prime_tower" in values,

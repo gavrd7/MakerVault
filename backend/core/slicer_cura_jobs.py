@@ -16,11 +16,13 @@ from .slicer_cura_preview_contract import (
     COLOUR_INFILL_UNQUALIFIED, CURA_TOWER_FOOTPRINT_MM, MAX_CURA_CUTTERS, MAX_PLATE_MODELS, PREVIEW_OPT_IN, SHA256,
     dual_model_tools, infill_brush_qualified, preview_selection, preview_tower_position,
     MAX_CURA_NOZZLE_MODELS, NOZZLE_RECIPE_FIELDS, preview_nozzle_provenance, preview_nozzle_recipe, validate_nozzle_brush_intent,
+    validate_nozzle_plate_controls,
 )
 
 CURA_JOBS_OPT_IN = "MAKERVAULT_CURA_OFFLINE_JOBS"
 _SCOPE = "cura-offline-job-v1"
 _NOZZLE_SCOPE = "cura-offline-nozzle-job-v1"
+_NOZZLE_CONTROLS_JOB_SCOPE = "cura-offline-nozzle-plate-controls-job-v1"
 _NOZZLE_BRUSH_JOB_SCOPES = {
     "seam": "cura-offline-nozzle-seam-job-v1",
     "support": "cura-offline-nozzle-support-job-v1",
@@ -140,7 +142,7 @@ def create_cura_draft(user, data):
     optional = {"plate_label", "source_receipt"}
     if (not isinstance(data, dict)
             or set(data) - optional not in (fields, fields | {"plate_volumes"}, fields | {"brush"},
-                                 fields | {"brush", "plate_volumes"},
+                                 fields | {"brush", "plate_volumes"}, fields | {"plate_controls"},
                                  fields | {"brush", "plate_volumes", "prime_tower"},
                                  fields | {"brush", "prime_tower"}, fields | {"tool_assignments"},
                                  fields | {"tool_assignments", "prime_tower"})
@@ -169,6 +171,11 @@ def create_cura_draft(user, data):
     edited = "plate_volumes" in data
     painted = "brush" in data
     nozzle = None
+    controls = None
+    if "plate_controls" in data:
+        if "variant_path" not in selection or not isinstance(rows, list):
+            raise ValueError("The Cura plate controls require the signed nozzle selection.")
+        controls = validate_nozzle_plate_controls(data["plate_controls"], len(rows))
     if "variant_path" in selection:
         if (expected_receipt is None or not isinstance(rows, list) or not 1 <= len(rows) <= MAX_CURA_NOZZLE_MODELS
                 or edited or "tool_assignments" in data or "prime_tower" in data
@@ -223,7 +230,8 @@ def create_cura_draft(user, data):
         else:
             raise ValueError("This Cura profile does not qualify the selected painting and modifier combination.")
     elif nozzle is not None:
-        scope = _NOZZLE_BRUSH_JOB_SCOPES[intent["mode"]] if painted else _NOZZLE_SCOPE
+        scope = (_NOZZLE_BRUSH_JOB_SCOPES[intent["mode"]] if painted else
+                 _NOZZLE_CONTROLS_JOB_SCOPE if controls is not None else _NOZZLE_SCOPE)
     else:
         scope = _BRUSH_SCOPE if painted else _VOLUME_SCOPE if edited else _SCOPE
     asset = FileAsset.objects.filter(
@@ -243,6 +251,7 @@ def create_cura_draft(user, data):
                              "selection": selection, "receipt": receipt,
                              "prepared_sha256": _model_digests(models),
                              **({"nozzle": nozzle} if nozzle is not None else {}),
+                             **({"plate_controls": controls} if controls is not None else {}),
                              **({"volume_sha256": _volume_digest(modifiers)} if edited else {}),
                              **({"brush": intent, "brush_sha256": _brush_digest(brush, tower)} if painted else {}),
                              **({"tools": tools} if assign_tools else {}),
@@ -260,7 +269,8 @@ def save_cura_plate_batch(user, data):
     )
 
     common_fields = {"engine", "printer_id", "cura_selection", "source_receipt"}
-    plate_fields = {"plate_label", "plate_objects", "plate_volumes", "brush", "tool_assignments", "prime_tower"}
+    plate_fields = {"plate_label", "plate_objects", "plate_volumes", "brush", "tool_assignments", "prime_tower",
+                    "plate_controls"}
     if (not isinstance(data, dict) or set(data) != common_fields | {"plates", "start"}
             or data["engine"] != "cura" or type(data["start"]) is not bool
             or not isinstance(data["plates"], list) or not 1 <= len(data["plates"]) <= 8
@@ -318,15 +328,18 @@ def validate_cura_job(job):
     base = {"workflow", "plate_objects", "save_gcode_to_library", "cura_offline"}
     identity = {"scope", "selection", "receipt", "prepared_sha256"}
     edited = "plate_volumes" in settings
-    nozzle_scope = isinstance(private, dict) and private.get("scope") in (_NOZZLE_SCOPE, *_NOZZLE_BRUSH_JOB_SCOPES.values())
-    nozzle_painted = nozzle_scope and private["scope"] != _NOZZLE_SCOPE
+    scope = private.get("scope") if isinstance(private, dict) else None
+    nozzle_controls = scope == _NOZZLE_CONTROLS_JOB_SCOPE
+    nozzle_painted = scope in _NOZZLE_BRUSH_JOB_SCOPES.values()
+    nozzle_scope = scope == _NOZZLE_SCOPE or nozzle_controls or nozzle_painted
     painted = isinstance(private, dict) and private.get("scope") in (
         *_NOZZLE_BRUSH_JOB_SCOPES.values(), _BRUSH_SCOPE, *_MODEL_BRUSH_SCOPES, *_BRUSH_VOLUME_SCOPES,
     )
     mixed = edited and painted
     model_brushes = painted and private["scope"] in _MODEL_BRUSH_SCOPES
     brush_fields = identity | {"brush", "brush_sha256"}
-    valid_private = (((brush_fields if nozzle_painted else identity) | {"nozzle"},) if nozzle_scope and not edited else
+    valid_private = (((brush_fields if nozzle_painted else identity) | {"nozzle"}
+                      | ({"plate_controls"} if nozzle_controls else set()),) if nozzle_scope and not edited else
                      (brush_fields | {"volume_sha256"},) if mixed else
                      (brush_fields, brush_fields | {"prime_tower"}) if painted else
                      (identity | {"volume_sha256"},) if edited else
@@ -337,7 +350,7 @@ def validate_cura_job(job):
             or not isinstance(private, dict) or set(private) not in valid_private
             or (private["scope"] not in _BRUSH_VOLUME_SCOPES if mixed
                 else not model_brushes and private["scope"] != (
-                    private["scope"] if nozzle_painted else _NOZZLE_SCOPE if nozzle_scope else
+                    private["scope"] if nozzle_painted or nozzle_controls else _NOZZLE_SCOPE if nozzle_scope else
                     _BRUSH_SCOPE if painted else _VOLUME_SCOPE if edited else _SCOPE))
             or not isinstance(private["receipt"], str)
             or not SHA256.fullmatch(private["receipt"])
@@ -352,6 +365,8 @@ def validate_cura_job(job):
         raise ValueError("Invalid saved Cura nozzle plate.")
     diameter = Decimal("0.40")
     if nozzle_scope:
+        if nozzle_controls:
+            validate_nozzle_plate_controls(private["plate_controls"], len(rows))
         if nozzle_painted:
             validate_nozzle_brush_intent(private["brush"], len(rows))
             if _NOZZLE_BRUSH_JOB_SCOPES[private["brush"]["mode"]] != private["scope"]:
@@ -427,6 +442,8 @@ def execute_cura_job(job):
         raise ValueError("The signed Cura nozzle recipe changed; create a new slice.")
     rows = job.settings["plate_objects"]
     modifiers = {"expected_nozzle": expected_nozzle} if expected_nozzle is not None else {}
+    if "plate_controls" in private:
+        modifiers["plate_controls"] = private["plate_controls"]
     mixed = private["scope"] in _BRUSH_VOLUME_SCOPES
     if mixed or private["scope"] in (*_NOZZLE_BRUSH_JOB_SCOPES.values(), _BRUSH_SCOPE, *_MODEL_BRUSH_SCOPES):
         if private["scope"] in _SEAM_CUTTER_SCOPES:
@@ -466,4 +483,5 @@ def execute_cura_job(job):
         return store_generated_gcode(job.pk, raw, cura_visualisation={
             "bed_size_mm": bed["size_mm"], "tool_offsets": offsets,
         })
-    return store_generated_gcode(job.pk, output, **({"cura_nozzle": expected_nozzle} if expected_nozzle is not None else {}))
+    return store_generated_gcode(job.pk, output, **({"cura_nozzle": expected_nozzle} if expected_nozzle is not None else {}),
+                                 **({"cura_plate_controls": private["plate_controls"]} if "plate_controls" in private else {}))

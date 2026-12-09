@@ -294,7 +294,8 @@ class CuraJobTests(TestCase):
                       variant_quality_path="quality/vendor/pla.inst.cfg")
         item = self.item(self.asset, 12)
         plates = [{"id": "plate-a", "name": "Shell", "objects": [item], "volumes": []}]
-        exported = self.project_archive(plates, recipe)
+        options = {"plate-a": {"auto_supports": True, "adhesion": "none"}}
+        exported = self.project_archive(plates, recipe, options=options)
         self.assertEqual(exported.status_code, 200, exported.content[:200])
         imported = self.import_archive(exported.content)
         self.assertEqual(imported.status_code, 201, imported.content)
@@ -302,6 +303,10 @@ class CuraJobTests(TestCase):
         self.assertEqual(imported.json()["configuration"]["cura_project"]["receipt"], RECEIPT)
         self.assertEqual(self.project_archive(plates, dict(recipe, variant_quality_path=None)).status_code, 422)
         self.assertEqual(self.project_archive(plates, dict(recipe, material_2=recipe["material"])).status_code, 422)
+        saved = imported.json()["configuration"]["cura_project"]["plate_options"]["plate-a"]
+        self.assertEqual((saved["adhesion"], saved["auto_supports"]), ("none", True))
+        self.assertEqual(self.project_archive(plates, options=options).status_code, 422)
+        self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"adhesion": "raft"}}).status_code, 422)
         self.assertFalse(SliceJob.objects.exists())
         dispatch.assert_not_called()
         approve.assert_not_called()
@@ -554,6 +559,47 @@ class CuraJobTests(TestCase):
     def test_real_signed_queue_and_library_over_authenticated_loopback_http(self):
         self.native_roundtrip(SELECTION)
 
+    @tag("signed_cura_nozzle_plate_controls")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_signed_nozzle_plate_controls_preview_and_private_reopen(self):
+        from scripts.check_cura_brush_preview import _cantilever, _stl
+        from scripts.check_cura_nozzle_plate_controls import verify_paths
+        from scripts.check_cura_nozzle_variant import (
+            MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY, VARIANT, VARIANT_QUALITY,
+        )
+
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL)
+        self.raw = _stl(_cantilever())
+        model = dict(self.item(self.make_asset(self.owner, "plain-cantilever.stl"), 10), y_mm=10)
+        completed = []
+        with native_transport(recipe) as (receipt, _plate, native_output):
+            for width, variant, tool in ((.4, STOCK_VARIANT, STOCK_VARIANT_QUALITY), (.6, VARIANT, VARIANT_QUALITY)):
+                selection = dict(recipe, variant_path=variant, variant_quality_path=tool)
+                for adhesion, support in (("brim", False), ("none", True), ("none", False)):
+                    controls = {"adhesion": adhesion, "auto_supports": support}
+                    result = self.client.post("/api/printing/slicer/cura-preview/", dict(
+                        selection, source_receipt=receipt, plate_objects=[model], plate_controls=controls,
+                    ), content_type="application/json")
+                    self.assertEqual(result.status_code, 200, result.content[:500])
+                    preview = result.json()["preview"]
+                    self.assertEqual(preview["cura_plate_controls"], controls)
+                    self.assertEqual(preview["feature_counts"].get("SUPPORT", 0) > 0, support)
+                    job_id = self.create_and_start(cura_selection=selection, source_receipt=receipt,
+                                                   plate_objects=[model], plate_controls=controls)
+                    self.assertEqual(process_queued_job(job_id)["status"], "completed")
+                    completed.append((job_id, width, controls, native_output[-1]))
+        for job_id, width, controls, raw in completed:
+            saved = SliceJob.objects.get(pk=job_id).settings["cura_offline"]
+            self.assertEqual(saved["scope"], "cura-offline-nozzle-plate-controls-job-v1")
+            self.assertEqual(saved["plate_controls"], controls)
+            asset = self.assert_library_roundtrip(job_id)
+            self.assertEqual(asset.metadata["cura_plate_controls"], controls)
+            self.assertEqual(asset.metadata["cura_native_gcode_sha256"], hashlib.sha256(raw).hexdigest())
+            with asset.file.storage.open(asset.file.name, "rb") as file:
+                report = verify_paths(file.read(), width, controls["adhesion"], controls["auto_supports"])
+            print(f"Signed plain Cura {width:g} mm {controls} reopened: {report}")
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
     @tag("signed_cura_nozzle_support")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_signed_nozzle_support_paint_enforces_blocks_and_reopens_privately(self):
@@ -743,7 +789,10 @@ class CuraJobTests(TestCase):
                 (dict(request, source_receipt="0" * 64), 422),
                 (dict(request, plate_objects=[self.item(self.other_asset, 0)]), 422),
                 (dict(request, plate_objects=[self.item(cube, -40), self.item(cube, 0), self.item(cube, 32)]), 400),
-                (dict(request, brush={"mode": "seam+support", "auto_supports": False}), 400),
+                # The now-qualified combined scope still needs both stored masks.
+                (dict(request, brush={"mode": "seam+support", "auto_supports": False}), 422),
+                (dict(request, brush={"mode": "fuzzy", "auto_supports": False}), 400),
+                (dict(request, plate_controls={"adhesion": "raft", "auto_supports": False}), 422),
             ):
                 self.assertEqual(self.client.post(preview_url, bad, content_type="application/json").status_code,
                                  expected)

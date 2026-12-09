@@ -25,7 +25,9 @@ export function captureCuraProjectRecipe(plates, live, options, archived) {
     }
     const tower = live ? (options.towers[plate.id]?.enabled ? options.towers[plate.id].position : null)
       : old?.prime_tower;
+    const adhesion = live ? (live.nozzle ? options.adhesion?.[plate.id] : null) : old?.adhesion;
     plateOptions[plate.id] = {tools, swatches,
+      ...(adhesion && adhesion !== "skirt" ? {adhesion} : {}),
       auto_supports: live ? !!options.supports[plate.id] : old?.auto_supports === true,
       ...(tower ? {prime_tower: tower} : {})};
   }
@@ -44,6 +46,9 @@ export function restoreCuraProjectOptions(saved, recipe, plates) {
     if (!entry) continue;
     if (entry.auto_supports && (recipe.bed.colour_support || recipe.bed.brush_modes?.includes("support"))) {
       result.supports[plate.id] = true;
+    }
+    if (recipe.nozzle && ["brim", "none"].includes(entry.adhesion)) {
+      (result.adhesion ||= {})[plate.id] = entry.adhesion;
     }
     if (entry.prime_tower && recipe.bed.tower_width_mm) {
       result.towers[plate.id] = {enabled: true, position: entry.prime_tower};

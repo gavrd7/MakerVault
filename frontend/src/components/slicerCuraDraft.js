@@ -49,7 +49,12 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
     ? (colourSupportPlate ? recipe.bed.colour_pair_support_tower === true : recipe.bed.colour_pair_tower === true)
     : brush ? (brush.mode === "colour+support" ? recipe.bed.colour_support_tower === true : recipe.bed.colour_tower)
       : completeDualPlate);
-  return {tools, autoSupports: (colourSupportPlate && sameColourPlate ? saved.brush : brush)?.auto_supports === true, swatches,
+  const controls = sameBrushModels && recipe.nozzle &&
+    ["skirt", "brim", "none"].includes(saved.plate_controls?.adhesion) &&
+    typeof saved.plate_controls?.auto_supports === "boolean" ? saved.plate_controls : null;
+  return {tools, autoSupports: controls ? controls.auto_supports :
+    (colourSupportPlate && sameColourPlate ? saved.brush : brush)?.auto_supports === true, swatches,
+    ...(controls ? {adhesion: controls.adhesion} : {}),
     tower: hasTower && saved.prime_tower ? saved.prime_tower : null};
 }
 

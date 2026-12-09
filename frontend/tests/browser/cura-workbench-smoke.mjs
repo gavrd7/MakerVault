@@ -47,7 +47,7 @@ const gcodeReport = {cura_offline: true, preview: sample, analysis: {slicer_prev
 const engine = {key: "cura", label: "UltiMaker Cura", available: false};
 const approved = {version, status: "baseline_qualified", candidate_only: true, source_receipt_sha256: receipt};
 
-async function workbenchFlow(page, origin, live = false, batch = false, archive = false, selectedNozzle = null, recipe = selection) {
+async function workbenchFlow(page, origin, live = false, batch = false, archive = false, selectedNozzle = null, recipe = selection, plateControls = null) {
   await page.goto(origin + "/tests/browser/cura-workbench.html");
   await page.getByText(/Cura plate loaded/).waitFor();
   assert.equal(await page.getByRole("button", {name: "Slice", exact: true}).isDisabled(), true);
@@ -83,6 +83,16 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
   };
   await configure();
   if (selectedNozzle !== null) await page.getByText(new RegExp(`signed ${selectedNozzle} mm nozzle`)).waitFor();
+  if (plateControls) {
+    const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
+    if (await settings.isVisible()) await settings.click();
+    await page.getByLabel("Model adhesion").selectOption("skirt");
+    await page.getByLabel("Generate normal automatic supports").uncheck();
+    await page.getByLabel("Model adhesion").selectOption(plateControls.adhesion);
+    await page.getByLabel("Generate normal automatic supports").setChecked(plateControls.auto_supports);
+    const build = page.getByRole("tab", {name: "Build", exact: true});
+    if (await build.isVisible()) await build.click();
+  }
   if (batch) {
     const project = page.getByRole("group", {name: "Project build plates"});
     await project.getByRole("button", {name: "Add build plate"}).click();
@@ -147,6 +157,14 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
   await resume.click();
   await page.getByText("Saved signed Cura profiles restored. Review the plate before slicing.", {exact: true}).first().waitFor();
   if (selectedNozzle !== null) await page.getByText(new RegExp(`signed ${selectedNozzle} mm nozzle`)).waitFor();
+  if (plateControls) {
+    const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
+    if (await settings.isVisible()) await settings.click();
+    assert.equal(await page.getByLabel("Model adhesion").inputValue(), plateControls.adhesion);
+    assert.equal(await page.getByLabel("Generate normal automatic supports").isChecked(), plateControls.auto_supports);
+    const build = page.getByRole("tab", {name: "Build", exact: true});
+    if (await build.isVisible()) await build.click();
+  }
   await page.getByRole("button", {name: "Slice", exact: true}).click();
   await page.getByRole("heading", {name: "Sliced G-code preview"}).waitFor({timeout: live ? 90_000 : 18_000});
   await page.getByText(/Saved Cura slice for inspection/).waitFor();
@@ -343,7 +361,7 @@ async function exerciseLive(browser, origin, mobile) {
       return route.continue();
     });
     try {
-      await workbenchFlow(page, origin, true, live.batch, live.archive, live.nozzle ?? null, live.recipe || selection);
+      await workbenchFlow(page, origin, true, live.batch, live.archive, live.nozzle ?? null, live.recipe || selection, live.plateControls);
     } catch (error) {
       console.error("Live Workbench alerts:", await page.getByRole("alert").allTextContents());
       console.error("Rejected API requests:", rejected);

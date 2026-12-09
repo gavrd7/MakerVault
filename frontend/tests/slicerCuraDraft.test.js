@@ -195,3 +195,14 @@ test("a signed nozzle draft resumes only after both resource digests are revalid
     }), /exact signed Cura nozzle profile/);
   }
 });
+
+test("plain Cura nozzle controls resume only on the original verified signed draft", () => {
+  const picked = {...selection, material_2: undefined, variant_path: "variants/nozzle.inst.cfg",
+    variant_quality_path: "quality/tool.inst.cfg"};
+  const signed = {...picked, sourceReceipt: receipt, bed: {}, nozzle: {diameter_mm: .6}};
+  const draft = {selection: picked, receipt, instances: ["plain"], plate_controls: {adhesion: "none", auto_supports: true}};
+  assert.deepEqual(restoreCuraDraftOptions(draft, signed, [model("plain")]),
+    {tools: {}, autoSupports: true, swatches: {}, adhesion: "none", tower: null});
+  assert.equal(restoreCuraDraftOptions(draft, signed, [model("replaced")]).adhesion, undefined);
+  assert.equal(restoreCuraDraftOptions(draft, {...signed, sourceReceipt: "b".repeat(64)}, [model("plain")]).autoSupports, false);
+});

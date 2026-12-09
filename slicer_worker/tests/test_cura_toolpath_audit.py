@@ -89,6 +89,21 @@ class CuraToolpathAuditTests(unittest.TestCase):
                     self.file.write_bytes(native.replace(b"X1 Y9", start))
                     audit_cura_prepared_nozzle(self.file, plate, .6, bounds)
 
+    def test_plain_nozzle_plate_rejects_unrequested_adhesion_or_support(self):
+        plate = CuraPlate(50, 50, 50, False, ())
+        bounds = ((7, 7, 16, 16),)
+        body = (b"G90\nM83\n;MESH:input\n;TYPE:WALL-OUTER\nG0 X8 Y8 Z.2\n"
+                b"G1 X15 E1\nG1 Y15 E1\nG1 X8 E1\n")
+        auxiliary = b"\nG0 X18 Y9\nG1 X20 E1\n"
+        self.file.write_bytes(body)
+        self.assertEqual(audit_cura_prepared_nozzle(self.file, plate, .6, bounds, adhesion="none", supports=False), [3])
+        self.file.write_bytes(body + b";TYPE:SKIRT" + auxiliary)
+        with self.assertRaisesRegex(WorkerError, "unexpected adhesion"):
+            audit_cura_prepared_nozzle(self.file, plate, .6, bounds, adhesion="none", supports=False)
+        self.file.write_bytes(body + b";TYPE:SUPPORT" + auxiliary)
+        with self.assertRaisesRegex(WorkerError, "supports turned off"):
+            audit_cura_prepared_nozzle(self.file, plate, .6, bounds, adhesion="none", supports=False)
+
     def test_comment_is_not_a_tool_command(self):
         result = self._inspect(
             b"; T1\nG0 X1 Y0\nG1 X2 Y0 E1 ;T1\nM104 T1 S210\n"

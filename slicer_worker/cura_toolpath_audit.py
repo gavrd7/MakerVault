@@ -280,7 +280,7 @@ def _segment_intersects_rect(start, end, rect):
     return True
 
 
-def audit_cura_prepared_nozzle(path, plate, line_width, model_bounds):
+def audit_cura_prepared_nozzle(path, plate, line_width, model_bounds, *, adhesion="skirt", supports=None):
     """Check native placed bodies independently and keep the skirt bead on the signed bed."""
     from .cura_placed_plate import CuraPlacementError
 
@@ -311,8 +311,10 @@ def audit_cura_prepared_nozzle(path, plate, line_width, model_bounds):
         skirt = feature == b"SKIRT"
         if not skirt and not (feature == b"SUPPORT" or feature.startswith(b"SUPPORT-")):
             return
+        if not skirt and supports is False:
+            raise WorkerError("Cura returned support deposition with supports turned off.")
         if tool != 0:
-            raise WorkerError("Unexpected Cura skirt or support tool for the signed nozzle.")
+            raise WorkerError("Unexpected Cura adhesion or support tool for the signed nozzle.")
         points = (start[0] + ox, start[1] + oy), (end[0] + ox, end[1] + oy)
         if (any(not (margin <= x <= plate.width - margin and margin <= y <= plate.depth - margin)
                 for x, y in points)
@@ -321,8 +323,10 @@ def audit_cura_prepared_nozzle(path, plate, line_width, model_bounds):
         moves += int(skirt)
 
     report = inspect_cura_gcode_tools(path, _observe_flow=observe, _observe_object_wall=wall)
-    if moves < 3:
-        raise CuraPlacementError("The prepared Cura plate has no verified room for its signed skirt.")
+    if adhesion != "none" and moves < 3:
+        raise CuraPlacementError("The prepared Cura plate has no verified room for its selected adhesion.")
+    if adhesion == "none" and supports is False and moves:
+        raise WorkerError("Cura returned unexpected adhesion with supports and adhesion turned off.")
     if any(count < 3 for count in walls) or set(report["deposition_moves"]) != {0}:
         raise CuraPlacementError("Cura did not produce verified T0 walls for every prepared model.")
     return walls

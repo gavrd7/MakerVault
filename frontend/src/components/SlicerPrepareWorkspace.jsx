@@ -78,7 +78,7 @@ export default function SlicerPrepareWorkspace({
   processProfiles = [], onSelectProcessProfile, onResetProcessSettings,
   printerDetails, nozzleMm, selectedPlateType = "Native / profile default",
   localAssets = [], onLocalAssetsChange, onPlateIssuesChange, plateIssues = null,
-  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraAutoSupports, curaSwatchAssignments = {}, onCuraSwatchAssignment,
+  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraAutoSupports, onCuraAdhesion, curaSwatchAssignments = {}, onCuraSwatchAssignment,
 }) {
   const editorRef = useRef(null);
   const [sceneHeight, setSceneHeight] = useState(0);
@@ -1676,6 +1676,22 @@ export default function SlicerPrepareWorkspace({
               ? "Generate automatic supports as well (including models with no support mask; blockers apply)"
               : "Generate automatic supports as well (support blockers apply)"}
           </label>}
+        {curaPreviewMode.nozzle && (curaPreviewMode.plainNozzleControls ||
+          (curaPreviewMode.nozzleBlocked && curaPreviewMode.autoSupports &&
+           !objects.some(item => item.support_paint?.regions?.length))) && <label>
+          <input type="checkbox" checked={curaPreviewMode.autoSupports} disabled={busy || !canEdit}
+            onChange={event => onCuraAutoSupports?.(event.target.checked)} />
+          Generate normal automatic supports
+        </label>}
+        {curaPreviewMode.nozzle && (curaPreviewMode.plainNozzleControls || curaPreviewMode.adhesion !== "skirt") && <label>
+          Model adhesion
+          <select value={curaPreviewMode.adhesion} disabled={busy || !canEdit}
+            onChange={event => onCuraAdhesion?.(event.target.value)}>
+            <option value="skirt">Skirt</option>
+            <option value="brim" disabled={!curaPreviewMode.plainNozzleControls}>Brim</option>
+            <option value="none" disabled={!curaPreviewMode.plainNozzleControls}>None</option>
+          </select>
+        </label>}
         <button type="button" onClick={onChangeProfiles} disabled={busy}>Choose signed Cura profiles</button>
       </div>
     </aside>
@@ -3061,7 +3077,7 @@ export default function SlicerPrepareWorkspace({
           Cura {curaPreviewMode.version} · {curaPreviewMode.printer}{curaPreviewMode.nozzle &&
             ` · signed ${curaPreviewMode.nozzle.diameter_mm} mm nozzle`}. Preview only, using signed Cura profiles.
           {curaPreviewMode.nozzleBlocked &&
-            " This nozzle supports two plain models or one with seam paint, support paint or both, without modifiers. Choose the default profile to keep those edits."}
+            " This nozzle supports two plain models or one with seam paint, support paint or both, without modifiers. Return adhesion to Skirt and disable automatic supports if they are blocking another edit."}
           <button type="button" className="secondary" disabled={busy} onClick={onExitCuraPreview}>Exit Cura preview</button>
         </p>}
         {curaDual && curaPreviewMode.towerWidth && <label className="slicerActionStatus">

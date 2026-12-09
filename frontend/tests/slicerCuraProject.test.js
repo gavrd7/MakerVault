@@ -46,3 +46,15 @@ test("a Cura archive keeps both exact signed nozzle selectors and cannot match t
     assert.equal(restoreCuraProjectOptions(saved, {...single, ...changed}, plates).matched, false);
   }
 });
+
+test("signed Cura plate adhesion is advisory until the exact nozzle recipe is reselected", () => {
+  const one = [plates[0]];
+  const signed = {...recipe, material_2: undefined, bed: {tools: 1, brush_modes: ["support"]},
+    variant_path: "variants/nozzle.inst.cfg", variant_quality_path: "quality/tool.inst.cfg", nozzle: {diameter_mm: .6}};
+  const settings = {...options, tools: {}, towers: {}, supports: {"plate-one": true}, adhesion: {"plate-one": "brim"}};
+  const file = captureCuraProjectRecipe(one, signed, settings);
+  assert.equal(file.plate_options["plate-one"].adhesion, "brim");
+  assert.equal(captureCuraProjectRecipe(one, null, settings, file).plate_options["plate-one"].adhesion, "brim");
+  assert.deepEqual(restoreCuraProjectOptions(file, signed, one).adhesion, {"plate-one": "brim"});
+  assert.equal(restoreCuraProjectOptions(file, {...signed, variant_path: undefined}, one).adhesion, undefined);
+});

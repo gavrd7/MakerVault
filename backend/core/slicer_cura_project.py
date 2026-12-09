@@ -43,7 +43,7 @@ def project_recipe(value, plates):
         raise ValueError("Invalid Cura project plate options.")
     cleaned = {}
     for plate_id, entry in options.items():
-        allowed = {"tools", "swatches", "auto_supports", "prime_tower"}
+        allowed = {"tools", "swatches", "auto_supports", "prime_tower", "adhesion"}
         if not isinstance(entry, dict) or set(entry) - allowed:
             raise ValueError("Invalid Cura project plate options.")
         tools, swatches = entry.get("tools", {}), entry.get("swatches", {})
@@ -61,8 +61,11 @@ def project_recipe(value, plates):
                     or any(type(tool) is not int or tool not in (0, 1) for tool in mapping.values())):
                 raise ValueError("Invalid Cura project swatch assignments.")
         tower = entry.get("prime_tower")
+        if "adhesion" in entry and ("variant_path" not in selection or entry["adhesion"] not in ("brim", "none")):
+            raise ValueError("Invalid signed Cura project adhesion.")
         cleaned[plate_id] = {"tools": tools, "swatches": swatches,
                              "auto_supports": entry.get("auto_supports", False),
+                             **({"adhesion": entry["adhesion"]} if "adhesion" in entry else {}),
                              **({"prime_tower": preview_tower_position(tower)} if tower is not None else {})}
     return {"selection": selection, "receipt": receipt, "plate_options": cleaned}
 

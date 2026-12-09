@@ -6,7 +6,7 @@ runtime instead of a manually selected executable or an arbitrary path.
 from functools import wraps
 from pathlib import Path
 
-from backend.core.slicer_cura_preview_contract import MAX_CURA_NOZZLE_MODELS, NOZZLE_BRUSH_SCOPES
+from backend.core.slicer_cura_preview_contract import MAX_CURA_NOZZLE_MODELS, NOZZLE_BRUSH_SCOPES, validate_nozzle_plate_controls
 
 from .cura_version_store import read_qualified_cura_version, read_worker_cura_version
 from .cura_acceptance import run_staged_acceptance
@@ -42,6 +42,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                timeout_seconds=300, quality_path=None,
                                material_paths=None, variant_path=None, variant_quality_path=None,
                                _preview_receipt=None, _prepared_nozzle=False, _prepared_nozzle_brush=None,
+                               _nozzle_plate_controls=None,
                                _placed_models=None, _placed_tools=None,
                                _placed_tower=None, _placed_cutters=(), _placed_infill=None, _placed_brush=None, _placed_colour=False,
                                _expected_infill_brush=None, _placed_model_brushes=None,
@@ -66,6 +67,15 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             or not 1 <= len(_placed_models) <= MAX_CURA_NOZZLE_MODELS or extruder_count != 1 or _placed_tools is not None
             or adhesion is not None or supports is not None):
         raise WorkerError("Cura nozzle preview needs a receipt-bound, unedited single-tool plate.")
+    if _nozzle_plate_controls is not None:
+        if (_prepared_nozzle is not True or _placed_brush is not None or _placed_model_brushes is not None
+                or not isinstance(_placed_models, tuple)):
+            raise WorkerError("Cura plate controls require a plain signed nozzle plate.")
+        try:
+            controls = validate_nozzle_plate_controls(_nozzle_plate_controls, len(_placed_models))
+        except ValueError as exc:
+            raise WorkerError(str(exc)) from exc
+        supports, adhesion = controls["auto_supports"], controls["adhesion"]
     if _prepared_nozzle_brush is not None and (
             _prepared_nozzle is not True or _prepared_nozzle_brush not in NOZZLE_BRUSH_SCOPES
             or _placed_brush is None or len(_placed_models) != 1):
@@ -367,7 +377,15 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
 
         evidence["nozzle_model_wall_moves"] = audit_cura_prepared_nozzle(
             Path(scratch_root) / "output.gcode", plate, profile_binding.tools[0]["skirt_brim_line_width"], bounds,
+            **({"adhesion": adhesion, "supports": supports} if _nozzle_plate_controls is not None else {}),
         )
+
+    if _nozzle_plate_controls is not None:
+        settings = report["controls"]
+        if (settings.get("adhesion_type") != adhesion or settings.get("support_enable") is not supports
+                or (supports and report["tool_settings"].get(0, {}).get("support_structure") != "normal")):
+            raise WorkerError("Cura did not use the requested native plate controls.")
+        evidence["nozzle_plate_controls"] = controls
     if colour_pair:
         from .cura_toolpath_audit import audit_cura_multi_model_colour_walls
         by_model = audit_cura_multi_model_colour_walls(
