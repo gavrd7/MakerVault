@@ -897,6 +897,10 @@ jobs:
     # Application replay and the native witnesses exhausted the previous
     # 70-minute shared job. Keep app replays separately bounded.
     timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [library, workbench-controls]
     env:
       CURA_VERSION: '5.14.0'
       TRUSTED_FINGERPRINT: '1889EAED2DB93BF7DFFB3CA6C1A1B91069C4AF59'
@@ -923,7 +927,7 @@ jobs:
           PY
           test -s "/tmp/mv-cura/cura-versions/$CURA_VERSION/qualification.json"
       - name: Verify queued Cura output and Library reopen over authenticated loopback HTTP
-        if: ${{ steps.signed-app-test-env.outcome == 'success' }}
+        if: ${{ matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
         env:
           DJANGO_DEBUG: '1'
           DJANGO_SETTINGS_MODULE: cura_native_ci_settings
@@ -942,11 +946,11 @@ jobs:
             --exclude-tag signed_cura_large_paint_plates --exclude-tag signed_cura_nozzle_seam \
             --exclude-tag signed_cura_nozzle_support --exclude-tag signed_cura_nozzle_plate_controls \
             --exclude-tag signed_cura_nozzle_pair_controls --exclude-tag signed_cura_nozzle_seam_adhesion \
-            --exclude-tag signed_cura_cross_brand_nozzles --verbosity 2 \
+            --exclude-tag signed_cura_cross_brand_nozzles --exclude-tag signed_cura_workbench_controls --verbosity 2 \
             2>&1 | tee /tmp/mv-cura/native-cura-library-tests.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-library-tests.txt
       - name: Verify signed Cura large painted plates and private Library reopen
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
         env:
           DJANGO_DEBUG: '1'
           DJANGO_SETTINGS_MODULE: cura_native_ci_settings
@@ -963,7 +967,7 @@ jobs:
           grep -q '^Ran 4 tests ' /tmp/mv-cura/native-cura-large-paint-library-tests.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-large-paint-library-tests.txt
       - name: Verify signed Cura nozzle SliceJobs and private Library reopen
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
         env:
           DJANGO_DEBUG: '1'
           DJANGO_SETTINGS_MODULE: cura_native_ci_settings
@@ -980,7 +984,7 @@ jobs:
           grep -q '^Ran 2 tests ' /tmp/mv-cura/native-cura-nozzle-library-tests.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-library-tests.txt
       - name: Verify signed Cura nozzle seam paint and private Library reopen
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
         env:
           DJANGO_DEBUG: '1'
           DJANGO_SETTINGS_MODULE: cura_native_ci_settings
@@ -997,7 +1001,7 @@ jobs:
           grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-seam-library-tests.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-seam-library-tests.txt
       - name: Verify signed Cura nozzle support and combined paint in the private Library
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
         env:
           DJANGO_DEBUG: '1'
           DJANGO_SETTINGS_MODULE: cura_native_ci_settings
@@ -1014,7 +1018,7 @@ jobs:
           grep -q '^Ran 2 tests ' /tmp/mv-cura/native-cura-nozzle-support-library-tests.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-support-library-tests.txt
       - name: Verify signed Cura plain plate controls and private Library reopen
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
         env:
           DJANGO_DEBUG: '1'
           DJANGO_SETTINGS_MODULE: cura_native_ci_settings
@@ -1031,7 +1035,7 @@ jobs:
           grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-plate-controls-library.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-plate-controls-library.txt
       - name: Verify signed two-model plate controls and private Library reopen
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
         env:
           DJANGO_DEBUG: '1'
           DJANGO_SETTINGS_MODULE: cura_native_ci_settings
@@ -1048,7 +1052,7 @@ jobs:
           grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-pair-controls-library.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-pair-controls-library.txt
       - name: Verify signed Cura model adhesion with seam and support painting in private Library jobs
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
         env:
           DJANGO_DEBUG: '1'
           DJANGO_SETTINGS_MODULE: cura_native_ci_settings
@@ -1065,7 +1069,7 @@ jobs:
           grep -q '^Ran 2 tests ' /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
       - name: Verify two cross-brand signed nozzle families through Workbench and private Library
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
         env:
           DJANGO_DEBUG: '1'
           DJANGO_SETTINGS_MODULE: cura_native_ci_settings
@@ -1082,7 +1086,7 @@ jobs:
           grep -q '^Ran 3 tests ' /tmp/mv-cura/native-cura-cross-brand-nozzles-library.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-cross-brand-nozzles-library.txt
       - name: Verify signed Cura rounded cutters, seam and infill in private jobs
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
         env:
           DJANGO_DEBUG: '1'
           DJANGO_SETTINGS_MODULE: cura_native_ci_settings
@@ -1099,7 +1103,7 @@ jobs:
           grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-rounded-seam-infill-tests.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-rounded-seam-infill-tests.txt
       - name: Verify signed Cura cross-brand brush and Kobra infill jobs and Library reopen
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
         env:
           DJANGO_DEBUG: '1'
           DJANGO_SETTINGS_MODULE: cura_native_ci_settings
@@ -1117,7 +1121,7 @@ jobs:
           grep -q '^Ran 4 tests ' /tmp/mv-cura/native-cura-cross-brand-brush-jobs.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-cross-brand-brush-jobs.txt
       - name: Verify signed Cura A250 and K1 Max brush and infill in private jobs
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
         env:
           DJANGO_DEBUG: '1'
           DJANGO_SETTINGS_MODULE: cura_native_ci_settings
@@ -1134,7 +1138,7 @@ jobs:
           grep -q '^Ran 2 tests ' /tmp/mv-cura/native-cura-extended-brush-infill.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-extended-brush-infill.txt
       - name: Verify authenticated signed Cura artwork and procedural fallback
-        if: ${{ !cancelled() && steps.signed-app-test-env.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
         env:
           DJANGO_DEBUG: '1'
           DJANGO_SETTINGS_MODULE: cura_native_ci_settings
@@ -1149,11 +1153,30 @@ jobs:
             core.tests.test_slicer_cura_native_artwork.SignedCuraArtworkTests --verbosity 2 \
             2>&1 | tee /tmp/mv-cura/native-cura-artwork-tests.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-artwork-tests.txt
+      - name: Verify signed Cura Workbench controls and private Library reopen
+        if: ${{ !cancelled() && matrix.suite == 'workbench-controls' && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          # Run geometry-intensive controls in parallel with Library coverage.
+          # Do not change any worker request, engine or individual test deadline.
+          timeout --kill-after=15s 1100s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_workbench_controls --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-workbench-controls.txt
+          grep -q '^Ran 8 tests ' /tmp/mv-cura/native-cura-workbench-controls.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-workbench-controls.txt
       - name: Publish signed application qualification logs
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: cura-official-${{ env.CURA_VERSION }}-application-qualification
+          name: cura-official-${{ env.CURA_VERSION }}-application-qualification-${{ matrix.suite }}
           path: |
             /tmp/mv-cura/status.txt
             /tmp/mv-cura/source-receipt-sha256.txt
@@ -1170,6 +1193,7 @@ jobs:
             /tmp/mv-cura/native-cura-nozzle-seam-library-tests.txt
             /tmp/mv-cura/native-cura-nozzle-support-library-tests.txt
             /tmp/mv-cura/native-cura-rounded-seam-infill-tests.txt
+            /tmp/mv-cura/native-cura-workbench-controls.txt
           if-no-files-found: warn
           retention-days: 14
 
