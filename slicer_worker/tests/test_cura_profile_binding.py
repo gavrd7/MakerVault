@@ -6,7 +6,8 @@ import unittest
 from unittest.mock import patch
 
 from slicer_worker.cura_profile_binding import (
-    CuraTreeProfileError, _NOZZLE_ADHESION_GRAPH, _NOZZLE_SUPPORT_GRAPH, _NOZZLE_SURFACE_ALIASES,
+    CuraIroningProfileError, CuraTreeProfileError, _NOZZLE_IRON_GRAPH, _nozzle_ironing_settings,
+    _NOZZLE_ADHESION_GRAPH, _NOZZLE_SUPPORT_GRAPH, _NOZZLE_SURFACE_ALIASES,
     _NOZZLE_TREE_GRAPH, _NOZZLE_RAFT_GRAPH, _nozzle_raft_settings, _qualified_nozzle_tree,
     _hotend_targets, bind_signed_cura_profiles,
 )
@@ -137,6 +138,30 @@ top_bottom_thickness = =layer_height*5
         for value in (True, "0.5", "machine_nozzle_size", .01, 2.1, float("inf")):
             with self.subTest(value=value), self.assertRaises(WorkerError):
                 _checked_literal("wall_line_width_0", value)
+
+    def test_ironing_flags_and_geometry_follow_signed_expressions(self):
+        profile = {"values": {"speed_print": "60"}}
+        with patch("slicer_worker.cura_profile_binding._effective_properties", return_value=_NOZZLE_IRON_GRAPH):
+            mode = _nozzle_ironing_settings({}, {}, profile, .6, "topmost")
+            self.assertTrue(mode["ironing_enabled"])
+            self.assertTrue(mode["ironing_only_highest_layer"])
+            self.assertAlmostEqual(mode["ironing_inset"], .57)
+            self.assertEqual(mode["speed_ironing"], 20)
+            for key, value in mode.items():
+                _checked_literal(key, value)
+            self.assertFalse(_nozzle_ironing_settings({}, {}, profile, .4, "top")["ironing_only_highest_layer"])
+            self.assertFalse(_nozzle_ironing_settings({}, {}, profile, .4, "no ironing")["ironing_enabled"])
+            for overrides, mode in ((profile, "solid"), ({"values": {"ironing_flow": "90"}}, "top")):
+                with self.subTest(overrides=overrides, mode=mode), self.assertRaises(CuraIroningProfileError):
+                    _nozzle_ironing_settings({}, {}, overrides, .4, mode)
+        with (patch("slicer_worker.cura_profile_binding._effective_properties",
+                    return_value={**_NOZZLE_IRON_GRAPH, "speed_ironing": "speed_travel"}),
+              self.assertRaises(CuraIroningProfileError)):
+            _nozzle_ironing_settings({}, {}, profile, .4, "top")
+        for key, value in (("ironing_monotonic", True), ("ironing_enabled", 1), ("ironing_pattern", "lines"),
+                           ("ironing_flow", 90), ("ironing_line_spacing", "-s")):
+            with self.subTest(key=key, value=value), self.assertRaises(WorkerError):
+                _checked_literal(key, value)
 
     def test_raft_formulas_bind_current_signed_width_height_and_overlap(self):
         profile = {"values": {"layer_height_0": "0.2", "layer_height": "0.16"}}

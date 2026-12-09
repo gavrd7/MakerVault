@@ -274,3 +274,15 @@ test("build-plate-only Cura supports restore independently of the plate switch",
   assert.equal(restoreCuraDraftOptions(draft, signed, [model("replacement")]).supportPlacement, undefined);
   assert.equal(restoreCuraDraftOptions(draft, {...signed, sourceReceipt: "b".repeat(64)}, [model("plain")]).supportPlacement, undefined);
 });
+
+test("only exact signed Cura drafts restore supported ironing modes", () => {
+  const picked = {...selection, material_2: undefined, variant_path: "variants/nozzle.inst.cfg",
+    variant_quality_path: "quality/tool.inst.cfg"};
+  const signed = {...picked, sourceReceipt: receipt, bed: {object_walls: true}, nozzle: {diameter_mm: .4}};
+  const controls = {adhesion: "none", auto_supports: false, ironing_type: "topmost"};
+  const draft = {selection: picked, receipt, instances: ["plain"], plate_controls: controls};
+  assert.equal(restoreCuraDraftOptions(draft, signed, [model("plain")]).ironingType, "topmost");
+  assert.equal(restoreCuraDraftOptions(draft, signed, [model("replacement")]).ironingType, undefined);
+  assert.equal(restoreCuraDraftOptions(draft, {...signed, sourceReceipt: "b".repeat(64)}, [model("plain")]).ironingType, undefined);
+  assert.equal(restoreCuraDraftOptions({...draft, plate_controls: {...controls, ironing_type: "solid"}}, signed, [model("plain")]).ironingType, undefined);
+});

@@ -30,7 +30,9 @@ export function captureCuraProjectRecipe(plates, live, options, archived) {
     const tree = live ? (live.nozzle && options.supportStructure?.[plate.id] === "tree") : old?.support_structure === "tree";
     const buildplate = live ? (live.nozzle && options.supportPlacement?.[plate.id] === "buildplate")
       : old?.support_placement === "buildplate";
+    const ironing = live ? (live.nozzle ? options.ironing?.[plate.id] : null) : old?.ironing_type;
     plateOptions[plate.id] = {tools, swatches,
+      ...(["top", "topmost"].includes(ironing) ? {ironing_type: ironing} : {}),
       ...(buildplate ? {support_placement: "buildplate"} : {}),
       ...(tree ? {support_structure: "tree"} : {}),
       ...(adaptive === true ? {adaptive_layers: true} : {}),
@@ -54,6 +56,9 @@ export function restoreCuraProjectOptions(saved, recipe, plates) {
     const plainSupport = recipe.nozzle && !recipe.nozzle.plain_only && recipe.bed.object_walls === true;
     if (entry.auto_supports && (plainSupport || recipe.bed.colour_support || recipe.bed.brush_modes?.includes("support"))) {
       result.supports[plate.id] = true;
+    }
+    if (["top", "topmost"].includes(entry.ironing_type) && plainSupport) {
+      (result.ironing ||= {})[plate.id] = entry.ironing_type;
     }
     if (entry.support_placement === "buildplate" && recipe.nozzle && !recipe.nozzle.plain_only) {
       (result.supportPlacement ||= {})[plate.id] = "buildplate";

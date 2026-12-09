@@ -7,6 +7,24 @@ container staging or firmware qualification. Cura printer upload and start
 remain blocked. The dated sections below describe earlier design passes;
 their initial blockers are not the current status.
 
+### Native top-surface ironing
+
+The reviewed signed single-tool explicit-nozzle Workbench route admits
+No ironing, All top surfaces and Topmost surface only. Cura evaluates the
+highest surface of each model independently, not just the tallest model
+on the plate. The bridge binds the native signed speed, flow, spacing and
+inset graph, and sends no raw user Cura settings. The owner-bound draft,
+portable plate recipe, transient preview, queue and private Library retain
+the mode. All solid layers is not mapped to top-surface ironing; it remains
+unavailable. Painted, dual-tool and plain-only nozzle admissions are unchanged.
+
+The signed representative witness uses two differently scaled stepped
+models and distinguishes top-surface ironing from ordinary skin by
+native low-flow deposition, while comparing all model walls. The same
+signed app qualification runs Workbench controls in an independent bounded
+matrix lane: this prevents the accumulated controls from starving the
+Library replay budget, without changing individual slicing deadlines.
+
 ## Upstream architecture and comparison
 
 - **UltiMaker Cura** (`Ultimaker/Cura`): Python/QML frontend based on Uranium; its instance/container stacks calculate effective settings from machine, extruder, material, variant, quality and user overrides. `resources/definitions/*.def.json` can inherit other definitions and contain formula-valued settings. Machine metadata may declare `platform` and `platform_texture`; definitions are not Orca printer presets.

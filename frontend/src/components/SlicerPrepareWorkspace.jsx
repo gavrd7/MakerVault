@@ -78,7 +78,7 @@ export default function SlicerPrepareWorkspace({
   processProfiles = [], onSelectProcessProfile, onResetProcessSettings,
   printerDetails, nozzleMm, selectedPlateType = "Native / profile default",
   localAssets = [], onLocalAssetsChange, onPlateIssuesChange, plateIssues = null,
-  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraAutoSupports, onCuraSupportStructure, onCuraSupportPlacement, onCuraAdaptiveLayers, onCuraAdhesion, curaSwatchAssignments = {}, onCuraSwatchAssignment,
+  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraAutoSupports, onCuraSupportStructure, onCuraSupportPlacement, onCuraIroning, onCuraAdaptiveLayers, onCuraAdhesion, curaSwatchAssignments = {}, onCuraSwatchAssignment,
 }) {
   const editorRef = useRef(null);
   const [sceneHeight, setSceneHeight] = useState(0);
@@ -1712,6 +1712,17 @@ export default function SlicerPrepareWorkspace({
             <option value="buildplate" disabled={!curaPreviewMode.adaptiveAvailable}>On build plate only</option>
           </select>
           {curaPreviewMode.supportPlacementBlocked && <small>Choose Everywhere to use this plate configuration.</small>}
+        </label>}
+        {(curaPreviewMode.adaptiveAvailable || curaPreviewMode.ironingBlocked) && <label>
+          Ironing type
+          <select value={curaPreviewMode.ironingType} disabled={busy || !canEdit}
+            onChange={event => onCuraIroning?.(event.target.value)}>
+            <option value="no ironing">No ironing</option>
+            <option value="top" disabled={!curaPreviewMode.adaptiveAvailable}>All top surfaces</option>
+            <option value="topmost" disabled={!curaPreviewMode.adaptiveAvailable}>Topmost surface only</option>
+            <option value="solid" disabled>All solid layers (not available in Cura)</option>
+          </select>
+          {curaPreviewMode.ironingBlocked && <small>Turn off ironing to use this plate configuration.</small>}
         </label>}
         {(curaPreviewMode.adaptiveAvailable || curaPreviewMode.adaptiveLayers) && <>
           <label>

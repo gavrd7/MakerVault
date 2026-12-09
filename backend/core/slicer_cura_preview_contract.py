@@ -231,16 +231,20 @@ def validate_nozzle_brush_adhesion(value):
     return value
 
 
+CURA_IRONING_MODES = ("no ironing", "top", "topmost")
+
+
 def validate_nozzle_plate_controls(controls, model_count):
     required = {"auto_supports", "adhesion"}
     if (not 1 <= model_count <= MAX_CURA_NOZZLE_MODELS or not isinstance(controls, dict)
-            or not required <= controls.keys() <= required | {"adaptive_layers", "support_structure", "support_placement"}
+            or not required <= controls.keys() <= required | {"adaptive_layers", "support_structure", "support_placement", "ironing_type"}
             or ("support_structure" in controls and controls["support_structure"] not in ("normal", "tree"))
             or ("support_placement" in controls and controls["support_placement"] not in ("everywhere", "buildplate"))
+            or ("ironing_type" in controls and controls["ironing_type"] not in CURA_IRONING_MODES)
             or ("adaptive_layers" in controls and type(controls["adaptive_layers"]) is not bool)
             or type(controls["auto_supports"]) is not bool
             or controls["adhesion"] not in ("skirt", "brim", "none", "raft")):
-        raise ValueError("Choose verified adhesion, supports and automatic adaptive layers on one or two plain signed Cura models.")
+        raise ValueError("Choose verified adhesion, support, adaptive layer and ironing settings on one or two plain signed Cura models.")
     return controls
 
 

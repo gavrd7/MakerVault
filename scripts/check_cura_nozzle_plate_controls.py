@@ -1,7 +1,7 @@
 """Measure native Cura plate controls over the signed prepared worker HTTP route."""
 import argparse
 import base64
-from collections import defaultdict
+from collections import Counter, defaultdict
 import hashlib
 import json
 from itertools import product
@@ -27,6 +27,38 @@ from slicer_worker import combined_service, cura_preview_service as worker, serv
 from slicer_worker.cura_placed_plate import signed_cura_plate
 from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
 from slicer_worker.cura_version_store import read_qualified_cura_version
+
+
+def ironing_terrace_fixture():
+    """A watertight prism with separate low and high terraces."""
+    profile = ((0, 0), (40, 0), (40, 6), (19, 6), (19, 12), (0, 12))
+    vertices = tuple((x, y, z) for y in (0, 20) for x, z in profile)
+    front = ((0, 1, 3), (1, 2, 3), (0, 3, 5), (3, 4, 5))
+    faces = list(front) + [(c + 6, b + 6, a + 6) for a, b, c in front]
+    for i in range(len(profile)):
+        j = (i + 1) % len(profile)
+        faces.extend(((j, i, i + 6), (j, i + 6, j + 6)))
+    return _stl([[vertices[i] for i in face] for face in faces])
+
+
+def ironing_paths(raw, split_x=None):
+    """Cura labels ironing SKIN: classify by thin positive-E passes on terraces."""
+    ironing, walls = Counter(), Counter()
+
+    def observe(tool, a, b, z, feature, extrusion):
+        if feature == b"SKIN":
+            length = math.hypot(b[0] - a[0], b[1] - a[1])
+            if length > 2 and 0 < extrusion / length < .005:
+                model = "short" if split_x is not None and (a[0] + b[0]) / 2 < split_x else "tall"
+                ironing[model, z] += 1
+        elif feature in (b"WALL-OUTER", b"WALL-INNER"):
+            walls[tool, z, feature, *sorted((a[:2], b[:2]))] += 1
+
+    with TemporaryDirectory(prefix="mv-cura-ironing-audit-") as folder:
+        path = Path(folder) / "slice.gcode"
+        path.write_bytes(raw)
+        inspect_cura_gcode_tools(path, _observe_flow=observe)
+    return ironing, walls
 
 
 def support_landing_fixture():

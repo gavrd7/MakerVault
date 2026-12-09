@@ -61,6 +61,8 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
     ["brim", "none"].includes(saved.model_adhesion) ? saved.model_adhesion : null;
   return {tools, autoSupports: controls ? controls.auto_supports :
     (colourSupportPlate && sameColourPlate ? saved.brush : brush)?.auto_supports === true, swatches,
+    ...(["top", "topmost"].includes(controls?.ironing_type) && recipe.bed.object_walls === true
+      ? {ironingType: controls.ironing_type} : {}),
     ...(controls?.adaptive_layers === true ? {adaptiveLayers: true} : {}),
     ...(controls?.support_placement === "buildplate" ? {supportPlacement: "buildplate"} : {}),
     ...(controls?.support_structure === "tree" ? {supportStructure: "tree"} : {}),

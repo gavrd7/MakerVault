@@ -120,6 +120,11 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     if ("support_structure" in plateControls) {
       await page.getByLabel("Support structure").selectOption(plateControls.support_structure);
     }
+    if ("ironing_type" in plateControls) {
+      const selector = page.getByRole("combobox", {name: "Ironing type"});
+      assert.equal(await selector.locator('option[value="solid"]').isDisabled(), true);
+      await selector.selectOption(plateControls.ironing_type);
+    }
     if ("support_placement" in plateControls) {
       await page.getByLabel("Support placement").selectOption(plateControls.support_placement);
     }
@@ -229,6 +234,9 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
     if (await settings.isVisible()) await settings.click();
     assert.equal(await page.getByLabel("Model adhesion").inputValue(), plateControls.adhesion);
+    if ("ironing_type" in plateControls) {
+      assert.equal(await page.getByRole("combobox", {name: "Ironing type"}).inputValue(), plateControls.ironing_type);
+    }
     if ("support_placement" in plateControls) {
       assert.equal(await page.getByLabel("Support placement").inputValue(), plateControls.support_placement);
     }

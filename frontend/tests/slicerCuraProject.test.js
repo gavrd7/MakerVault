@@ -104,3 +104,16 @@ test("build-plate-only intent stays advisory until the exact signed nozzle is re
   assert.equal(restoreCuraProjectOptions(saved, {...signed, nozzle: {plain_only: true}}, plates).supportPlacement, undefined);
   assert.equal(restoreCuraProjectOptions(saved, {...signed, sourceReceipt: "b".repeat(64)}, plates).supportPlacement, undefined);
 });
+
+test("Cura ironing is portable advice per plate until the exact recipe is reselected", () => {
+  const signed = {...recipe, material_2: undefined, bed: {tools: 1, object_walls: true},
+    variant_path: "variants/nozzle.inst.cfg", variant_quality_path: "quality/tool.inst.cfg", nozzle: {diameter_mm: .4}};
+  const chosen = {...options, ironing: {"plate-one": "topmost", "plate-two": "solid"}};
+  const saved = captureCuraProjectRecipe(plates, signed, chosen);
+  assert.equal(saved.plate_options["plate-one"].ironing_type, "topmost");
+  assert.equal(saved.plate_options["plate-two"].ironing_type, undefined);
+  assert.deepEqual(restoreCuraProjectOptions(saved, signed, plates).ironing, {"plate-one": "topmost"});
+  assert.equal(captureCuraProjectRecipe(plates, null, options, saved).plate_options["plate-one"].ironing_type, "topmost");
+  assert.equal(restoreCuraProjectOptions(saved, {...signed, nozzle: {plain_only: true}}, plates).ironing, undefined);
+  assert.equal(restoreCuraProjectOptions(saved, {...signed, sourceReceipt: "b".repeat(64)}, plates).ironing, undefined);
+});

@@ -276,6 +276,43 @@ def _nozzle_adhesion_settings(definitions, train, quality, diameter):
     }
 
 
+class CuraIroningProfileError(WorkerError):
+    """The signed settings stack does not establish top-surface ironing."""
+
+
+_NOZZLE_IRON_GRAPH = {
+    "ironing_enabled": False, "ironing_only_highest_layer": False,
+    "ironing_pattern": "zigzag", "ironing_monotonic": False, "ironing_line_spacing": .1,
+    "ironing_flow": 10.0,
+    "ironing_inset": (
+        "wall_line_width_0 / 2 + (ironing_line_spacing - skin_line_width * (1.0 + ironing_flow / 100) / 2 "
+        "if ironing_pattern == 'concentric' else skin_line_width * (1.0 - ironing_flow / 100) / 2)"
+    ),
+    "speed_ironing": "speed_topbottom * 20 / 30",
+    "speed_topbottom": "speed_print / 2", "speed_print": 50.0,
+}
+
+
+def _nozzle_ironing_settings(definitions, train, quality, diameter, ironing_type):
+    from backend.core.slicer_cura_preview_contract import CURA_IRONING_MODES
+
+    values = quality["values"]
+    actual = _effective_properties(definitions, train, _NOZZLE_IRON_GRAPH)
+    if (ironing_type not in CURA_IRONING_MODES or actual != _NOZZLE_IRON_GRAPH
+            or not values.keys().isdisjoint(_NOZZLE_IRON_GRAPH.keys() - {"speed_print"})):
+        raise CuraIroningProfileError("The selected signed Cura nozzle needs unqualified ironing settings.")
+    speed = _literal(values["speed_print"], "float") if "speed_print" in values else actual["speed_print"]
+    speed = _profile_number(speed, 1, 500)
+    return {
+        "ironing_enabled": ironing_type != "no ironing",
+        "ironing_only_highest_layer": ironing_type == "topmost",
+        "ironing_pattern": actual["ironing_pattern"], "ironing_monotonic": actual["ironing_monotonic"],
+        "ironing_line_spacing": actual["ironing_line_spacing"], "ironing_flow": actual["ironing_flow"],
+        "ironing_inset": diameter / 2 + diameter * (1.0 - actual["ironing_flow"] / 100) / 2,
+        "speed_ironing": speed / 2 * 20 / 30,
+    }
+
+
 # A raft is a separate deposited base, not an alias for model support.
 _NOZZLE_RAFT_LITERALS = {
     "raft_airgap": .3, "raft_interface_layers": 1, "raft_surface_layers": 2,
@@ -544,7 +581,8 @@ def _plain_nozzle_settings(definitions, train, quality, diameter):
 
 def _bind_nozzle_witness(resources, index, version, machine_id, trains, definitions,
                          quality_path, quality, material_paths, variant_path, variant_quality_path, *,
-                         source_receipt, catalogue_options, tree_supports=False, raft_adhesion=False, buildplate_supports=False):
+                         source_receipt, catalogue_options, tree_supports=False, raft_adhesion=False, buildplate_supports=False,
+                         ironing_type=None):
     from .cura_nozzle_catalogue import signed_nozzle_catalogue
     from .cura_placed_plate import _CURA_514_SHA256, _matches_appimage
 
@@ -584,6 +622,8 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
     provenance = {"resource": variant_path, "sha256": index[variant_path], "diameter_mm": diameter,
                   "tool_quality_resource": variant_quality_path, "tool_quality_sha256": index[variant_quality_path]}
     if plain:
+        if ironing_type is not None:
+            raise CuraIroningProfileError("This signed Cura nozzle is not qualified for top-surface ironing.")
         if tree_supports:
             raise CuraTreeProfileError("This signed Cura nozzle is not qualified for tree supports.")
         if buildplate_supports:
@@ -598,13 +638,16 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
             or not quality["values"].keys().isdisjoint((*_SHELL_WIDTH_ALIASES, "machine_nozzle_size"))):
         raise WorkerError("The selected Cura nozzle needs unqualified shell width expressions.")
     raft = _nozzle_raft_settings(definitions, train, quality, diameter) if raft_adhesion else {}
+    ironing = (_nozzle_ironing_settings(definitions, train, quality, diameter, ironing_type)
+               if ironing_type is not None else {})
     raft_overlap = {"layer_0_z_overlap": raft.pop("layer_0_z_overlap")} if raft else {}
     return (
-        {"adhesion_type": "skirt", **raft_overlap, **({"support_type": "buildplate"} if buildplate_supports else {})},
+        {"adhesion_type": "skirt", **raft_overlap, **ironing,
+         **({"support_type": "buildplate"} if buildplate_supports else {})},
         {"machine_nozzle_size": diameter, **dict.fromkeys(_SHELL_WIDTH_LEAVES, diameter),
          **_nozzle_surface_settings(definitions, train, quality, diameter),
          **_nozzle_adhesion_settings(definitions, train, quality, diameter),
-         **raft,
+         **raft, **ironing,
          **_nozzle_support_settings(definitions, train, quality, diameter, tree_supports=tree_supports,
                                     buildplate_supports=buildplate_supports)},
         provenance,
@@ -612,7 +655,8 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
 
 
 def _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
-          preserve_placement, variant_path, variant_quality_path, source_receipt, catalogue_options, tree_supports=False, raft_adhesion=False, buildplate_supports=False):
+          preserve_placement, variant_path, variant_quality_path, source_receipt, catalogue_options, tree_supports=False, raft_adhesion=False, buildplate_supports=False,
+                         ironing_type=None):
     root = Path(runtime)
     resources = root / "resources"
     index = read_cura_resource_manifest(root, version)
@@ -702,7 +746,7 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
             resources, index, version, machine_id, trains, definitions, quality_path, quality,
             material_paths, variant_path, variant_quality_path,
             source_receipt=source_receipt, catalogue_options=catalogue_options, tree_supports=tree_supports, raft_adhesion=raft_adhesion,
-            buildplate_supports=buildplate_supports,
+            buildplate_supports=buildplate_supports, ironing_type=ironing_type,
         )
         tools[0].update(nozzle_settings)
         sources["nozzle"] = nozzle_source
@@ -728,11 +772,11 @@ def bind_signed_cura_profiles(runtime, version, machine_id, extruder_count, *,
                               quality_path=None, material_paths=None, preserve_placement=False,
                               variant_path=None, variant_quality_path=None,
                               source_receipt=None, _catalogue_options=None, _tree_supports=False, _raft_adhesion=False,
-                              _buildplate_supports=False):
+                              _buildplate_supports=False, _ironing_type=None):
     """Resolve the selected official assets, never fetch or accept preset bytes."""
     try:
         return _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
                      preserve_placement, variant_path, variant_quality_path, source_receipt, _catalogue_options, _tree_supports, _raft_adhesion,
-                     _buildplate_supports)
+                     _buildplate_supports, _ironing_type)
     except (CuraDefinitionError, OSError) as exc:
         raise WorkerError("Selected Cura profile cannot be resolved from the signed release.") from exc

@@ -295,7 +295,8 @@ class CuraJobTests(TestCase):
         item = self.item(self.asset, 12)
         plates = [{"id": "plate-a", "name": "Shell", "objects": [item], "volumes": []}]
         options = {"plate-a": {"auto_supports": True, "adhesion": "raft", "adaptive_layers": True,
-                               "support_structure": "tree", "support_placement": "buildplate"}}
+                               "support_structure": "tree", "support_placement": "buildplate",
+                               "ironing_type": "topmost"}}
         exported = self.project_archive(plates, recipe, options=options)
         self.assertEqual(exported.status_code, 200, exported.content[:200])
         imported = self.import_archive(exported.content)
@@ -309,6 +310,8 @@ class CuraJobTests(TestCase):
         self.assertIs(saved["adaptive_layers"], True)
         self.assertEqual(saved["support_structure"], "tree")
         self.assertEqual(saved["support_placement"], "buildplate")
+        self.assertEqual(saved["ironing_type"], "topmost")
+        self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"ironing_type": "solid"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"support_placement": "none"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"support_structure": "custom"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"adaptive_layers": 1}}).status_code, 422)
@@ -1268,6 +1271,60 @@ class CuraJobTests(TestCase):
         for value in (None, True, -1, .8, 101, float("inf"), float("nan"), "60"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 object_process_settings([{"process_overrides": {"sparse_infill_density": value}}], infill=True)
+
+    def test_cura_ironing_is_a_bounded_plate_control(self):
+        from core.slicer_cura_preview_contract import validate_nozzle_plate_controls
+
+        base = {"adhesion": "none", "auto_supports": False}
+        for mode in ("no ironing", "top", "topmost"):
+            controls = dict(base, ironing_type=mode)
+            self.assertEqual(validate_nozzle_plate_controls(controls, 1), controls)
+        for mode in (None, "solid", "adaptive", {}, 1):
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                validate_nozzle_plate_controls(dict(base, ironing_type=mode), 1)
+        with self.assertRaises(ValueError):
+            validate_nozzle_plate_controls(dict(base, ironing_type="top", ironing_flow=100), 1)
+
+    @tag("signed_cura_workbench_controls")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_ironing_is_per_model_top_surface_not_plate_highest_or_solid_layers(self):
+        from scripts.check_cura_nozzle_plate_controls import ironing_paths, ironing_terrace_fixture
+        from scripts.check_cura_nozzle_variant import MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY
+
+        self.raw = ironing_terrace_fixture()
+        model = self.make_asset(self.owner, "native-ironing-terraces.stl")
+        models = [self.item(model, 0), dict(self.item(model, -55), scale_percent=50)]
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL,
+                      variant_path=STOCK_VARIANT, variant_quality_path=STOCK_VARIANT_QUALITY)
+        paths = {}
+        shells = None
+        with native_transport(recipe) as (receipt, plate, _):
+            for mode in ("no ironing", "top", "topmost"):
+                controls = {"adhesion": "none", "auto_supports": False, "ironing_type": mode}
+                job = self.create_and_start(cura_selection=recipe, source_receipt=receipt,
+                                            plate_objects=models, plate_controls=controls)
+                result = process_queued_job(job)
+                self.assertEqual(result["status"], "completed", result)
+                asset = self.assert_library_roundtrip(job)
+                self.assertEqual(asset.metadata["cura_plate_controls"], controls)
+                with asset.file.storage.open(asset.file.name, "rb") as file:
+                    paths[mode], walls = ironing_paths(file.read(), split_x=plate.width / 2 - 25)
+                self.assertTrue(walls)
+                if shells is None:
+                    shells = walls
+                else:
+                    self.assertEqual(walls, shells)
+            unsupported = self.client.post(JOBS, self.payload(
+                cura_selection=recipe, source_receipt=receipt, plate_objects=models,
+                plate_controls={"adhesion": "none", "auto_supports": False, "ironing_type": "solid"},
+            ), content_type="application/json")
+            self.assertEqual(unsupported.status_code, 400, unsupported.content)
+        self.assertFalse(paths["no ironing"])
+        self.assertEqual(set(paths["top"]), {("short", 3.), ("short", 6.), ("tall", 6.), ("tall", 12.)})
+        self.assertGreater(min(paths["top"].values()), 40)
+        self.assertEqual(paths["topmost"], {p: paths["top"][p] for p in (("short", 6.), ("tall", 12.))})
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+        print("Signed Cura per-model terrace passes:", paths, "wall moves:", sum(shells.values()), flush=True)
 
     def test_cura_support_placement_is_a_bounded_plate_control(self):
         from core.slicer_cura_preview_contract import validate_nozzle_plate_controls
