@@ -296,10 +296,12 @@ def cura_offline_command(binary, workdir, resource_root, *,
         raise WorkerError("Invalid Cura native per-mesh settings map.")
     for name, overrides in mesh_settings.items():
         if (not isinstance(overrides, dict) or not overrides
-                or len(overrides) > len(_MESH_FLAGS)
-                or any(type(key) is not str or key not in _MESH_FLAGS
-                       or type(value) is not bool
-                       for key, value in overrides.items())):
+                or len(overrides) > len(_MESH_FLAGS) + 1
+                or any((not _preserve_placement or extruder_count != 1
+                         or overrides.keys() != {"wall_line_count"}
+                         or type(value) is not int or not 1 <= value <= 12)
+                        if key == "wall_line_count" else (key not in _MESH_FLAGS or type(value) is not bool)
+                        for key, value in overrides.items())):
             raise WorkerError("Unsupported Cura native per-mesh modifier settings.")
         # Cura 5.14 removes cutting_mesh from an extruder-tagged cutter after
         # carving, treating the intersection as a new printable. Keep the
@@ -338,7 +340,8 @@ def cura_offline_command(binary, workdir, resource_root, *,
                             "-s", "mesh_position_x=0", "-s", "mesh_position_y=0",
                             "-s", "mesh_position_z=0"))
         for key, value in sorted(mesh_settings.get(filename, {}).items()):
-            command.extend(("-s", key + "=" + ("true" if value else "false")))
+            command.extend(("-s", _checked_literal(key, value) if key == "wall_line_count"
+                            else key + "=" + ("true" if value else "false")))
     if extruder_count == 1:
         command.extend(("-l", str(model)))
     else:

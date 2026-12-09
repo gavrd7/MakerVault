@@ -47,7 +47,7 @@ const gcodeReport = {cura_offline: true, preview: sample, analysis: {slicer_prev
 const engine = {key: "cura", label: "UltiMaker Cura", available: false};
 const approved = {version, status: "baseline_qualified", candidate_only: true, source_receipt_sha256: receipt};
 
-async function workbenchFlow(page, origin, live = false, batch = false, archive = false, selectedNozzle = null, recipe = selection, plateControls = null, printerLabel = null) {
+async function workbenchFlow(page, origin, live = false, batch = false, archive = false, selectedNozzle = null, recipe = selection, plateControls = null, printerLabel = null, objectWalls = null) {
   await page.goto(origin + "/tests/browser/cura-workbench.html");
   await page.getByText(/Cura plate loaded/).waitFor();
   assert.equal(await page.getByRole("button", {name: "Slice", exact: true}).isDisabled(), true);
@@ -92,6 +92,14 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
   };
   await configure();
   if (selectedNozzle !== null) await page.getByText(new RegExp(`signed ${selectedNozzle} mm nozzle`)).waitFor();
+  if (objectWalls !== null) {
+    const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
+    if (await settings.isVisible()) await settings.click();
+    const count = page.getByRole("combobox", {name: /^Wall loops ·/}).last();
+    await count.selectOption(String(objectWalls));
+    const build = page.getByRole("tab", {name: "Build", exact: true});
+    if (await build.isVisible()) await build.click();
+  }
   if (plateControls) {
     const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
     if (await settings.isVisible()) await settings.click();
@@ -180,6 +188,14 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
   await resume.click();
   await page.getByText("Saved signed Cura profiles restored. Review the plate before slicing.", {exact: true}).first().waitFor();
   if (selectedNozzle !== null) await page.getByText(new RegExp(`signed ${selectedNozzle} mm nozzle`)).waitFor();
+  if (objectWalls !== null) {
+    const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
+    if (await settings.isVisible()) await settings.click();
+    const count = page.getByRole("combobox", {name: /^Wall loops ·/}).last();
+    assert.equal(await count.inputValue(), String(objectWalls));
+    const build = page.getByRole("tab", {name: "Build", exact: true});
+    if (await build.isVisible()) await build.click();
+  }
   if (plateControls) {
     const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
     if (await settings.isVisible()) await settings.click();
@@ -386,7 +402,7 @@ async function exerciseLive(browser, origin, mobile) {
       return route.continue();
     });
     try {
-      await workbenchFlow(page, origin, true, live.batch, live.archive, live.nozzle ?? null, live.recipe || selection, live.plateControls, live.printerLabel);
+      await workbenchFlow(page, origin, true, live.batch, live.archive, live.nozzle ?? null, live.recipe || selection, live.plateControls, live.printerLabel, live.objectWalls ?? null);
     } catch (error) {
       console.error("Live Workbench alerts:", await page.getByRole("alert").allTextContents());
       console.error("Rejected API requests:", rejected);

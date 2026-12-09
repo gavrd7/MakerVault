@@ -491,6 +491,24 @@ qualifies the native transport and candidate adapter only. The shared
 Workbench request, worker admission, mixed-feature qualification and
 fuzzy-skin paint remain unimplemented.
 
+### Whole-object wall loops
+
+Under **Print Settings → Whole-object settings**, choose 1–12 wall loops or
+inherit the signed Cura profile independently for each prepared model. The
+signed 5.14.0 single-tool path maps this directly to CuraEngine’s mesh-level
+`wall_line_count` on the printable model. It adds no non-printing modifier
+mesh and does not change the default of neighbouring models. Drafts and queued
+jobs retain the ordered settings with the exact source receipt; private
+Library output records them and remains independent of the installed runtime.
+
+The initial scope is otherwise plain single-tool plates using the default
+adhesion and support controls, including a qualified explicit nozzle. It
+does not permit mixing the override with cutters, painted models, regional
+modifiers or dual-tool plates. That is a qualification boundary rather than
+a claim that every combination is incompatible. This is separate from
+**regional wall loops**, where the tested native region roles altered
+internal walls and are not offered.
+
 ### Seam and support brushes in Workbench preview
 
 On the signed Cura 5.14.0 Ender-3 and Ender-3 V2 Neo profiles, use the

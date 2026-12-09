@@ -27,6 +27,9 @@ MAX_RESPONSE_BYTES = 4 * ((MAX_GCODE_BYTES + 2) // 3) + 4096
 PREVIEW_PATH = "/v1/cura-preview"
 PREVIEW_SCOPE = "cura-preview-v1"
 PLACED_SCOPE = "cura-placed-preview-v1"
+OBJECT_WALL_SCOPE = "cura-object-wall-preview-v1"
+NOZZLE_OBJECT_WALL_SCOPE = "cura-nozzle-object-wall-preview-v1"
+
 NOZZLE_PLACED_SCOPE = "cura-nozzle-placed-preview-v1"
 NOZZLE_SEAM_SCOPE = "cura-nozzle-seam-placed-preview-v1"
 NOZZLE_SEAM_ADHESION_SCOPE = "cura-nozzle-seam-adhesion-preview-v1"
@@ -83,6 +86,32 @@ _INFILL_BRUSH_CAPABILITIES = {
     "support": "support_infill",
     "seam+support": "seam_support_infill",
 }
+
+def validate_object_walls(values, count):
+    if (not isinstance(values, list) or not 1 <= count <= MAX_PLATE_MODELS
+            or len(values) != count or all(value is None for value in values)
+            or any(value is not None and (type(value) is not int or not 1 <= value <= 12) for value in values)):
+        raise ValueError("Cura object walls need one count from 1 to 12 or an inherit marker per model.")
+    return values
+
+
+def object_wall_settings(items, *, allowed=False):
+    # Array order is bound to placed model bytes and persisted with the receipt.
+    if not isinstance(items, list) or any(not isinstance(row, dict) for row in items):
+        return None  # Geometry preparation rejects malformed rows.
+    counts = []
+    for row in items:
+        value = row.get("process_overrides")
+        if value is None or value == {}:
+            counts.append(None)
+        elif allowed and isinstance(value, dict) and set(value) == {"wall_loops"}:
+            if type(value["wall_loops"]) is not int:
+                raise ValueError("Cura object wall loops must be a whole number.")
+            counts.append(value["wall_loops"])
+        else:
+            raise ValueError("Only whole-object wall loops are supported on an approved plain single-tool Cura plate.")
+    return validate_object_walls(counts, len(items)) if any(value is not None for value in counts) else None
+
 
 
 def infill_brush_qualified(bed, mode):

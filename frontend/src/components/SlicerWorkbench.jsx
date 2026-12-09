@@ -1346,29 +1346,40 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     const plateControls = plainNozzleControls && (autoSupports || adhesion !== "skirt") ?
       {adhesion, auto_supports: autoSupports} : null;
     const modelAdhesion = nozzlePaintAdhesion && adhesion !== "skirt" ? adhesion : null;
+    const objectWallAvailable = curaRecipe?.bed.object_walls === true && (curaRecipe.bed.tools ?? 1) === 1 &&
+      !curaRecipe.nozzle?.plain_only && !curaVolumes.length && !curaTower?.enabled &&
+      !autoSupports && adhesion === "skirt" && !flushSettings &&
+      plateObjects.every(item => !item.paint_asset_id &&
+        ![...otherCuraAnnotations, "support_paint", "seam_paint"].some(key => hasCuraAnnotation(item, key)));
+    const objectOverridesBlocked = plateObjects.some(item => Object.entries(item.process_overrides || {})
+      .some(([key, value]) => !objectWallAvailable || key !== "wall_loops" ||
+        !Number.isInteger(value) || value < 1 || value > 12));
     const nozzleBlocked = !!curaRecipe?.nozzle && (!plateObjects.length || plateObjects.length > MAX_CURA_NOZZLE_MODELS || !!curaVolumes.length ||
       !!curaTower?.enabled || (autoSupports && !nozzleSupport && !plainNozzleControls) ||
       (adhesion !== "skirt" && !nozzleAdhesionAvailable) || plateObjects.some(item =>
         (!nozzleBrush && (item.paint_asset_id || hasCuraAnnotation(item, "seam_paint") || hasCuraAnnotation(item, "support_paint"))) ||
-        item.modifier_volumes?.length || Object.keys(item.process_overrides || {}).length || Number(item.z_mm || 0) !== 0 ||
+        item.modifier_volumes?.length || objectOverridesBlocked || Number(item.z_mm || 0) !== 0 ||
         ["colour_paint", "fuzzy_skin_paint", "variable_layer_profile"]
           .some(key => hasCuraAnnotation(item, key))));
     const curaQueuedSlice = !!curaRecipe?.bed.offline_queue_available && !nozzleBlocked &&
-      curaVolumesFitScope && (!curaTower?.enabled || curaRecipe.bed.tools === 2) &&
+      curaVolumesFitScope && !objectOverridesBlocked && (!curaTower?.enabled || curaRecipe.bed.tools === 2) &&
       (curaQueuedBrush || curaMultiModelBrush || curaQueuedColour || plateObjects.every(item => !item.paint_asset_id &&
         ![...otherCuraAnnotations, "support_paint", "seam_paint"].some(key => hasCuraAnnotation(item, key))));
 
     return {curaVolumesFitScope, curaNegativeVolumes, curaInfillVolume,
-      curaBrushInfill, curaSeamCutters, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice, nozzleBlocked, plateControls, plainNozzleControls, nozzleAdhesionAvailable, modelAdhesion};
+      curaBrushInfill, curaSeamCutters, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice, nozzleBlocked, plateControls, plainNozzleControls, nozzleAdhesionAvailable, modelAdhesion, objectWallAvailable, objectOverridesBlocked};
   }
 
-  const {curaQueuedSlice, nozzleBlocked, plainNozzleControls, nozzleAdhesionAvailable} = curaPlateAdmission(plateObjects, activePlate?.volumes || [], curaTower);
+  const {curaQueuedSlice, nozzleBlocked, plainNozzleControls, nozzleAdhesionAvailable, objectWallAvailable, objectOverridesBlocked} = curaPlateAdmission(plateObjects, activePlate?.volumes || [], curaTower);
 
   async function prepareCuraPlate(plate, plateObjects, {queueRequired = false} = {}) {
     const volumes = plate.volumes || [];
     const curaTower = curaTowers[plate.id];
     const {curaVolumesFitScope, curaNegativeVolumes: negativeVolumes, curaInfillVolume: infillVolume,
-      curaBrushInfill, curaSeamCutters, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice, nozzleBlocked, plateControls, modelAdhesion} = curaPlateAdmission(plateObjects, volumes, curaTower, plate.id);
+      curaBrushInfill, curaSeamCutters, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice, nozzleBlocked, plateControls, modelAdhesion, objectOverridesBlocked} = curaPlateAdmission(plateObjects, volumes, curaTower, plate.id);
+    if (objectOverridesBlocked) {
+      throw new Error("Only whole-object wall loops are qualified on plain single-tool Cura plates. Reset unsupported Object settings to continue.");
+    }
     if (nozzleBlocked) {
       throw new Error(curaRecipe?.nozzle?.plain_only
         ? "This signed Cura nozzle is qualified for up to two plain models with default adhesion. Your other edits are unchanged."
@@ -1431,9 +1442,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         plateObjects.some(item => Number(item.z_mm || 0) !== 0 || item.paint_asset_id ||
           item.modifier_volumes?.some(volume => volume.coordinate_space !== "world" ||
             !volumes.some(region => region.id === volume.id)) ||
-          Object.keys(item.process_overrides || {}).length ||
           ["fuzzy_skin_paint", "variable_layer_profile"].some(key => hasCuraAnnotation(item, key)))) {
-      throw new Error("Cura preview does not support fuzzy paint, per-model layer bands, local modifiers, overrides, custom flushing, or elevated models.");
+      throw new Error("Cura preview does not support fuzzy paint, per-model layer bands, local modifiers, custom flushing, or elevated models.");
     } else if (brushMode && String(plateObjects[0].asset_id).startsWith("local:")) {
       throw new Error("Save the source model to Files before previewing Cura brush paint.");
     }
@@ -2592,7 +2602,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       curaPreviewMode={curaRecipe ? {version: curaRecipe.version, printer: curaRecipe.printerLabel,
         tools: curaRecipe.bed.tools ?? 1, material: curaRecipe.material, material2: curaRecipe.material_2,
         towerWidth: curaTowerWidth, towerEnabled: !!curaTower?.enabled,
-        nozzle: curaRecipe.nozzle, nozzleBlocked, plainNozzleControls, nozzleAdhesionAvailable, adhesion: curaAdhesion[activePlateId] || "skirt",
+        nozzle: curaRecipe.nozzle, nozzleBlocked, objectWallAvailable, objectOverridesBlocked, plainNozzleControls, nozzleAdhesionAvailable, adhesion: curaAdhesion[activePlateId] || "skirt",
         queueAvailable: curaQueuedSlice, batchAvailable: curaRecipe.bed.offline_queue_available, qualityLabel: curaRecipe.qualityLabel, materialLabel: curaRecipe.materialLabel,
         material2Label: curaRecipe.material2Label, brushModes: curaRecipe.bed.brush_modes || (curaRecipe.bed.colour_support ? ["support"] : []),
         autoSupports: !!curaAutoSupports[activePlateId], colourBrush: !!curaRecipe.bed.colour_brush,

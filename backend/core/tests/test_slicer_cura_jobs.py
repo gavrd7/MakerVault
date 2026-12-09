@@ -1231,6 +1231,63 @@ class CuraJobTests(TestCase):
                 untouched = [deposition(rows, -11, 10, 2.4, {"FILL"}) for rows in results]
                 self.assertAlmostEqual(*untouched, delta=1)
 
+    def test_cura_object_walls_flags_and_order_are_exact(self):
+        from core.slicer_cura_preview_contract import object_wall_settings
+
+        rows = [{}, {"process_overrides": {"wall_loops": 5}}]
+        self.assertEqual(object_wall_settings(rows, allowed=True), [None, 5])
+        self.assertEqual(object_wall_settings(list(reversed(rows)), allowed=True), [5, None])
+        with self.assertRaises(ValueError):
+            object_wall_settings(rows)
+        for value in (0, 13, False, 5.0, "5", None, [5]):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                object_wall_settings([{"process_overrides": {"wall_loops": value}}], allowed=True)
+        with self.assertRaises(ValueError):
+            object_wall_settings([{"process_overrides": {"wall_loops": 5, "speed_print": 180}}], allowed=True)
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_whole_object_walls_keep_untouched_model_and_private_library(self):
+        from core.slicer_preview import generated_preview
+        from scripts.check_cura_nozzle_variant import STOCK_VARIANT, STOCK_VARIANT_QUALITY, QUALITY, MATERIAL
+        from scripts.check_cura_positive_modifier import _box_stl, _walls
+
+        self.raw = _box_stl((0, 0, 6), (34, 32, 12))
+        left = self.item(self.make_asset(self.owner, "untouched-wall-control.stl"), -45)
+        right = self.item(self.make_asset(self.owner, "object-wall-edit.stl"), 40)
+        for recipe in (SELECTION, dict(SELECTION, quality=QUALITY, material=MATERIAL,
+                                      variant_path=STOCK_VARIANT, variant_quality_path=STOCK_VARIANT_QUALITY)):
+            with self.subTest(explicit_nozzle="variant_path" in recipe), native_transport(recipe) as (receipt, plate, _):
+                midpoint = plate.width / 2
+                if "variant_path" in recipe:
+                    response = self.client.post("/api/printing/slicer/cura-preview/", {
+                        **recipe, "source_receipt": receipt,
+                        "plate_objects": [left, dict(right, process_overrides={"wall_loops": 5})],
+                    }, content_type="application/json")
+                    self.assertEqual(response.status_code, 200, response.content[:500])
+                    self.assertEqual(response.json()["preview"]["cura_object_walls"], [None, 5])
+                output = []
+                for override in (None, 5):
+                    edited = dict(right, process_overrides={"wall_loops": override}) if override else right
+                    job_id = self.create_and_start(cura_selection=recipe, source_receipt=receipt,
+                                                   plate_objects=[left, edited])
+                    self.assertEqual(process_queued_job(job_id)["status"], "completed")
+                    asset = self.assert_library_roundtrip(job_id)
+                    self.assertEqual(asset.metadata.get("cura_object_walls"), [None, 5] if override else None)
+                    with asset.file.storage.open(asset.file.name, "rb") as stored:
+                        preview = generated_preview(stored.read().decode())
+                    self.assertTrue(preview["complete"])
+                    self.assertFalse(preview["sampled"])
+                    walls = _walls(preview["segments"])
+                    output.append(([row for row in walls if max(row[2][0], row[3][0]) < midpoint],
+                                   [row for row in walls if min(row[2][0], row[3][0]) > midpoint]))
+                (control, stock), (control_after, edited) = output
+                self.assertGreater(len(control), 20)
+                self.assertEqual(control, control_after)
+                self.assertEqual([row for row in stock if row[1] == "WALL-OUTER"],
+                                 [row for row in edited if row[1] == "WALL-OUTER"])
+                self.assertGreater(len(edited), len(stock))
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_real_signed_torus_infill_reopens_with_its_hole_and_model_walls(self):
         from core.slicer_preview import generated_preview

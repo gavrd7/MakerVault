@@ -67,6 +67,8 @@ class CuraPlate:
     rounded_seam_cutters_qualified: bool = False
     rounded_seam_cutters_infill_qualified: bool = False
 
+    object_wall_qualified: bool = False
+
     def public(self):
         # Use the same conservative bounds as placement admission. Only the
         # visible portion is drawn; off-bed geometry remains in the audit.
@@ -85,6 +87,7 @@ class CuraPlate:
                 **({"rounded_cutters_infill": True} if self.rounded_cutters_infill_qualified else {}),
                 **({"infill_modifier": True,
                     "infill_modifier_shapes": list(CURA_INFILL_MODIFIER_SHAPES)} if self.infill_qualified else {}),
+                **({"object_walls": True} if self.object_wall_qualified else {}),
                 **({"brush_modes": ["seam", "support"]} if self.brush_qualified else {}),
                 **({"seam_infill": True} if self.seam_infill_qualified else {}),
                 **({"support_infill": True} if self.support_infill_qualified else {}),
@@ -302,6 +305,8 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
                      offsets, tower_qualified, cutters_qualified, infill_qualified, brush_qualified,
                      colour_qualified, colour_tower,
                      colour_qualified and version == "5.14.0" and machine == "ultimaker_s5",
+                     object_wall_qualified=(tool_count == 1 and version == "5.14.0"
+                                            and _matches_appimage(runtime, receipt, _CURA_514_SHA256)),
                      rounded_cutters_infill_qualified=rounded_infill,
                      seam_infill_qualified=ender_brush_infill or "seam" in modes,
                      support_infill_qualified=ender_brush_infill or "support" in modes,

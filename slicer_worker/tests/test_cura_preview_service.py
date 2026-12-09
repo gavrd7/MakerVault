@@ -60,6 +60,19 @@ class CuraPreviewTransportTests(unittest.TestCase):
         self.assertEqual(self.request(), (200, {"preview_only": True}))
         native.assert_called_once_with(SELECTION, "a" * 64, STL)
 
+    def test_object_walls_only_travel_in_the_dedicated_model_ordered_scope(self):
+        request = {key: value for key, value in WIRE.items() if key != "model"}
+        request.update(scope=preview.OBJECT_WALL_SCOPE, models=[WIRE["model"]] * 2,
+                       object_walls=[None, 5])
+        selection, receipt, models = preview._decode(json.dumps(request).encode(), preview.MAX_MODEL_BYTES)
+        self.assertEqual(selection["_object_walls"], [None, 5])
+        self.assertEqual((receipt, models), ("a" * 64, (STL, STL)))
+        for changes in ({"scope": preview.PLACED_SCOPE}, {"object_walls": [None, True]},
+                        {"object_walls": [None, None]}, {"object_walls": [5]},
+                        {"brush": {}}, {"cutters": []}, {"plate_controls": {}}, {"material_2": SELECTION["material"]}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                preview._decode(json.dumps(dict(request, **changes)).encode(), preview.MAX_MODEL_BYTES)
+
     @patch.object(preview, "_slice")
     def test_preview_shares_the_worker_slot_and_slot_recovers_after_failure(self, native):
         slot = BoundedSemaphore(1)

@@ -1696,6 +1696,30 @@ export default function SlicerPrepareWorkspace({
             <option value="none" disabled={!curaPreviewMode.nozzleAdhesionAvailable}>None</option>
           </select>
         </label>}
+        {(curaPreviewMode.objectWallAvailable || objects.some(object => object.process_overrides?.wall_loops != null)) &&
+          <fieldset className="slicerObjectSettingsInfo">
+            <legend>Whole-object settings</legend>
+            {objects.map(item => <label key={item.instance_id}>
+              <span>Wall loops · {itemName(item)}</span>
+              <select aria-label={"Wall loops · " + itemName(item)}
+                value={item.process_overrides?.wall_loops ?? ""} disabled={!canEdit || busy}
+                onChange={event => {
+                  const count = event.target.value;
+                  updatePlate(latest.current.map(object => {
+                    if (object.instance_id !== item.instance_id) return object;
+                    const { process_overrides: current, ...rest } = object;
+                    const {wall_loops: _prior, ...overrides} = current || {};
+                    if (count !== "") overrides.wall_loops = Number(count);
+                    return Object.keys(overrides).length ? {...rest, process_overrides: overrides} : rest;
+                  }));
+                }}>
+                <option value="">Inherit Cura profile</option>
+                {Array.from({length: 12}, (_, index) => index + 1).map(count =>
+                  <option key={count} value={count} disabled={!curaPreviewMode.objectWallAvailable}>{count}</option>)}
+              </select>
+            </label>)}
+            <small>Applies to the entire model, not a modifier region. Use a plain single-tool Cura plate.</small>
+          </fieldset>}
         <button type="button" onClick={onChangeProfiles} disabled={busy}>Choose signed Cura profiles</button>
       </div>
     </aside>
@@ -3080,6 +3104,7 @@ export default function SlicerPrepareWorkspace({
         {curaPreviewMode && <p className="slicerActionStatus" role="status">
           Cura {curaPreviewMode.version} · {curaPreviewMode.printer}{curaPreviewMode.nozzle &&
             ` · signed ${curaPreviewMode.nozzle.diameter_mm} mm nozzle`}. Preview only, using signed Cura profiles.
+          {curaPreviewMode.objectOverridesBlocked && " Reset the Object settings or use wall loops on a plain signed single-tool Cura plate."}
           {curaPreviewMode.nozzleBlocked && (curaPreviewMode.nozzle?.plain_only
             ? " This nozzle is verified for up to two plain models with default adhesion. Your other edits are unchanged."
             : " This nozzle supports two plain models or one with seam paint, support paint or both, without modifiers. Return adhesion to Skirt and disable automatic supports if they are blocking another edit.")}
@@ -3154,7 +3179,7 @@ export default function SlicerPrepareWorkspace({
         )}
         <div className="slicerSliceSplit">
           <button type="button" className="primary"
-            disabled={curaProjectPending || (curaPreviewMode ? curaPreviewMode.nozzleBlocked || !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)
+            disabled={curaProjectPending || (curaPreviewMode ? curaPreviewMode.nozzleBlocked || curaPreviewMode.objectOverridesBlocked || !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)
               : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending)}
             onClick={onSlice}>{curaPreviewMode && !curaPreviewMode.queueAvailable ? "Slice Cura preview" : "Slice"}</button>
           {!curaProjectPending && (!curaPreviewMode || curaPreviewMode.batchAvailable) && <button type="button" aria-label="More slicing options"

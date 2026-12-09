@@ -85,7 +85,8 @@ def generated_slice_name(job):
     return label + ".gcode"
 
 def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fallback=True,
-                          cura_visualisation=None, cura_nozzle=None, cura_plate_controls=None, cura_model_adhesion=None):
+                          cura_visualisation=None, cura_nozzle=None, cura_plate_controls=None, cura_model_adhesion=None,
+                          cura_object_walls=None):
     """Called by the approved worker dispatcher after a verified slice result.
 
     Idempotence: only an owned, running job with no existing output is accepted.
@@ -125,6 +126,8 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                     raise SlicerOutputError("Cura plate controls changed before saving the output.")
                 if cura_model_adhesion != provenance.get("model_adhesion"):
                     raise SlicerOutputError("Cura model adhesion changed before saving the output.")
+                if cura_object_walls != provenance.get("object_walls"):
+                    raise SlicerOutputError("Cura object walls changed before saving the output.")
                 dual = "material_2" in selection
                 if dual != (cura_visualisation is not None):
                     raise SlicerOutputError("Cura dual-tool output lacks its signed visualisation data.")
@@ -207,6 +210,7 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                             "cura_brush_sha256": provenance["brush_sha256"]}
                            if "brush_sha256" in provenance else {}),
                         **({"cura_plate_controls": cura_plate_controls} if cura_plate_controls is not None else {}),
+                        **({"cura_object_walls": cura_object_walls} if cura_object_walls is not None else {}),
                         **({"cura_model_adhesion": cura_model_adhesion} if cura_model_adhesion is not None else {}),
                         **({"cura_visualisation": cura_visualisation} if dual else {})}
                        if cura_offline else {}),

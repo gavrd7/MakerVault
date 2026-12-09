@@ -95,6 +95,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
     def test_desktop_signed_nozzle_seam_adhesion(self):
         self.round_trip(mobile=False, nozzle=.4, nozzle_seam=True, model_adhesion="brim")
 
+    def test_mobile_signed_object_walls(self):
+        self.round_trip(mobile=True, nozzle=.4, nozzle_pair=True, object_walls=5)
+
     def test_desktop_artillery_signed_nozzle(self):
         self.round_trip(mobile=False, nozzle=.6, nozzle_pair=True, cross_brand=True)
 
@@ -114,7 +117,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
         self.round_trip(mobile=False, painted=3)
 
     @patch.dict(os.environ, ENABLE)
-    def round_trip(self, *, mobile, batch=False, archive=False, painted=False, nozzle=None, nozzle_pair=False, nozzle_seam=False, nozzle_support=False, plate_controls=None, model_adhesion=None, cross_brand=False):
+    def round_trip(self, *, mobile, batch=False, archive=False, painted=False, nozzle=None, nozzle_pair=False, nozzle_seam=False, nozzle_support=False, plate_controls=None, model_adhesion=None, cross_brand=False, object_walls=None):
         with TemporaryDirectory(prefix="mv-cura-browser-media-") as media, override_settings(MEDIA_ROOT=media, MEDIA_URL="/media/"):
             User = get_user_model()
             owner = User.objects.create_superuser(username="live-cura-owner")
@@ -206,7 +209,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             self.assertEqual(media_path.status_code, 200)
             self.assertEqual(b"".join(media_path.streaming_content), raw)
             scenario = "mobile" if mobile else "desktop"
-            if nozzle is not None:
+            if object_walls is not None:
+                scenario += "-object-walls"
+            elif nozzle is not None:
                 scenario += "-artillery-nozzle" if cross_brand else "-nozzle-seam-adhesion" if model_adhesion and nozzle_seam else "-nozzle-combined" if nozzle_support == "seam+support" else (
                     "-nozzle-support" if nozzle_support else "-nozzle-pair-controls" if nozzle_pair and plate_controls
                     else "-nozzle-controls" if plate_controls else "-nozzle"
@@ -248,6 +253,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         "origin": self.live_server_url, "draftId": draft, "mobile": mobile, "batch": batch,
                         "archive": archive, "nozzle": nozzle, "recipe": recipe,
                         "printerLabel": "Artillery Sidewinder X1 · Artillery" if cross_brand else None,
+                        "objectWalls": object_walls,
                         "plateControls": plate_controls or ({"adhesion": model_adhesion} if model_adhesion else None),
                         "expectedStl": base64.b64encode(raw).decode("ascii"),
                         **({"companionStl": base64.b64encode(cube_raw).decode("ascii")} if other_mesh is not None else {}),
@@ -303,8 +309,10 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 self.assertEqual(persisted.settings["plate_label"], "Workbench plate")
                 self.assertEqual(persisted.settings["cura_offline"]["receipt"], receipt)
                 self.assertIsNone(persisted.output_asset_id)
-                self.assertEqual(persisted.settings["plate_objects"],
-                                 [dict(part, modifier_volumes=[]) for part in parts])
+                expected_draft = [dict(part, modifier_volumes=[]) for part in parts]
+                if object_walls is not None:
+                    expected_draft[-1]["process_overrides"] = {"wall_loops": object_walls}
+                self.assertEqual(persisted.settings["plate_objects"], expected_draft)
                 self.assertEqual(drafts.get(pk=draft).settings["plate_objects"], parts)
                 job = SliceJob.objects.get(pk=job_id, owner=owner)
                 self.assertNotEqual(str(job.pk), draft)
@@ -364,6 +372,15 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         witness = verify_support_paths(downloaded, nozzle, True, adhesion=model_adhesion or "skirt")
                         if nozzle_support == "seam+support":
                             self.assertGreaterEqual(witness["seam_starts"].get("left", 0), 54)
+                    elif object_walls is not None:
+                        from core.slicer_preview import generated_preview
+                        from scripts.check_cura_positive_modifier import _walls
+
+                        self.assertEqual(job.output_asset.metadata["cura_object_walls"], [None, object_walls])
+                        self.assertEqual(job.settings["cura_offline"]["object_walls"], [None, object_walls])
+                        walls = _walls(generated_preview(downloaded.decode())["segments"])
+                        self.assertGreater(sum(a[0] > 117.5 and b[0] > 117.5 for _, _, a, b in walls),
+                                           sum(a[0] < 117.5 and b[0] < 117.5 for _, _, a, b in walls))
                     elif plate_controls:
                         from scripts.check_cura_nozzle_plate_controls import verify_pair_paths, verify_paths
 
