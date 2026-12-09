@@ -276,6 +276,49 @@ def _nozzle_adhesion_settings(definitions, train, quality, diameter):
     }
 
 
+class CuraSeamProfileError(WorkerError):
+    """The signed settings stack does not establish the native seam choices."""
+
+
+_NOZZLE_SEAM_TYPES = {"nearest": "shortest", "rear": "back", "random": "random"}
+_NOZZLE_SEAM_GRAPH = {
+    "z_seam_type": "'back'", "z_seam_position": "back", "z_seam_relative": False,
+    "z_seam_on_vertex": False, "z_seam_corner": "'z_seam_corner_weighted'",
+    "layer_start_at_z_seam": False,
+    "z_seam_x": (
+        "(0 if (z_seam_position == 'frontleft' or z_seam_position == 'left' or z_seam_position == 'backleft') "
+        "else machine_width / 2 if (z_seam_position == 'front' or z_seam_position == 'back' or "
+        "z_seam_position == 'middle') else machine_width) - "
+        "(machine_width / 2 if z_seam_relative or machine_center_is_zero else 0)"
+    ),
+    "z_seam_y": (
+        "(0 if (z_seam_position == 'frontleft' or z_seam_position == 'front' or z_seam_position == 'frontright') "
+        "else machine_depth / 2 if (z_seam_position == 'left' or z_seam_position == 'right' or "
+        "z_seam_position == 'middle') else machine_depth) - "
+        "(machine_depth / 2 if z_seam_relative or machine_center_is_zero else 0)"
+    ),
+}
+
+
+def _nozzle_seam_settings(definitions, train, quality, seam_position):
+    geometry = {"machine_depth", "machine_width", "machine_center_is_zero"}
+    actual = _effective_properties(definitions, train, _NOZZLE_SEAM_GRAPH.keys() | geometry)
+    if (type(seam_position) is not str or seam_position not in _NOZZLE_SEAM_TYPES
+            or {key: actual.get(key) for key in _NOZZLE_SEAM_GRAPH} != _NOZZLE_SEAM_GRAPH
+            or not quality["values"].keys().isdisjoint(_NOZZLE_SEAM_GRAPH.keys() | geometry)):
+        raise CuraSeamProfileError("The selected signed Cura nozzle needs unqualified seam settings.")
+    rear = seam_position == "rear"
+    # The signed function adds each mesh's bounding-box centre. In the
+    # model-relative Back formula X cancels and Y is half the signed depth.
+    target = {"z_seam_x": 0, "z_seam_y": _profile_number(actual.get("machine_depth"), 20, 2000) / 2} if rear else {}
+    return {
+        "z_seam_type": _NOZZLE_SEAM_TYPES[seam_position], "z_seam_position": "back",
+        "z_seam_relative": rear, "z_seam_on_vertex": False,
+        "z_seam_corner": "z_seam_corner_weighted", "layer_start_at_z_seam": False,
+        **target,
+    }
+
+
 class CuraIroningProfileError(WorkerError):
     """The signed settings stack does not establish top-surface ironing."""
 
@@ -582,7 +625,7 @@ def _plain_nozzle_settings(definitions, train, quality, diameter):
 def _bind_nozzle_witness(resources, index, version, machine_id, trains, definitions,
                          quality_path, quality, material_paths, variant_path, variant_quality_path, *,
                          source_receipt, catalogue_options, tree_supports=False, raft_adhesion=False, buildplate_supports=False,
-                         ironing_type=None):
+                         ironing_type=None, seam_position=None):
     from .cura_nozzle_catalogue import signed_nozzle_catalogue
     from .cura_placed_plate import _CURA_514_SHA256, _matches_appimage
 
@@ -622,6 +665,8 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
     provenance = {"resource": variant_path, "sha256": index[variant_path], "diameter_mm": diameter,
                   "tool_quality_resource": variant_quality_path, "tool_quality_sha256": index[variant_quality_path]}
     if plain:
+        if seam_position is not None:
+            raise CuraSeamProfileError("This signed Cura nozzle is not qualified for seam position.")
         if ironing_type is not None:
             raise CuraIroningProfileError("This signed Cura nozzle is not qualified for top-surface ironing.")
         if tree_supports:
@@ -640,14 +685,16 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
     raft = _nozzle_raft_settings(definitions, train, quality, diameter) if raft_adhesion else {}
     ironing = (_nozzle_ironing_settings(definitions, train, quality, diameter, ironing_type)
                if ironing_type is not None else {})
+    seam = (_nozzle_seam_settings(definitions, train, quality, seam_position)
+            if seam_position is not None else {})
     raft_overlap = {"layer_0_z_overlap": raft.pop("layer_0_z_overlap")} if raft else {}
     return (
-        {"adhesion_type": "skirt", **raft_overlap, **ironing,
+        {"adhesion_type": "skirt", **raft_overlap, **ironing, **seam,
          **({"support_type": "buildplate"} if buildplate_supports else {})},
         {"machine_nozzle_size": diameter, **dict.fromkeys(_SHELL_WIDTH_LEAVES, diameter),
          **_nozzle_surface_settings(definitions, train, quality, diameter),
          **_nozzle_adhesion_settings(definitions, train, quality, diameter),
-         **raft, **ironing,
+         **raft, **ironing, **seam,
          **_nozzle_support_settings(definitions, train, quality, diameter, tree_supports=tree_supports,
                                     buildplate_supports=buildplate_supports)},
         provenance,
@@ -655,8 +702,8 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
 
 
 def _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
-          preserve_placement, variant_path, variant_quality_path, source_receipt, catalogue_options, tree_supports=False, raft_adhesion=False, buildplate_supports=False,
-                         ironing_type=None):
+          preserve_placement, variant_path, variant_quality_path, source_receipt, catalogue_options,
+          tree_supports=False, raft_adhesion=False, buildplate_supports=False, ironing_type=None, seam_position=None):
     root = Path(runtime)
     resources = root / "resources"
     index = read_cura_resource_manifest(root, version)
@@ -746,7 +793,7 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
             resources, index, version, machine_id, trains, definitions, quality_path, quality,
             material_paths, variant_path, variant_quality_path,
             source_receipt=source_receipt, catalogue_options=catalogue_options, tree_supports=tree_supports, raft_adhesion=raft_adhesion,
-            buildplate_supports=buildplate_supports, ironing_type=ironing_type,
+            buildplate_supports=buildplate_supports, ironing_type=ironing_type, seam_position=seam_position,
         )
         tools[0].update(nozzle_settings)
         sources["nozzle"] = nozzle_source
@@ -772,11 +819,11 @@ def bind_signed_cura_profiles(runtime, version, machine_id, extruder_count, *,
                               quality_path=None, material_paths=None, preserve_placement=False,
                               variant_path=None, variant_quality_path=None,
                               source_receipt=None, _catalogue_options=None, _tree_supports=False, _raft_adhesion=False,
-                              _buildplate_supports=False, _ironing_type=None):
+                              _buildplate_supports=False, _ironing_type=None, _seam_position=None):
     """Resolve the selected official assets, never fetch or accept preset bytes."""
     try:
         return _bind(runtime, version, machine_id, extruder_count, quality_path, material_paths,
                      preserve_placement, variant_path, variant_quality_path, source_receipt, _catalogue_options, _tree_supports, _raft_adhesion,
-                     _buildplate_supports, _ironing_type)
+                     _buildplate_supports, _ironing_type, _seam_position)
     except (CuraDefinitionError, OSError) as exc:
         raise WorkerError("Selected Cura profile cannot be resolved from the signed release.") from exc

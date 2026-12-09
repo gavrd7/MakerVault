@@ -90,7 +90,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         raise WorkerError("Cura nozzle preview needs a receipt-bound, unedited single-tool plate.")
     support_structure = "normal"
     support_placement = "everywhere"
-    ironing_type = None
+    ironing_type = seam_position = None
     if _nozzle_plate_controls is not None:
         if (_prepared_nozzle is not True or _placed_brush is not None or _placed_model_brushes is not None
                 or not isinstance(_placed_models, tuple)):
@@ -103,6 +103,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         support_structure = controls.get("support_structure", "normal")
         support_placement = controls.get("support_placement", "everywhere")
         ironing_type = controls.get("ironing_type")
+        seam_position = controls.get("seam_position")
     if _prepared_nozzle_brush is not None and (
             _prepared_nozzle is not True or _prepared_nozzle_brush not in NOZZLE_BRUSH_SCOPES
             or _placed_brush is None or len(_placed_models) != 1):
@@ -135,6 +136,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             preserve_placement=_placed_models is not None,
             **({"_tree_supports": True} if support_structure == "tree" else {}),
             **({"_buildplate_supports": True} if support_placement == "buildplate" else {}),
+            **({"_seam_position": seam_position} if seam_position is not None else {}),
             **({"_ironing_type": ironing_type} if ironing_type is not None else {}),
             **({"_raft_adhesion": True} if adhesion == "raft" and nozzle_witness else {}),
             **({"variant_path": variant_path, "variant_quality_path": variant_quality_path,
@@ -434,6 +436,12 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                     output.write(payload)
         extra_models = tuple(trailing)
         bound_options["_preserve_placement"] = True
+    if seam_position is not None:
+        from .cura_profile_binding import CuraSeamProfileError
+
+        if not plate.object_wall_qualified or (seam_position == "rear" and
+                profile_binding.settings.get("z_seam_y") != plate.depth / 2):
+            raise CuraSeamProfileError("The signed Cura plate geometry does not qualify for seam position.")
     if ironing_type is not None and not plate.object_wall_qualified:
         from .cura_profile_binding import CuraIroningProfileError
 
@@ -517,6 +525,15 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     if _nozzle_plate_controls is not None:
         settings = report["controls"]
         tool_settings = report["tool_settings"].get(0, {})
+        if seam_position is not None:
+            from .cura_profile_binding import _NOZZLE_SEAM_TYPES
+
+            for scope in (settings, tool_settings):
+                if (scope.get("z_seam_type") != _NOZZLE_SEAM_TYPES[seam_position]
+                        or scope.get("z_seam_relative") is not (seam_position == "rear")
+                        or (seam_position == "rear" and
+                            (scope.get("z_seam_x"), scope.get("z_seam_y")) != (0, plate.depth / 2))):
+                    raise WorkerError("Cura did not use the requested native seam position.")
         if ironing_type is not None:
             for scope in (settings, tool_settings):
                 if (scope.get("ironing_enabled") is not (ironing_type != "no ironing")

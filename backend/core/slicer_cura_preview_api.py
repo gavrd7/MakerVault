@@ -631,6 +631,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             result.extend(chunk)
     data = json.loads(result)
     if response.status_code == 422:
+        if isinstance(data, dict) and data.get("reason") == "cura-seam-profile":
+            raise CuraPlateRejected("This signed Cura profile has not qualified for seam position. Choose Profile default or another signed recipe.")
         if isinstance(data, dict) and data.get("reason") == "cura-ironing-profile":
             raise CuraPlateRejected("This signed Cura profile has not qualified for top-surface ironing. Turn off ironing or choose another signed recipe.")
         if isinstance(data, dict) and data.get("reason") == "cura-tree-profile":

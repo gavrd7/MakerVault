@@ -29,6 +29,35 @@ from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
 from slicer_worker.cura_version_store import read_qualified_cura_version
 
 
+def seam_position_fixture():
+    """A round watertight body so changes in start point aren't model corners."""
+    ring = tuple((15 * math.cos(math.tau * i / 64), 15 * math.sin(math.tau * i / 64)) for i in range(64))
+    triangles = []
+    for i, (ax, ay) in enumerate(ring):
+        bx, by = ring[(i + 1) % len(ring)]
+        a, b, top_a, top_b = (ax, ay, 0), (bx, by, 0), (ax, ay, 12), (bx, by, 12)
+        triangles.extend(((a, b, top_b), (a, top_b, top_a), ((0, 0, 0), b, a), ((0, 0, 12), top_a, top_b)))
+    return _stl(triangles)
+
+
+def seam_position_paths(raw, centre_x):
+    """First native outer-wall start and wall length per model and layer."""
+    starts, walls = {}, defaultdict(float)
+
+    def observe(tool, a, b, z, feature, extrusion):
+        if feature != b"WALL-OUTER":
+            return
+        key = ("left" if (a[0] + b[0]) / 2 < centre_x else "right", z)
+        starts.setdefault(key, a[:2])
+        walls[key] += math.hypot(a[0] - b[0], a[1] - b[1])
+
+    with TemporaryDirectory(prefix="mv-cura-seam-audit-") as folder:
+        path = Path(folder) / "slice.gcode"
+        path.write_bytes(raw)
+        inspect_cura_gcode_tools(path, _observe_flow=observe)
+    return starts, dict(walls)
+
+
 def ironing_terrace_fixture():
     """A watertight prism with separate low and high terraces."""
     profile = ((0, 0), (40, 0), (40, 6), (19, 6), (19, 12), (0, 12))

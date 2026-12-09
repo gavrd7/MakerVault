@@ -31,7 +31,9 @@ export function captureCuraProjectRecipe(plates, live, options, archived) {
     const buildplate = live ? (live.nozzle && options.supportPlacement?.[plate.id] === "buildplate")
       : old?.support_placement === "buildplate";
     const ironing = live ? (live.nozzle ? options.ironing?.[plate.id] : null) : old?.ironing_type;
+    const seam = live ? (live.nozzle ? options.seamPosition?.[plate.id] : null) : old?.seam_position;
     plateOptions[plate.id] = {tools, swatches,
+      ...(["nearest", "rear", "random"].includes(seam) ? {seam_position: seam} : {}),
       ...(["top", "topmost"].includes(ironing) ? {ironing_type: ironing} : {}),
       ...(buildplate ? {support_placement: "buildplate"} : {}),
       ...(tree ? {support_structure: "tree"} : {}),
@@ -56,6 +58,9 @@ export function restoreCuraProjectOptions(saved, recipe, plates) {
     const plainSupport = recipe.nozzle && !recipe.nozzle.plain_only && recipe.bed.object_walls === true;
     if (entry.auto_supports && (plainSupport || recipe.bed.colour_support || recipe.bed.brush_modes?.includes("support"))) {
       result.supports[plate.id] = true;
+    }
+    if (["nearest", "rear", "random"].includes(entry.seam_position) && plainSupport) {
+      (result.seamPosition ||= {})[plate.id] = entry.seam_position;
     }
     if (["top", "topmost"].includes(entry.ironing_type) && plainSupport) {
       (result.ironing ||= {})[plate.id] = entry.ironing_type;

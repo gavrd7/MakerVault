@@ -120,6 +120,11 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     if ("support_structure" in plateControls) {
       await page.getByLabel("Support structure").selectOption(plateControls.support_structure);
     }
+    if ("seam_position" in plateControls) {
+      const seam = page.getByRole("combobox", {name: "Seam position", exact: true});
+      assert.equal(await seam.locator('option[value="aligned"]').isDisabled(), true);
+      await seam.selectOption(plateControls.seam_position);
+    }
     if ("ironing_type" in plateControls) {
       const selector = page.getByRole("combobox", {name: "Ironing type"});
       assert.equal(await selector.locator('option[value="solid"]').isDisabled(), true);
@@ -234,6 +239,9 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
     if (await settings.isVisible()) await settings.click();
     assert.equal(await page.getByLabel("Model adhesion").inputValue(), plateControls.adhesion);
+    if ("seam_position" in plateControls) {
+      assert.equal(await page.getByRole("combobox", {name: "Seam position", exact: true}).inputValue(), plateControls.seam_position);
+    }
     if ("ironing_type" in plateControls) {
       assert.equal(await page.getByRole("combobox", {name: "Ironing type"}).inputValue(), plateControls.ironing_type);
     }

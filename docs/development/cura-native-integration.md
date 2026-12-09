@@ -7,6 +7,24 @@ container staging or firmware qualification. Cura printer upload and start
 remain blocked. The dated sections below describe earlier design passes;
 their initial blockers are not the current status.
 
+### Native seam position
+
+The reviewed signed single-tool explicit-nozzle Workbench route offers
+Profile default (no override), Nearest (Cura Shortest, using the prior
+planned nozzle position), Rear (Cura native per-model relative Back), and
+Random. For Rear, signed X/Y expressions derive a model-relative target at
+X=0, Y=half the signed plate depth. A fixed point on the build plate is not
+the rear of each off-centre model. Native Sharpest Corner is not a
+substitute for MakerVault's Aligned strategy; it remains unmapped. This
+control does not change seam-paint admission or silently override painted
+seams. The choice survives authenticated preview, owner-bound drafts,
+portable recipes, queue, and private Library reopen.
+
+The representative signed witness places two differently scaled cylinders
+away from the build plate centre and checks each model's first outer-wall
+moves and per-layer outer-wall lengths. The mobile Workbench test restores
+the choice from an owner-bound draft and checks the saved native output.
+
 ### Native top-surface ironing
 
 The reviewed signed single-tool explicit-nozzle Workbench route admits

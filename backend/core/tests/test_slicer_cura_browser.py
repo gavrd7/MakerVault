@@ -95,6 +95,10 @@ class CuraLiveBrowserTests(LiveServerTestCase):
     def test_desktop_signed_nozzle_seam_adhesion(self):
         self.round_trip(mobile=False, nozzle=.4, nozzle_seam=True, model_adhesion="brim")
 
+    def test_mobile_signed_seam_position(self):
+        self.round_trip(mobile=True, nozzle=.4,
+                        plate_controls={"adhesion": "none", "auto_supports": False, "seam_position": "rear"})
+
     def test_mobile_signed_ironing(self):
         self.round_trip(mobile=True, nozzle=.4,
                         plate_controls={"adhesion": "none", "auto_supports": False, "ironing_type": "topmost"})
@@ -173,8 +177,13 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             tree = (plate_controls or {}).get("support_structure") == "tree"
             raft = (plate_controls or {}).get("adhesion") == "raft"
             floor_support = (plate_controls or {}).get("support_placement") == "buildplate"
+            seam_position = (plate_controls or {}).get("seam_position")
             ironing = (plate_controls or {}).get("ironing_type")
-            if ironing:
+            if seam_position:
+                from scripts.check_cura_nozzle_plate_controls import seam_position_fixture
+
+                raw, name = seam_position_fixture(), "native-seam-cylinder.stl"
+            elif ironing:
                 from scripts.check_cura_nozzle_plate_controls import ironing_terrace_fixture
 
                 raw, name = ironing_terrace_fixture(), "native-ironing-terraces.stl"
@@ -205,7 +214,7 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                 for x in ((-45, 0, 45) if painted == 3 else (-45, 45))
             ]
             if nozzle is not None:
-                positions = POSES if cross_brand else ((-44, -25), (47, 31)) if nozzle_pair else ((10, 10),) if nozzle_support or plate_controls else ((38, -34),)
+                positions = POSES if cross_brand else ((-44, -25), (47, 31)) if nozzle_pair else ((78, 75),) if seam_position else ((10, 10),) if nozzle_support or plate_controls else ((38, -34),)
                 parts = [dict(parts[i], x_mm=x, y_mm=y, rotation_deg=0) for i, (x, y) in enumerate(positions)]
             if other_mesh is not None:
                 parts = [dict(parts[0], **CANTILEVER_POSE), dict(parts[1], **PAIR_CUBE_POSE, asset_id=str(other_mesh.pk))]
@@ -247,7 +256,9 @@ class CuraLiveBrowserTests(LiveServerTestCase):
             self.assertEqual(media_path.status_code, 200)
             self.assertEqual(b"".join(media_path.streaming_content), raw)
             scenario = "mobile" if mobile else "desktop"
-            if ironing:
+            if seam_position:
+                scenario += "-seam-position"
+            elif ironing:
                 scenario += "-ironing"
             elif floor_support:
                 scenario += "-support-placement"
@@ -447,6 +458,17 @@ class CuraLiveBrowserTests(LiveServerTestCase):
                         walls = _walls(segments)
                         self.assertGreater(sum(a[0] > 117.5 and b[0] > 117.5 for _, _, a, b in walls),
                                            sum(a[0] < 117.5 and b[0] < 117.5 for _, _, a, b in walls))
+                    elif seam_position:
+                        from scripts.check_cura_nozzle_plate_controls import seam_position_paths
+
+                        self.assertEqual(job.settings["cura_offline"]["plate_controls"], plate_controls)
+                        self.assertEqual(persisted.settings["cura_offline"]["plate_controls"], plate_controls)
+                        self.assertEqual(job.output_asset.metadata["cura_plate_controls"], plate_controls)
+                        starts, _ = seam_position_paths(downloaded, 117.5)
+                        self.assertEqual(len(starts), 60)
+                        self.assertTrue(all(abs(dx - (117.5 + parts[0]["x_mm"])) < .1
+                                            and dy - (117.5 + parts[0]["y_mm"]) > 14.6
+                                            for dx, dy in starts.values()))
                     elif ironing:
                         from scripts.check_cura_nozzle_plate_controls import ironing_paths
 

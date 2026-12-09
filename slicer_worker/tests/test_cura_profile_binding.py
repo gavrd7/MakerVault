@@ -6,7 +6,8 @@ import unittest
 from unittest.mock import patch
 
 from slicer_worker.cura_profile_binding import (
-    CuraIroningProfileError, CuraTreeProfileError, _NOZZLE_IRON_GRAPH, _nozzle_ironing_settings,
+    CuraIroningProfileError, CuraSeamProfileError, CuraTreeProfileError,
+    _NOZZLE_IRON_GRAPH, _NOZZLE_SEAM_GRAPH, _nozzle_ironing_settings, _nozzle_seam_settings,
     _NOZZLE_ADHESION_GRAPH, _NOZZLE_SUPPORT_GRAPH, _NOZZLE_SURFACE_ALIASES,
     _NOZZLE_TREE_GRAPH, _NOZZLE_RAFT_GRAPH, _nozzle_raft_settings, _qualified_nozzle_tree,
     _hotend_targets, bind_signed_cura_profiles,
@@ -138,6 +139,33 @@ top_bottom_thickness = =layer_height*5
         for value in (True, "0.5", "machine_nozzle_size", .01, 2.1, float("inf")):
             with self.subTest(value=value), self.assertRaises(WorkerError):
                 _checked_literal("wall_line_width_0", value)
+
+    def test_plain_seam_modes_use_signed_model_relative_rear_and_never_approximate_aligned(self):
+        graph = {**_NOZZLE_SEAM_GRAPH, "machine_depth": 260}
+        with patch("slicer_worker.cura_profile_binding._effective_properties", return_value=graph):
+            rear = _nozzle_seam_settings({}, {}, {"values": {}}, "rear")
+            self.assertEqual((rear["z_seam_type"], rear["z_seam_x"], rear["z_seam_y"]), ("back", 0, 130))
+            self.assertIs(rear["z_seam_relative"], True)
+            for choice, native in (("nearest", "shortest"), ("random", "random")):
+                values = _nozzle_seam_settings({}, {}, {"values": {}}, choice)
+                self.assertEqual(values["z_seam_type"], native)
+                self.assertIs(values["z_seam_relative"], False)
+                self.assertNotIn("z_seam_y", values)
+            for key, value in rear.items():
+                _checked_literal(key, value)
+            for choice, values in (("aligned", {}), ("rear", {"z_seam_y": "150"}),
+                                   ("rear", {"machine_depth": "130"}), ([], {})):
+                with self.subTest(choice=choice, values=values), self.assertRaises(CuraSeamProfileError):
+                    _nozzle_seam_settings({}, {}, {"values": values}, choice)
+        with (patch("slicer_worker.cura_profile_binding._effective_properties",
+                    return_value={**graph, "z_seam_y": "machine_depth * 2"}),
+              self.assertRaises(CuraSeamProfileError)):
+            _nozzle_seam_settings({}, {}, {"values": {}}, "rear")
+        for key, value in (("z_seam_type", "sharpest_corner"), ("z_seam_x", 30),
+                           ("z_seam_y", 0), ("z_seam_y", 1001), ("z_seam_relative", 1),
+                           ("z_seam_on_vertex", True), ("layer_start_at_z_seam", True)):
+            with self.subTest(key=key, value=value), self.assertRaises(WorkerError):
+                _checked_literal(key, value)
 
     def test_ironing_flags_and_geometry_follow_signed_expressions(self):
         profile = {"values": {"speed_print": "60"}}

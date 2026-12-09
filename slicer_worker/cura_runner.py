@@ -94,6 +94,9 @@ _NOZZLE_SUPPORT_NUMBERS = {
 _NOZZLE_ENUMS = {
     "brim_location": ("outside",),
     "ironing_pattern": ("zigzag",),
+    "z_seam_type": ("back", "shortest", "random"),
+    "z_seam_position": ("back",),
+    "z_seam_corner": ("z_seam_corner_weighted",),
     "support_structure": ("normal", "tree"),
     "support_type": ("everywhere", "buildplate"),
     "support_tree_rest_preference": ("graceful", "buildplate"),
@@ -107,7 +110,9 @@ _NOZZLE_IRON_NUMBERS = {
     "ironing_line_spacing": (.1, .1), "ironing_flow": (10, 10),
     "ironing_inset": (0, 2), "speed_ironing": (1 / 3, 500 / 3),
 }
-_NOZZLE_PATH_BOUNDS = {**_NOZZLE_ADHESION_BOUNDS, **_NOZZLE_SUPPORT_NUMBERS, **_NOZZLE_IRON_NUMBERS}
+_NOZZLE_SEAM_FLAGS = frozenset({"z_seam_relative", "z_seam_on_vertex", "layer_start_at_z_seam"})
+_NOZZLE_PATH_BOUNDS = {**_NOZZLE_ADHESION_BOUNDS, **_NOZZLE_SUPPORT_NUMBERS, **_NOZZLE_IRON_NUMBERS,
+                       "z_seam_x": (0, 0), "z_seam_y": (10, 1000)}
 CURA_OBJECT_EXTERNAL_FUZZY = {
     "magic_fuzzy_skin_enabled": True,
     "magic_fuzzy_skin_outside_only": True,
@@ -115,7 +120,7 @@ CURA_OBJECT_EXTERNAL_FUZZY = {
     "magic_fuzzy_skin_point_dist": .8,
 }
 _SIMPLE_SETTINGS |= frozenset(CURA_OBJECT_EXTERNAL_FUZZY)
-_SIMPLE_SETTINGS |= frozenset(_NOZZLE_PATH_BOUNDS) | frozenset(_NOZZLE_ENUMS) | _NOZZLE_SUPPORT_FLAGS | _NOZZLE_IRON_FLAGS
+_SIMPLE_SETTINGS |= frozenset(_NOZZLE_PATH_BOUNDS) | frozenset(_NOZZLE_ENUMS) | _NOZZLE_SUPPORT_FLAGS | _NOZZLE_IRON_FLAGS | _NOZZLE_SEAM_FLAGS
 
 # CuraEngine CLI supports a mesh-specific -s context after -l.
 # These native geometry roles are exploratory until real cutter and support
@@ -145,9 +150,11 @@ def _checked_literal(key, value):
     if ((key in _NOZZLE_IRON_FLAGS and type(value) is not bool)
             or (key == "ironing_monotonic" and value is not False)):
         raise WorkerError("Unsupported Cura top-surface ironing setting.")
+    if key in _NOZZLE_SEAM_FLAGS and (type(value) is not bool or (key != "z_seam_relative" and value)):
+        raise WorkerError("Unsupported Cura native seam flag.")
     if ((key in _NOZZLE_ENUMS and value not in _NOZZLE_ENUMS[key])
             or (key in _NOZZLE_SUPPORT_FLAGS and type(value) is not bool)):
-        raise WorkerError("Unsupported Cura nozzle witness support setting.")
+        raise WorkerError("Unsupported Cura nozzle witness setting.")
     if key == "infill_pattern" and value not in ("lines", "cubic"):
         raise WorkerError("Unsupported Cura nozzle witness infill pattern.")
     if type(value) is bool:

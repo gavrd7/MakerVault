@@ -296,7 +296,7 @@ class CuraJobTests(TestCase):
         plates = [{"id": "plate-a", "name": "Shell", "objects": [item], "volumes": []}]
         options = {"plate-a": {"auto_supports": True, "adhesion": "raft", "adaptive_layers": True,
                                "support_structure": "tree", "support_placement": "buildplate",
-                               "ironing_type": "topmost"}}
+                               "ironing_type": "topmost", "seam_position": "rear"}}
         exported = self.project_archive(plates, recipe, options=options)
         self.assertEqual(exported.status_code, 200, exported.content[:200])
         imported = self.import_archive(exported.content)
@@ -311,6 +311,8 @@ class CuraJobTests(TestCase):
         self.assertEqual(saved["support_structure"], "tree")
         self.assertEqual(saved["support_placement"], "buildplate")
         self.assertEqual(saved["ironing_type"], "topmost")
+        self.assertEqual(saved["seam_position"], "rear")
+        self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"seam_position": "aligned"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"ironing_type": "solid"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"support_placement": "none"}}).status_code, 422)
         self.assertEqual(self.project_archive(plates, recipe, options={"plate-a": {"support_structure": "custom"}}).status_code, 422)
@@ -1271,6 +1273,78 @@ class CuraJobTests(TestCase):
         for value in (None, True, -1, .8, 101, float("inf"), float("nan"), "60"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 object_process_settings([{"process_overrides": {"sparse_infill_density": value}}], infill=True)
+
+    def test_cura_seam_position_is_bounded_and_separate_from_brush(self):
+        from core.slicer_cura_preview_contract import validate_nozzle_plate_controls
+
+        base = {"adhesion": "none", "auto_supports": False}
+        for mode in ("nearest", "rear", "random"):
+            controls = dict(base, seam_position=mode)
+            self.assertEqual(validate_nozzle_plate_controls(controls, 2), controls)
+        for mode in (None, "aligned", "shortest", "back", True, {}, ["rear"]):
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                validate_nozzle_plate_controls(dict(base, seam_position=mode), 2)
+        for unsafe in ({"z_seam_y": 500}, {"brush": {"mode": "seam"}}):
+            with self.subTest(unsafe=unsafe), self.assertRaises(ValueError):
+                validate_nozzle_plate_controls(dict(base, seam_position="rear", **unsafe), 2)
+
+    @tag("signed_cura_workbench_controls")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_seam_positions_keep_model_relative_rear_and_wall_geometry(self):
+        from collections import Counter
+        from scripts.check_cura_nozzle_plate_controls import seam_position_fixture, seam_position_paths
+        from scripts.check_cura_nozzle_variant import MATERIAL, QUALITY, STOCK_VARIANT, STOCK_VARIANT_QUALITY
+        from slicer_worker import cura_qualified_runner
+
+        self.raw = seam_position_fixture()
+        model = self.make_asset(self.owner, "native-seam-cylinder.stl")
+        models = [dict(self.item(model, 78), y_mm=75),
+                  dict(self.item(model, -70), y_mm=-62, scale_percent=70)]
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL,
+                      variant_path=STOCK_VARIANT, variant_quality_path=STOCK_VARIANT_QUALITY)
+        samples = {}
+        with (native_transport(recipe) as (receipt, plate, _),
+              patch.object(cura_qualified_runner, "run_staged_acceptance",
+                           wraps=cura_qualified_runner.run_staged_acceptance) as native_slice):
+            cx, cy = plate.width / 2, plate.depth / 2
+            for mode in (None, "rear", "nearest", "random"):
+                controls = {"adhesion": "none", "auto_supports": False,
+                            **({"seam_position": mode} if mode else {})}
+                job = self.create_and_start(cura_selection=recipe, source_receipt=receipt,
+                                            plate_objects=models, plate_controls=controls)
+                result = process_queued_job(job)
+                self.assertEqual(result["status"], "completed", result)
+                profile = native_slice.call_args.kwargs["_profile_binding"]
+                if mode is None:
+                    self.assertNotIn("z_seam_type", profile.settings)
+                    self.assertNotIn("z_seam_type", profile.tools[0])
+                asset = self.assert_library_roundtrip(job)
+                self.assertEqual(asset.metadata["cura_plate_controls"], controls)
+                with asset.file.storage.open(asset.file.name, "rb") as source:
+                    samples[mode] = seam_position_paths(source.read(), cx)
+            for mode, (starts, walls) in samples.items():
+                self.assertEqual(Counter(model for model, z in starts), {"left": 42, "right": 60})
+                self.assertEqual(walls.keys(), samples[None][1].keys())
+                for key, width in walls.items():
+                    self.assertAlmostEqual(width, samples[None][1][key], delta=.03, msg=str((mode, key)))
+            centers = {"left": (cx - 70, cy - 62, 10.5), "right": (cx + 78, cy + 75, 15)}
+            def relative(mode, model):
+                x, y, r = centers[model]
+                return [(px - x, py - y) for (owner, _), (px, py) in samples[mode][0].items() if owner == model]
+            for side in centers:
+                rear = relative("rear", side)
+                self.assertTrue(all(abs(x) < .1 and y > centers[side][2] - .4 for x, y in rear))
+                scattered = relative("random", side)
+                self.assertGreater(len(set(scattered)), 10)
+                self.assertTrue(any(y < -3 for _, y in scattered))
+                self.assertTrue(any(y > 3 for _, y in scattered))
+            print("Signed per-model Rear, Nearest and Random seam starts:",
+                  {str(mode): {side: (len(points := relative(mode, side)), len(set(points)), tuple(round(v, 3) for v in points[0]))
+                               for side in centers} for mode in samples}, flush=True)
+            self.assertTrue(any(any(abs(x) > 5 or y < 1 for x, y in relative("nearest", side))
+                                for side in centers),
+                            "Shortest did not follow a different approach from model-relative Rear")
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     def test_cura_ironing_is_a_bounded_plate_control(self):
         from core.slicer_cura_preview_contract import validate_nozzle_plate_controls

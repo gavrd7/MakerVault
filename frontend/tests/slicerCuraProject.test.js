@@ -117,3 +117,16 @@ test("Cura ironing is portable advice per plate until the exact recipe is resele
   assert.equal(restoreCuraProjectOptions(saved, {...signed, nozzle: {plain_only: true}}, plates).ironing, undefined);
   assert.equal(restoreCuraProjectOptions(saved, {...signed, sourceReceipt: "b".repeat(64)}, plates).ironing, undefined);
 });
+
+test("Cura seam position is per plate, advisory and does not remap Aligned", () => {
+  const signed = {...recipe, material_2: undefined, bed: {tools: 1, object_walls: true},
+    variant_path: "variants/nozzle.inst.cfg", variant_quality_path: "quality/tool.inst.cfg", nozzle: {diameter_mm: .4}};
+  const chosen = {...options, seamPosition: {"plate-one": "rear", "plate-two": "aligned"}};
+  const saved = captureCuraProjectRecipe(plates, signed, chosen);
+  assert.equal(saved.plate_options["plate-one"].seam_position, "rear");
+  assert.equal(saved.plate_options["plate-two"].seam_position, undefined);
+  assert.deepEqual(restoreCuraProjectOptions(saved, signed, plates).seamPosition, {"plate-one": "rear"});
+  assert.equal(captureCuraProjectRecipe(plates, null, options, saved).plate_options["plate-one"].seam_position, "rear");
+  assert.equal(restoreCuraProjectOptions(saved, {...signed, nozzle: {plain_only: true}}, plates).seamPosition, undefined);
+  assert.equal(restoreCuraProjectOptions(saved, {...signed, sourceReceipt: "b".repeat(64)}, plates).seamPosition, undefined);
+});

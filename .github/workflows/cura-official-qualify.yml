@@ -1170,7 +1170,7 @@ jobs:
           timeout --kill-after=15s 1100s "$py" -u backend/manage.py test \
             core.tests.test_slicer_cura_jobs --tag signed_cura_workbench_controls --verbosity 2 \
             2>&1 | tee /tmp/mv-cura/native-cura-workbench-controls.txt
-          grep -q '^Ran 9 tests ' /tmp/mv-cura/native-cura-workbench-controls.txt
+          grep -q '^Ran 10 tests ' /tmp/mv-cura/native-cura-workbench-controls.txt
           ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-workbench-controls.txt
       - name: Publish signed application qualification logs
         if: ${{ always() }}
