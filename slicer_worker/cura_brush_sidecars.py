@@ -3,7 +3,7 @@ from math import isqrt
 import struct
 import zlib
 
-from backend.core.slicer_cura_preview_contract import MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV
+from backend.core.slicer_cura_preview_contract import MAX_CURA_BRUSH_FACES, MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV
 from .runner import WorkerError
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -79,7 +79,7 @@ def validate_cura_brush_pair(model, uv, png, *, colour=False, require_single_sem
             or not png.startswith(_PNG_SIGNATURE)):
         raise WorkerError("Invalid Cura brush sidecar size or format.")
     faces = struct.unpack_from("<I", model, 80)[0]
-    if (not 1 <= faces <= 100_000 or len(model) != 84 + 50 * faces
+    if (not 1 <= faces <= MAX_CURA_BRUSH_FACES or len(model) != 84 + 50 * faces
             or len(uv) != 4 + _FACE_UV.size * faces or struct.unpack_from("<I", uv)[0] != faces * 3):
         raise WorkerError("Cura brush sidecars do not match the prepared STL.")
     columns = isqrt(faces - 1) + 1

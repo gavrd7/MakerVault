@@ -15,6 +15,7 @@ from .slicer_cura_paint_texture import (
 from .slicer_mesh import inspect_stl
 from .slicer_native_support_paint import _normal, native_combined_paint_triangles
 from .slicer_placed_stl import build_placed_stl
+from .slicer_resource_budget import plate_triangle_budget
 from .slicer_plate_3mf import MAX_SOURCE_TOTAL, _triangles
 
 _FIELDS = {"colour_paint": "extruder", "support_paint": "support", "seam_paint": "seam"}
@@ -88,14 +89,15 @@ def prepare_cura_brush_model(item, source, *, bed_width, bed_depth,
         raise CuraPaintError("Cura colour painting needs validated native tool assignments.")
     if not isinstance(source, bytes) or not 0 < len(source) <= MAX_SOURCE_TOTAL:
         raise CuraPaintError("The original STL exceeds MakerVault’s 128 MiB source file limit.")
+    face_budget = min(_MAX_STL_FACES, plate_triangle_budget())
     # A binary STL can be rejected before allocating or scanning its facets.
     count = struct.unpack_from("<I", source, 80)[0] if len(source) >= 84 else 0
-    if count > _MAX_STL_FACES and len(source) == 84 + 50 * count:
-        raise CuraPaintError(f"Cura painting can prepare up to {_MAX_STL_FACES:,} STL triangles; "
+    if count > face_budget and len(source) == 84 + 50 * count:
+        raise CuraPaintError(f"Cura painting can prepare up to {face_budget:,} STL triangles; "
                              f"this model has {count:,}.")
     inspected = inspect_stl(source)
-    if not 1 <= inspected["triangles"] <= _MAX_STL_FACES:
-        raise CuraPaintError(f"Cura painting can prepare up to {_MAX_STL_FACES:,} STL triangles; "
+    if not 1 <= inspected["triangles"] <= face_budget:
+        raise CuraPaintError(f"Cura painting can prepare up to {face_budget:,} STL triangles; "
                              f"this model has {inspected['triangles']:,}.")
     triangles = list(_triangles(source, inspected_format=inspected["format"]))
     if len(triangles) != inspected["triangles"] or any(hypot(*_normal(face)) <= 1e-10 for face in triangles):
@@ -104,7 +106,7 @@ def prepare_cura_brush_model(item, source, *, bed_width, bed_depth,
         triangles, paints.get("support_paint"), paints.get("seam_paint"),
         colour=colour, colour_tool_indices=colour_tool_indices, clipping_budget=_MAX_CLIP_VERTEX_PASSES,
     )
-    if not 1 <= len(clipped) <= _MAX_STL_FACES:
+    if not 1 <= len(clipped) <= face_budget:
         raise CuraPaintError("Cura brush tessellation exceeds the preview triangle budget.")
     binary = bytearray(b"MakerVault Cura brush facets".ljust(80, b"\0"))
     binary.extend(struct.pack("<I", len(clipped)))

@@ -9,7 +9,7 @@ import math
 from pathlib import Path
 
 from backend.core.slicer_cura_preview_contract import (
-    MAX_CURA_NOZZLE_MODELS, NOZZLE_BRUSH_SCOPES, preview_tower_position,
+    MAX_CURA_BRUSH_FACES, MAX_CURA_NOZZLE_MODELS, NOZZLE_BRUSH_SCOPES, preview_tower_position,
     nozzle_manual_support_scope, validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
 )
 
@@ -418,7 +418,9 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             mesh_settings = {}
         bounds, model_xyz = [], []
         scratch = Path(scratch_root)
-        face_limit = _queued_face_limit if _queued_face_limit is not None and _placed_brush is None and not model_brushes else 100_000
+        face_limit = _queued_face_limit if _queued_face_limit is not None else 100_000
+        if _placed_brush is not None or model_brushes:
+            face_limit = min(face_limit, MAX_CURA_BRUSH_FACES)
         remaining = face_limit
         trailing = []
         for index, raw in enumerate(_placed_models):

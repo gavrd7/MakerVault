@@ -303,7 +303,7 @@ def _slice(selection, receipt, stl, *, queued=False):
             ENGINE_STORE / "cura-versions", selection["version"], workdir,
             machine_id=selection["machine"], quality_path=selection["quality"],
             material_paths=materials, timeout_seconds=300 if queued else 45,
-            **({"_queued_face_limit": stl_triangle_budget()} if queued and not brush and not model_brushes else {}),
+            **({"_queued_face_limit": stl_triangle_budget()} if queued else {}),
             **({"extruder_count": 2, "_placed_tools": tuple(selection["tools"]), "prime_tower": False}
                if dual else {}),
             _preview_receipt=receipt,
@@ -432,8 +432,6 @@ def serve_cura_preview(handler, slot):
         if len(raw) != length:
             raise ValueError("Incomplete Cura preview request.")
         selection, receipt, stl = _decode(raw, model_limit)
-        if queued and any(key in selection for key in ("_brush", "_two_brushes", "_multi_brushes", "_colour_pair")) and length > MAX_REQUEST_BYTES:
-            return handler._json(413, {"error": "Painted geometry exceeds its sidecar limit."})
         return handler._json(200, _slice(selection, receipt, stl, **({"queued": True} if queued else {})))
     except CuraPlateProcessProfileError:
         return handler._json(422, {"reason": "cura-plate-process-profile"})

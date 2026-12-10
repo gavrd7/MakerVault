@@ -88,10 +88,11 @@ class CuraBrushRegionsTests(TestCase):
         self.assertEqual(self.prepare(support_paint=self.paint()), binary)
 
     def test_dense_binary_source_is_rejected_before_scanning_faces(self):
-        count = 170_000
+        count = 500_001
         self.source = b"MakerVault".ljust(80, b"\0") + struct.pack("<I", count) + bytes(50 * count)
-        with patch("core.slicer_cura_brush_regions.inspect_stl") as inspect:
-            with self.assertRaisesRegex(ValueError, "100,000 STL triangles; this model has 170,000"):
+        with patch("core.slicer_cura_brush_regions.inspect_stl") as inspect, \
+                patch("core.slicer_cura_brush_regions.plate_triangle_budget", return_value=500_000):
+            with self.assertRaisesRegex(ValueError, "500,000 STL triangles; this model has 500,001"):
                 self.prepare(support_paint=self.paint())
             inspect.assert_not_called()
 

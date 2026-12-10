@@ -14,11 +14,12 @@ import struct
 
 from PIL import Image, ImageDraw, PngImagePlugin, UnidentifiedImageError
 
+from .slicer_cura_preview_contract import MAX_CURA_BRUSH_FACES as _MAX_STL_FACES
+
 MAX_TEXTURE_BYTES = 8 * 1024 * 1024
 MAX_TEXTURE_PIXELS = 4096 * 4096
 _FACE_BITS = {"extruder": (0, 4), "support": (5, 6), "seam": (7, 8)}
 _MODES = frozenset(_FACE_BITS)
-_MAX_STL_FACES = 100_000
 _MAX_TOOLS = 16
 _STL_HEADER_BYTES = 84
 _STL_FACE_BYTES = 50

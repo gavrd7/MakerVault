@@ -927,6 +927,75 @@ class CuraJobTests(TestCase):
     def test_signed_manual_support_raft_in_preview_queue_and_private_library(self):
         self._assert_signed_manual_support_paint_controls(raft=True)
 
+    @tag("signed_cura_dense_paint")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_signed_dense_painted_source_queues_and_reopens_at_benchy_scale(self):
+        from collections import Counter
+        from tempfile import TemporaryDirectory
+        from core.slicer_paint_assets import store_paint
+        from core.slicer_plate_3mf import _triangles
+        from scripts.check_cura_brush_preview import _cantilever, _fingerprint, _stl
+        from scripts.check_cura_nozzle_variant import QUALITY, MATERIAL, VARIANT, VARIANT_QUALITY
+        from scripts.check_cura_support_paint_tree_raft import _partition
+        from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
+
+        # Subdivide both watertight overhangs without changing their size or
+        # orientation. Paint only the underside of the first one.
+        coarse = _cantilever()
+        coarse += [[(x, y + 45, z) for x, y, z in triangle] for triangle in coarse]
+        n = 76
+        def subdivisions(triangle):
+            a, b, c = triangle
+            def point(i, j):
+                return tuple((x * (n - i - j) + y * i + z * j) / n for x, y, z in zip(a, b, c))
+            for i in range(n):
+                for j in range(n - i):
+                    v, w = point(i + 1, j), point(i, j + 1)
+                    yield point(i, j), v, w
+                    if i + j < n - 1:
+                        yield v, point(i + 1, j + 1), w
+
+        self.raw = _stl([fine for triangle in coarse for fine in subdivisions(triangle)])
+        self.assertGreater(len(self.raw), 8 * 1024 * 1024)
+        self.assertGreater(len(coarse) * n * n, 225_706)
+        local = [[(x - 10, y - 32.5, z) for x, y, z in tri]
+                 for tri in _triangles(self.raw, inspected_format="binary")]
+        asset = self.make_asset(self.owner, "dense-painted-overhang.stl")
+        painted = store_paint(self.owner, asset.pk, {"support_paint": {
+            "version": 2, "signature": _fingerprint(local), "regions": [{"slot": 0, "patches": [
+                {"face": i, "polygon": [list(p) for p in local[i]]}
+                for i in range(12 * n * n, 14 * n * n)
+            ]}],
+        }})
+        del local
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL,
+                      variant_path=VARIANT, variant_quality_path=VARIANT_QUALITY)
+        controls = {"adhesion": "none", "auto_supports": False, "support_structure": "tree"}
+        item = dict(self.item(asset, 0), y_mm=0, paint_asset_id=str(painted.pk))
+        with native_transport(recipe) as (receipt, plate, native):
+            job = self.create_and_start(cura_selection=recipe, source_receipt=receipt,
+                                        plate_controls=controls, plate_objects=[item],
+                                        brush={"mode": "support", "auto_supports": False})
+            result = process_queued_job(job)
+            self.assertEqual(result["status"], "completed", result)
+            output = self.assert_library_roundtrip(job)
+            with output.file.storage.open(output.file.name, "rb") as saved, TemporaryDirectory() as tmp:
+                path = Path(tmp) / "dense.gcode"
+                raw = saved.read()
+                self.assertEqual(output.metadata["cura_native_gcode_sha256"], hashlib.sha256(native[-1]).hexdigest())
+                path.write_bytes(raw)
+                support = Counter()
+
+                def observe(tool, start, end, z, feature, delta):
+                    if feature.startswith(b"SUPPORT"):
+                        support[(z, feature, start, end)] += 1
+
+                inspect_cura_gcode_tools(path, _observe_flow=observe)
+            sides = _partition(support, (), plate.depth / 2)
+            self.assertGreater(sides["painted"].total(), 100)
+            self.assertFalse(sides["control"] or sides["crossing"])
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
     def _assert_signed_manual_support_paint_controls(self, *, raft):
         from collections import Counter
         from tempfile import TemporaryDirectory

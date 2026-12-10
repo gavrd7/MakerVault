@@ -16,7 +16,7 @@ from .models import FileAsset
 from .slicer_cura_preview_contract import (
     CURA_JOB_HEADER, CURA_JOB_WIRE_OVERHEAD, MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_RESPONSE_BYTES,
     BRUSH_PLACED_SCOPE, COLOUR_INFILL_UNQUALIFIED, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
-    CURA_INFILL_MODIFIER_SHAPES, CURA_NEGATIVE_CUTTER_SHAPES, MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, NOZZLE_PLACED_SCOPE, NOZZLE_BRUSH_SCOPES, PLACED_SCOPE,
+    CURA_INFILL_MODIFIER_SHAPES, CURA_NEGATIVE_CUTTER_SHAPES, MAX_CURA_BRUSH_FACES, MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, NOZZLE_PLACED_SCOPE, NOZZLE_BRUSH_SCOPES, PLACED_SCOPE,
     OBJECT_WALL_SCOPE, NOZZLE_OBJECT_WALL_SCOPE, NOZZLE_OBJECT_INFILL_SCOPE, NOZZLE_OBJECT_SUPPORT_SCOPE, NOZZLE_OBJECT_FUZZY_SCOPE,
     object_process_settings, validate_object_shells, validate_object_walls, validate_object_infill, validate_object_support, validate_object_fuzzy,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE, SUPPORT_CUTTER_WIRE_SCOPES,
@@ -303,7 +303,7 @@ def _prepared_brush(user, items, bed, intent, *, colour=False, _allow_colour_onl
         allow_colour_only = intent["mode"] == "colour+support" and bed.get("mixed_model_colour_support") is True
         allow_support_companion = (intent["mode"] == "colour+support"
                                    and bed.get("colour_support_companions") is True)
-        remaining_bytes, remaining_faces = MAX_MODEL_BYTES, 100_000
+        remaining_bytes, remaining_faces = input_model_budget(), MAX_CURA_BRUSH_FACES
         for item, ident in zip(items, ids, strict=True):
             if routes[ident] == [] and bed.get("colour_plain_companions") is True:
                 # An empty swatch route never grants permission to discard paint.
@@ -348,7 +348,7 @@ def _prepared_brush(user, items, bed, intent, *, colour=False, _allow_colour_onl
                 _uuid(row.get("instance_id")) for row in items}) != len(items):
             raise ValueError("Cura brushes must refer to distinct model instances.")
         prepared, modes, slots = [], set(), set()
-        remaining = MAX_MODEL_BYTES
+        remaining = input_model_budget()
         for row in items:
             expanded = expand_painted_item(user, row)
             if expanded.get("material_slot"):
@@ -666,8 +666,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
         if not placed:
             raise ValueError("A queued slice requires a prepared plate.")
         from .slicer_resource_budget import gcode_transport_budget, input_model_budget
-        if brush is None:
-            model_budget = input_model_budget()
+        model_budget = input_model_budget()
         output_budget = gcode_transport_budget()
         response_budget = 4 * ((output_budget + 2) // 3) + CURA_JOB_WIRE_OVERHEAD
     if placed and (not 1 <= len(raw) <= MAX_PLATE_MODELS or sum(map(len, (*raw, *extra))) > model_budget):

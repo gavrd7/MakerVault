@@ -16,7 +16,10 @@ CURA_JOB_WIRE_OVERHEAD = 64 * 1024
 MAX_MODEL_BYTES = 8 * 1024 * 1024
 MAX_GCODE_BYTES = 4 * 1024 * 1024
 MAX_PLATE_MODELS = 12
-MAX_CURA_BRUSH_UV = 4 + 24 * 100_000
+# Match the shared Workbench paint mesh and tessellated paint ceilings.
+# The request and prepared mesh still have live memory limits.
+MAX_CURA_BRUSH_FACES = 500_000
+MAX_CURA_BRUSH_UV = 4 + 24 * MAX_CURA_BRUSH_FACES
 MAX_CURA_BRUSH_PNG = 2 * 1024 * 1024
 MAX_CURA_CUTTERS = 2
 MAX_CURA_CUTTER_FACES = 96
