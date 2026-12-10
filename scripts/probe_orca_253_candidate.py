@@ -53,8 +53,10 @@ def _pinned_image(config=DOTENV):
     return _pinned_details(config)[0]
 
 
-def probe(printer, filament, process, *, model=None, compound=False, experimental_all_plates=False, experimental_no_arrange=False, verify_object_effects=False, reverse_object_effects=False, second_filament=None, audit_changeovers=False, config=DOTENV, runner=subprocess.run):
+def probe(printer, filament, process, *, model=None, compound=False, experimental_all_plates=False, experimental_no_arrange=False, verify_object_effects=False, reverse_object_effects=False, second_filament=None, audit_changeovers=False, dense_stl=False, config=DOTENV, runner=subprocess.run):
     """Exercise real engine without app, network, Docker socket or host mounts."""
+    if dense_stl and model is not None:
+        raise ValueError("Dense STL is a standalone generated fixture.")
     image, installed_version = _pinned_details(config)
     sources = {"printer": printer, "filament": filament, "process": process}
     if audit_changeovers and second_filament is None:
@@ -124,6 +126,8 @@ def probe(printer, filament, process, *, model=None, compound=False, experimenta
                 command.append("--verify-object-effects")
             if reverse_object_effects:
                 command.append("--reverse-object-effects")
+        if dense_stl:
+            command.extend(["--dense-stl", "--timeout", "300"])
         return runner(command, check=False).returncode
 
 
@@ -132,6 +136,7 @@ def main(argv=None):
     for name in ("printer", "filament", "process"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--model", type=Path, help="Optional two-object MakerVault 3MF acceptance fixture")
+    parser.add_argument("--dense-stl", action="store_true", help="Run the generated dense STL fixture")
     parser.add_argument("--second-filament", type=Path,
                         help="Second ordered native filament for offline real-Orca tool verification")
     parser.add_argument("--audit-changeovers", action="store_true",
@@ -149,7 +154,7 @@ def main(argv=None):
                      verify_object_effects=args.verify_object_effects,
                      reverse_object_effects=args.reverse_object_effects,
                      second_filament=args.second_filament,
-                     audit_changeovers=args.audit_changeovers)
+                     audit_changeovers=args.audit_changeovers, dense_stl=args.dense_stl)
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         print("Offline Orca acceptance probe refused: " + str(exc), file=sys.stderr)
         return 1

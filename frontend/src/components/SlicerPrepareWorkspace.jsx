@@ -1003,7 +1003,7 @@ export default function SlicerPrepareWorkspace({
       return;
     }
     const el = editorRef.current?.querySelector(
-      tool.target === "import" ? 'input[type="file"][accept=".stl,.3mf"]' :
+      tool.target === "import" ? 'input[data-slicer-action="upload-models"]' :
         tool.target === "arrange" ? '[data-slicer-action="arrange"]' :
         tool.target === "center" ? '[data-slicer-action="center"]' :
         tool.target === "focus" ? '[data-slicer-action="focus"]' :
@@ -2174,7 +2174,7 @@ export default function SlicerPrepareWorkspace({
           </div>
           <button type="button" className="slicerAddModelChoice" onClick={event => {
             setAddModelMenuOpen(false);
-            editorRef.current?.querySelector('input[type="file"][accept=".stl,.3mf"]')?.click();
+            editorRef.current?.querySelector('input[data-slicer-action="upload-models"]')?.click();
           }}><SlicerUiIcon name="add" /> Upload from device</button>
           <button type="button" className="slicerAddModelChoice" onClick={event => {
             setAddModelMenuOpen(false);

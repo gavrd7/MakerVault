@@ -1,8 +1,10 @@
 import math
 import struct
 from unittest import TestCase
+from unittest.mock import patch
 
-from slicer_worker.stl_validation import StlValidationError, validate_stl
+from slicer_worker.stl_validation import (StlCapacityError, StlValidationError,
+                                          stl_triangle_budget, validate_stl)
 
 
 def binary_triangle(values=None):
@@ -60,3 +62,31 @@ class StlValidationTests(TestCase):
         data = b"header".ljust(80, b" ") + struct.pack("<I", 500_001)
         with self.assertRaises(StlValidationError):
             validate_stl(data)
+
+    def test_dense_stl_with_confirmed_staging_triangle_count_and_size(self):
+        from slicer_worker.probe import fixture_dense_stl
+
+        data = fixture_dense_stl()
+        self.assertEqual(len(data), 33_577_284)
+        with patch("slicer_worker.resource_budget.memory_headroom", return_value=1024**3):
+            self.assertEqual(validate_stl(data), {"format": "binary", "triangles": 671_544})
+            with self.assertRaisesRegex(StlCapacityError, "triangle count exceeds"):
+                validate_stl(data, max_triangles=500_000)
+        with patch("slicer_worker.resource_budget.memory_headroom", return_value=512*1024**2):
+            with self.assertRaisesRegex(StlCapacityError, "available input memory"):
+                validate_stl(data)
+        with patch("slicer_worker.stl_validation.model_input_budget", return_value=len(data)), \
+                patch("slicer_worker.stl_validation.operation_memory_budget", return_value=None):
+            with self.assertRaisesRegex(StlCapacityError, "triangle count exceeds"):
+                validate_stl(data)
+
+    def test_geometry_ceiling_and_live_memory_are_independent(self):
+        with patch("slicer_worker.stl_validation.operation_memory_budget", return_value=8_000_000):
+            self.assertEqual(stl_triangle_budget(), 5_000_000)
+            self.assertEqual(stl_triangle_budget(max_triangles=1_500_000), 1_500_000)
+            with self.assertRaisesRegex(StlValidationError, "Invalid bounded STL triangle budget"):
+                stl_triangle_budget(max_triangles=5_000_001)
+        with patch("slicer_worker.stl_validation.operation_memory_budget", return_value=600_000):
+            self.assertEqual(stl_triangle_budget(), 600_000)
+        with patch("slicer_worker.stl_validation.operation_memory_budget", return_value=None):
+            self.assertEqual(stl_triangle_budget(), 500_000)

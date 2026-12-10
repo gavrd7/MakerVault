@@ -4,6 +4,7 @@ import { apiFetch } from "../api";
 import PrintedPartsSection from "./PrintedPartsSection";
 import WeightHistory from "./WeightHistory";
 import { printerIntent } from "./printerNavigation";
+import { isPrintableModelFile, printFileAccept, PRINT_MODEL_ACCEPT } from "./printFilePicker";
 import { PrinterCameraPreview, PrinterCameraSetupModal } from "./PrinterCameras";
 import PrinterJobControls from "./PrinterJobControls";
 import PrinterPowerButton from "./PrinterPowerButton";
@@ -3950,6 +3951,7 @@ function ModelModal({ projects, canUpload, onClose, onSaved }) {
     is_reusable_spool: false,
   });
   const [file, setFile] = useState(null);
+  const [fileError, setFileError] = useState("");
   const [supplementaryGcode, setSupplementaryGcode] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -3957,6 +3959,14 @@ function ModelModal({ projects, canUpload, onClose, onSaved }) {
 
   function fileChanged(event) {
     const selected = event.target.files?.[0] || null;
+    if (selected && !isPrintableModelFile(selected)) {
+      event.target.value = "";
+      setFile(null);
+      setSupplementaryGcode(null);
+      setFileError("Choose an STL or 3MF file.");
+      return;
+    }
+    setFileError("");
     setFile(selected);
     if (selected && !form.name) {
       set("name", selected.name.replace(/\.(stl|3mf)$/i, ""));
@@ -3964,7 +3974,9 @@ function ModelModal({ projects, canUpload, onClose, onSaved }) {
   }
 
   async function submit(event) {
-    event.preventDefault(); setBusy(true); setError("");
+    event.preventDefault();
+    if (fileError) return;
+    setBusy(true); setError("");
     try {
       if (file) {
         const body = new FormData();
@@ -3990,7 +4002,8 @@ function ModelModal({ projects, canUpload, onClose, onSaved }) {
       {error && <div className="formError full">{error}</div>}
       {canUpload && <label className="full modelFilePicker">
         <span>STL / 3MF file</span>
-        <input type="file" accept=".stl,.3mf,model/stl,application/vnd.ms-package.3dmanufacturing-3dmodel+xml" onChange={fileChanged} />
+        <input type="file" accept={printFileAccept(PRINT_MODEL_ACCEPT)} onChange={fileChanged} />
+        {fileError && <small className="formError" role="alert">{fileError}</small>}
         <small>{file ? `${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} MB` : "Browse this computer, phone or tablet. The file is stored in MakerVault Files and attached to revision 1.0 by default."}</small>
       </label>}
       {canUpload && file && <label className="full">Supplementary G-code (optional)
@@ -4006,7 +4019,7 @@ function ModelModal({ projects, canUpload, onClose, onSaved }) {
       <label>Licence<input value={form.license} onChange={e => set("license", e.target.value)} placeholder="CC BY 4.0, personal use…" /></label>
       <label className="full">Tags<input value={form.tags} onChange={e => set("tags", e.target.value)} placeholder="Comma-separated" /></label>
       <label className="full"><input type="checkbox" checked={form.is_reusable_spool} onChange={e => set("is_reusable_spool", e.target.checked)} /> Reusable spool design (also add to reusable spool catalogue)</label>
-      <div className="formActions full"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy}>{busy ? file ? "Uploading…" : "Saving…" : file ? "Upload & add model" : "Add model"}</button></div>
+      <div className="formActions full"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !!fileError}>{busy ? file ? "Uploading…" : "Saving…" : file ? "Upload & add model" : "Add model"}</button></div>
     </form>
   </Modal>;
 }
@@ -4181,7 +4194,7 @@ function ModelRevisionUploadModal({ model, onClose, onSaved }) {
 
   async function submit(event) {
     event.preventDefault();
-    if (!file || !version.trim()) return;
+    if (!isPrintableModelFile(file) || !version.trim()) return;
     setBusy(true);
     setError("");
     try {
@@ -4210,7 +4223,17 @@ function ModelRevisionUploadModal({ model, onClose, onSaved }) {
     <form className="formGrid" onSubmit={submit}>
       {error && <div className="formError full">{error}</div>}
       <label className="full">STL / 3MF file
-        <input type="file" required accept=".stl,.3mf,model/stl,application/vnd.ms-package.3dmanufacturing-3dmodel+xml" onChange={event => setFile(event.target.files?.[0] || null)} />
+        <input type="file" required accept={printFileAccept(PRINT_MODEL_ACCEPT)} onChange={event => {
+          const selected = event.target.files?.[0] || null;
+          if (selected && !isPrintableModelFile(selected)) {
+            event.target.value = "";
+            setFile(null);
+            setError("Choose an STL or 3MF file.");
+            return;
+          }
+          setError("");
+          setFile(selected);
+        }} />
         <small>{file ? file.name : "Choose the updated printable model or slicer project."}</small>
       </label>
       <label>Revision version<input required value={version} onChange={event => setVersion(event.target.value)} placeholder="e.g. 1.1, rev B" /></label>

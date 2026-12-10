@@ -12,7 +12,8 @@
 import { ThreeMFLoader } from "three/examples/jsm/loaders/3MFLoader.js";
 import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js";
 
-export const MAX_3MF_IMPORT_BYTES = 16 * 1024 * 1024;
+import { MAX_3MF_IMPORT_BYTES, plateImportError } from "./slicerImportLimits.js";
+import { geometryOnly3mfArchive } from "./slicer3mfGeometryArchive.js";
 const MAX_STL_RESULT_BYTES = 32 * 1024 * 1024;
 // Match the validated private STL upload path rather than the more restrictive
 // downstream 3MF packaging limit, which is checked separately at slicing time.
@@ -22,13 +23,16 @@ export const MAX_IMPORTED_TRIANGLES = 500000;
 export const MAX_PACKAGED_TRIANGLES = 500000;
 
 export async function threeMfGeometryToStl(file) {
-  if (!/\.3mf$/i.test(file?.name || "") || !file.size || file.size > MAX_3MF_IMPORT_BYTES) {
-    throw new Error("Choose a nonempty 3MF project no larger than 16 MiB.");
-  }
+  if (!/\.3mf$/i.test(file?.name || "")) throw new Error("Choose a 3MF file.");
+  const admission = plateImportError(file);
+  if (admission) throw new Error(admission);
   const raw = await file.arrayBuffer();
+  if (raw.byteLength !== file.size || raw.byteLength > MAX_3MF_IMPORT_BYTES)
+    throw new Error("3MF archive size changed during import.");
+  const geometryArchive = geometryOnly3mfArchive(new Uint8Array(raw));
   let model;
   try {
-    model = new ThreeMFLoader().parse(raw);
+    model = new ThreeMFLoader().parse(geometryArchive);
   } catch (error) {
     throw new Error("Could not read the 3MF geometry. This file may use unsupported 3MF features or be damaged.");
   }
