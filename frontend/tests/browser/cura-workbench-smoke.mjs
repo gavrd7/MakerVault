@@ -126,7 +126,6 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     if (printerLabel === "Artillery Sidewinder X1 · Artillery") {
       await search("filament", "materials/generic_petg_175.xml.fdm_material");
       const change = await openChange();
-      await change.getByRole("button", {name:"Load nozzle options"}).click();
       const option = change.getByRole("option", {name:"0.3 mm (catalogue only)", exact:true});
       await option.waitFor({state:"attached"});
       assert.equal(await option.isDisabled(), true);
@@ -134,8 +133,10 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     await search("filament");
     const change = await openChange();
     if (selectedNozzle !== null) {
-      await change.getByRole("button", {name:"Load nozzle options"}).click();
       await change.getByLabel("Nozzle diameter (mm)").selectOption({label:`${selectedNozzle} mm`});
+    }
+    if (selectedNozzle === null && !live) {
+      await change.getByText("No alternate nozzle sizes match the selected Cura printer, filament and process.", {exact:false}).waitFor();
     }
     await change.getByRole("button", {name:"Done", exact:true}).click();
     await change.waitFor({state:"hidden"});

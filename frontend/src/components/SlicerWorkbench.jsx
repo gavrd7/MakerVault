@@ -18,7 +18,7 @@ import SlicerBedTypePicker from "./SlicerBedTypePicker";
 import {separatePaintedPlates, restorePaintedPlates} from "./slicerPaintAssets.js";
 import {CURA_COLOUR_SWATCHES, curaPaintedSwatches, curaSwatchKey} from "./slicerCuraColour.js";
 import {captureCuraProjectRecipe, restoreCuraProjectOptions} from "./slicerCuraProject.js";
-import {MAX_CURA_NOZZLE_MODELS, checkedCuraNozzleOptions, curaNozzleFields, curaNozzleOptionsPath, curaNozzleRequest, sameCuraNozzle, curaExteriorPatterns, CURA_EXTERIOR_SURFACES, curaPlateProcess, CURA_PLATE_PROCESS} from "./slicerCuraNozzle.js";
+import {MAX_CURA_NOZZLE_MODELS, checkedCuraNozzleOptions, curaNozzleFields, curaNozzleLabel, curaNozzleOptionsPath, curaNozzleRequest, sameCuraNozzle, curaExteriorPatterns, CURA_EXTERIOR_SURFACES, curaPlateProcess, CURA_PLATE_PROCESS} from "./slicerCuraNozzle.js";
 import {signedCuraSelection} from "./slicerCuraOfficialSelection.js";
 import {restoreCuraDraftOptions, resumeCuraDraftRecipe} from "./slicerCuraDraft.js";
 import {ORCA_PLATE_TYPES,plateOptions} from "./slicerPlateOptions";
@@ -181,9 +181,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   const [curaSecondFilament, setCuraSecondFilament] = useState("");
   const [curaProfileError, setCuraProfileError] = useState("");
   const [curaProfileBusy, setCuraProfileBusy] = useState(false);
-  const [curaVariant, setCuraVariant] = useState(null);
-  const [curaVariantOptions, setCuraVariantOptions] = useState([]);
-  const [curaCatalogueVariants, setCuraCatalogueVariants] = useState([]);
+  const [curaNozzleChoice, setCuraNozzleChoice] = useState(null);
+  const [curaNozzleLookup, setCuraNozzleLookup] = useState(null);
   const [curaRecipe, setCuraRecipe] = useState(null);
   const [curaModelTools, setCuraModelTools] = useState({});
   const [curaTowers, setCuraTowers] = useState({});
@@ -674,6 +673,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     profile.engine === form.engine && profile.engine_version === form.engine_version &&
     profile.kind === kind && !isInternalNativeProfile(profile)
   );
+  const profileChoiceLabel = (profile, choices, fallback = readableNativeProfile(profile).name) => profile.engine === "cura" && profile.cura_source?.path &&
+    choices.some(other => other.id !== profile.id && other.name === profile.name)
+    ? profile.name + " · " + profile.cura_source.path.split("/").pop()
+    : fallback;
   const selectedCuraPrinter = form.engine === "cura" ? forKind("printer").find(p => p.id === form.printer_profile_id) : null;
   let importedCuraSelection = null;
   let importedCuraError = "";
@@ -686,31 +689,54 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     } catch (err) { importedCuraError = err.message; }
   }
   const importedCuraKey = importedCuraSelection ? JSON.stringify(importedCuraSelection) : "";
+  const singleCuraTool = selectedCuraPrinter?.cura_source?.native_tools === 1;
+  const nozzleLookupKey = profileModal === "change" && singleCuraTool ? importedCuraKey : "";
   useEffect(() => {
-    setCuraVariant(null);
-    setCuraVariantOptions([]);
-    setCuraCatalogueVariants([]);
+    if (!nozzleLookupKey) return undefined;
+    const controller = new AbortController();
+    const {selection, receipt} = JSON.parse(nozzleLookupKey);
+    setCuraNozzleLookup(null);
+    apiFetch(curaNozzleOptionsPath, {
+      method: "POST", signal: controller.signal, body: curaNozzleRequest(selection, receipt),
+    }).then(reply => {
+      if (controller.signal.aborted) return;
+      const options = checkedCuraNozzleOptions(reply, selection, receipt);
+      setCuraNozzleLookup({key: nozzleLookupKey, options, catalogue: reply.catalogue_nozzle_options || []});
+    }).catch(err => {
+      if (!controller.signal.aborted) {
+        setCuraNozzleLookup({key: nozzleLookupKey, error: err.message || "Could not check nozzle sizes."});
+      }
+    });
+    return () => controller.abort();
+  }, [nozzleLookupKey]);
+  useEffect(() => {
+    setCuraNozzleChoice(null);
     setCuraProfileError("");
-  }, [importedCuraKey]);
+  }, [profileModal, importedCuraKey]);
 
-  async function loadCuraVariants() {
-    if (!importedCuraSelection || curaProfileBusy) return;
-    const {selection, receipt} = importedCuraSelection;
-    setCuraProfileBusy(true);
-    setCuraProfileError("");
-    try {
-      const response = await apiFetch(curaNozzleOptionsPath, {
-        method: "POST", body: curaNozzleRequest(selection, receipt),
-      });
-      setCuraVariantOptions(checkedCuraNozzleOptions(response, selection, receipt));
-      setCuraCatalogueVariants(response.catalogue_nozzle_options || []);
-    } catch (err) {
-      setCuraProfileError(err.message || "Could not load the installed nozzle options.");
-    } finally { setCuraProfileBusy(false); }
-  }
-
+  const nozzleLookup = nozzleLookupKey && curaNozzleLookup?.key === nozzleLookupKey ? curaNozzleLookup : null;
+  const curaVariantOptions = nozzleLookup?.options || [];
+  const curaCatalogueVariants = nozzleLookup?.catalogue || [];
+  const appliedNozzle = importedCuraSelection && curaRecipe?.sourceReceipt === importedCuraSelection.receipt &&
+    Object.entries(importedCuraSelection.selection).every(([key, value]) => curaRecipe[key] === value)
+    ? curaRecipe.variant_path : "";
+  const selectedNozzle = curaNozzleChoice?.key === nozzleLookupKey ? curaNozzleChoice.path : appliedNozzle;
+  const curaVariant = curaVariantOptions.find(row => row.variant_path === selectedNozzle);
+  const curaNozzleStatus = !importedCuraSelection
+    ? "Select matching printer, filament and process profiles to check nozzle sizes."
+    : !singleCuraTool ? "This printer uses the nozzle sizes set by its Cura profile."
+    : !nozzleLookup ? "Checking nozzle sizes…"
+    : nozzleLookup.error ? "Could not check nozzle sizes: " + nozzleLookup.error
+    : !curaVariantOptions.length && curaCatalogueVariants.length
+      ? "Cura lists these nozzle sizes, but MakerVault has not verified slicing with this profile combination."
+      : !curaVariantOptions.length ? "No alternate nozzle sizes match the selected Cura printer, filament and process. The profile default is still available."
+      : "";
   async function applyImportedCuraProfiles() {
     if (!importedCuraSelection || curaProfileBusy || !canVerifyProfiles || !canPrepare) return;
+    if (selectedNozzle && !curaVariant) {
+      setCuraProfileError("Check the selected nozzle, or choose Profile default before applying these profiles.");
+      return;
+    }
     const {selection, receipt, labels} = importedCuraSelection;
     const exact = {...selection, ...(curaVariant ? curaNozzleFields(curaVariant) : {})};
     setCuraProfileBusy(true);
@@ -3082,7 +3108,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             onChange={event => selectNativeProfile(kind, event.target.value)}>
             <option value="">Select {kind} profile</option>
             {forKind(kind).map(profile => <option key={profile.id} value={profile.id}>
-              {readableNativeProfile(profile).name}{profile.is_default ? " · default" : ""}
+              {profileChoiceLabel(profile, forKind(kind))}{profile.is_default ? " · default" : ""}
             </option>)}
           </select>
         </label>)}
@@ -3228,16 +3254,16 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         <p className="full slicerChangePrinterHint">The plate type selects the matching native filament bed-temperature settings when slicing. It does not detect or change the physical build plate.</p>
         <p className="full slicerChangePrinterHint">Changing the printer resets the session's native printer, process and filament profiles to prevent incompatible selections. Select matching presets below before saving or slicing.</p>
         </> : <label>Nozzle diameter (mm)
-          <select disabled={!importedCuraSelection || curaProfileBusy || !(curaVariantOptions.length || curaCatalogueVariants.length)}
-            value={curaVariant?.variant_path || ""}
-            onChange={e => setCuraVariant(curaVariantOptions.find(row => row.variant_path === e.target.value) || null)}>
+          <select aria-describedby="cura-nozzle-status" disabled={!canPrepare || busy || curaProfileBusy || (!curaVariantOptions.length && !selectedNozzle)}
+            value={selectedNozzle || ""}
+            onChange={e => setCuraNozzleChoice({key: nozzleLookupKey, path:e.target.value})}>
             <option value="">Profile default</option>
-            {curaVariantOptions.map(row => <option value={row.variant_path} key={row.variant_path}>{row.nozzle.diameter_mm} mm</option>)}
-            {curaCatalogueVariants.filter(row => !curaVariantOptions.some(option => option.variant_path === row.variant_path)).map(row =>
-              <option key={row.variant_path} disabled>{row.nozzle?.diameter_mm ?? row.diameter_mm} mm (catalogue only)</option>)}
+            {selectedNozzle && !curaVariant && <option value={selectedNozzle} disabled>Previously selected nozzle</option>}
+            {curaVariantOptions.map(row => <option value={row.variant_path} key={row.variant_path}>{curaNozzleLabel(row, [...curaVariantOptions, ...curaCatalogueVariants])}</option>)}
+            {curaCatalogueVariants.map(row =>
+              <option key={row.variant_path} disabled>{curaNozzleLabel(row, [...curaVariantOptions, ...curaCatalogueVariants])} (catalogue only)</option>)}
           </select>
-          {selectedCuraPrinter?.cura_source?.native_tools === 1 && <button type="button"
-            disabled={!importedCuraSelection || curaProfileBusy} onClick={loadCuraVariants}>Load nozzle options</button>}
+          <small id="cura-nozzle-status" role="status">{curaNozzleStatus}</small>
         </label>}
         {["printer", "filament", "process"].map(kind => {
           const installed = forKind(kind);
@@ -3256,8 +3282,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
                 onChange={e => selectNativeProfile(kind, e.target.value)}>
                 <option value="">Choose {kind} profile</option>
                 {selected && !matching.some(profile => profile.id === selected.id) &&
-                  <option value={selected.id}>{selected.name} (selected)</option>}
-                {matching.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
+                  <option value={selected.id}>{profileChoiceLabel(selected, installed, selected.name)} (selected)</option>}
+                {matching.map(profile => <option key={profile.id} value={profile.id}>{profileChoiceLabel(profile, installed, profile.name)}</option>)}
               </select>
             </label>
             <small role="status">{matching.length} of {installed.length} installed {kind} profiles</small>
