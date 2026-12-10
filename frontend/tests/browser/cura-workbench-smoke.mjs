@@ -506,7 +506,7 @@ async function exercise(browser, origin, viewport, mobile) {
       if (p === "/api/printing/slicer/cura-preview/nozzles/" && method === "POST") {
         const {source_receipt, ...recipe} = request.postDataJSON();
         return json({engine: "cura", preview_only: true, source_receipt, selection: recipe,
-          nozzle_options: manualTree ? [{...variantFields, nozzle}] : []});
+          nozzle_options: manualTree ? [{...variantFields, nozzle, process_defaults: {layer_height: .2}}] : []});
       }
       if (p === "/api/printing/slicer/cura-preview/placement/" && method === "POST") {
         posts.push([p, request.postDataJSON()]);
@@ -641,6 +641,12 @@ async function exercise(browser, origin, viewport, mobile) {
     await expanded.getByRole("group", {name: "Setting scope"}).getByRole("button", {name: "Global", exact: true}).waitFor();
     await expanded.getByRole("button", {name: "Close expanded settings", exact: true}).click();
     await expanded.waitFor({state: "hidden"});
+    await selectCuraSettingsGroup(page, "Quality");
+    const lowered = page.getByRole("region", {name: "Quality native process controls"})
+      .getByRole("spinbutton", {name: "Layer height (mm)", exact: true});
+    await lowered.waitFor();
+    assert.equal(await lowered.getAttribute("placeholder"), "0.2");
+    assert.equal(await lowered.isDisabled(), true);
     await selectCuraSettingsGroup(page, "Strength");
     const strength = page.getByRole("region", {name: "Strength native process controls"});
     assert.equal(await strength.getByRole("spinbutton", {name: "Plate wall loops", exact: true}).isDisabled(), true);

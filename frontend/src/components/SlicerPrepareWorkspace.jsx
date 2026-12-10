@@ -1773,23 +1773,23 @@ export default function SlicerPrepareWorkspace({
             <small>Choose another adhesion style to use this Cura plate configuration.</small>}
         </label>}
         </>}
-        {group === "Strength" && !curaPreviewMode.adaptiveAvailable &&
-          <p>Wall loops and sparse infill overrides are available on qualified plain plates. You can clear a saved override here without changing the original profile.</p>}
+        {!editingObject && !curaPreviewMode.adaptiveAvailable &&
+          Object.keys(CURA_PLATE_PROCESS).some(key => curaPlateSettingGroup(key) === group) &&
+          <p>Profile settings are shown below. This plate configuration does not support new overrides for these fields.</p>}
         {group === "Multifilament" && <p>{curaDual
           ? "Use the assigned filaments and prime tower controls on the plate."
           : "The selected profile uses one tool."}</p>}
         {Object.entries(CURA_PLATE_PROCESS).map(([key, {label, min, max, step, nozzleBound, adhesion, modelLanding}]) => {
           if (curaPlateSettingGroup(key) !== group) return null;
           const value = curaPreviewMode.process?.[key];
-          const showUnavailable = key === "wall_loops" || key === "sparse_infill_density";
-          if ((!curaPreviewMode.adaptiveAvailable || (adhesion && adhesion !== curaPreviewMode.adhesion)) &&
-              value == null && !showUnavailable) return null;
+          const inherited = curaPreviewMode.processDefaults?.[key];
+          if (adhesion && adhesion !== curaPreviewMode.adhesion && value == null) return null;
           const maximum = nozzleBound && curaPreviewMode.nozzle
             ? Math.min(max, Number((.8 * curaPreviewMode.nozzle.diameter_mm).toFixed(5))) : max;
           return <label key={key}>
             {label}
             <input key={value ?? "profile-default"} aria-label={label} type="number" min={min} max={maximum}
-              step={step} placeholder={String(curaPreviewMode.processDefaults?.[key] ?? "Profile default")} defaultValue={value ?? ""}
+              step={step} placeholder={String(inherited ?? "Profile default")} defaultValue={value ?? ""}
               disabled={busy || !canEdit || (!curaPreviewMode.adaptiveAvailable && value == null)}
               onBlur={event => {
                 const raw = event.currentTarget.value;

@@ -71,6 +71,13 @@ def _clip(poly, a, edge, normal, inside):
 
 def _pieces(source, cutter, normal, charge=None):
     """Convex subtraction returns outside cells and the painted intersection."""
+    if charge is not None:
+        # Inspecting separated bounds is cheaper than visiting every cutter
+        # edge. Keep near-touching pairs on the exact, tolerance-aware path.
+        charge(len(source) + len(cutter))
+        for left, right in zip(zip(*source), zip(*cutter)):
+            if max(left) + 0.0001 < min(right) or max(right) + 0.0001 < min(left):
+                return [source], []
     remaining = source
     outside = []
     for i, a in enumerate(cutter):

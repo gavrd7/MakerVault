@@ -111,8 +111,8 @@ class CuraBrushRegionsTests(TestCase):
         paint = self.paint()
         paint["regions"][0]["patches"] = [
             {"face": 0, "polygon": [[x, y, 0], [x + .05, y, 0], [x, y + .05, 0]]}
-            for i in range(9) for j in range(8)
-            for x, y in [(-1.95 + .1 * i, -1.95 + .1 * j)]
+            for i in range(16) for j in range(24)
+            for x, y in [(-1.95 + .07 * i, -1.95 + .07 * j)]
         ]
         result = self.prepare(support_paint=paint)
         self.assertEqual(inspect_cura_paint_texture(result.png).present_modes, ("support",))
@@ -123,7 +123,7 @@ class CuraBrushRegionsTests(TestCase):
                 if image.getpixel((int(sum(uv[::2]) / 3 * image.width),
                                    int(sum(uv[1::2]) / 3 * image.height)))[2] & 32
             )
-        self.assertAlmostEqual(covered, 72 * .05 * .05 / 2 * 4, places=5)
+        self.assertAlmostEqual(covered, 384 * .05 * .05 / 2 * 4, delta=1e-5)
         with patch("core.slicer_cura_brush_regions._MAX_CLIP_VERTEX_PASSES", 100):
             with self.assertRaisesRegex(ValueError, "exceeds the clipping work limit"):
                 self.prepare(support_paint=paint)
