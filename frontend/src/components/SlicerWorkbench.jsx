@@ -12,7 +12,6 @@ import {movePrintablesPreservingVolumes} from "./slicerPlateVolumeTransfers.js";
 import {canonicalPlate, hydratePlateObjects, updateCanonicalPlate} from "./slicerPlateVolumes.js";
 import {anycubicIndependentLayerSchedules} from "./slicerAnycubicLayers.js";
 import SlicerEngineChoices from "./SlicerEngineChoices";
-import CuraCandidateBrowser from "./CuraCandidateBrowser";
 import SlicerEngineManager from "./SlicerEngineManager";
 import SlicerGcodePreview from "./SlicerGcodePreview";
 import SlicerBedTypePicker from "./SlicerBedTypePicker";
@@ -20,6 +19,7 @@ import {separatePaintedPlates, restorePaintedPlates} from "./slicerPaintAssets.j
 import {CURA_COLOUR_SWATCHES, curaPaintedSwatches, curaSwatchKey} from "./slicerCuraColour.js";
 import {captureCuraProjectRecipe, restoreCuraProjectOptions} from "./slicerCuraProject.js";
 import {MAX_CURA_NOZZLE_MODELS, checkedCuraNozzleOptions, curaNozzleFields, curaNozzleOptionsPath, curaNozzleRequest, sameCuraNozzle, curaExteriorPatterns, CURA_EXTERIOR_SURFACES, curaPlateProcess, CURA_PLATE_PROCESS} from "./slicerCuraNozzle.js";
+import {signedCuraSelection} from "./slicerCuraOfficialSelection.js";
 import {restoreCuraDraftOptions, resumeCuraDraftRecipe} from "./slicerCuraDraft.js";
 import {ORCA_PLATE_TYPES,plateOptions} from "./slicerPlateOptions";
 import { engineCompatibilityIssues } from "./slicerEngineCompatibility";
@@ -96,7 +96,7 @@ function profileFacets(profile) {
   const provenance = String(profile.provenance || "");
   const pathVendor = provenance.match(/(?:@[^/]+\/|profiles\/)([^/]+)\/(?:machine|filament|process)\//i)?.[1];
   const libraryBrand = provenance.match(/\/OrcaFilamentLibrary\/filament\/([^/]+)\//i)?.[1];
-  const vendor = (libraryBrand && libraryBrand !== "base" ? libraryBrand : null) ||
+  const vendor = profile.cura_source?.vendor || (libraryBrand && libraryBrand !== "base" ? libraryBrand : null) ||
     pathVendor || PROFILE_VENDORS.find(name =>
     label.toLowerCase().startsWith(name.toLowerCase() + " ") ||
     label.toLowerCase().startsWith(name.toLowerCase() + "@")
@@ -178,6 +178,12 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   const [previewJobId, setPreviewJobId] = useState(null);
   const [curaPreview, setCuraPreview] = useState(null);
+  const [curaSecondFilament, setCuraSecondFilament] = useState("");
+  const [curaProfileError, setCuraProfileError] = useState("");
+  const [curaProfileBusy, setCuraProfileBusy] = useState(false);
+  const [curaVariant, setCuraVariant] = useState(null);
+  const [curaVariantOptions, setCuraVariantOptions] = useState([]);
+  const [curaCatalogueVariants, setCuraCatalogueVariants] = useState([]);
   const [curaRecipe, setCuraRecipe] = useState(null);
   const [curaModelTools, setCuraModelTools] = useState({});
   const [curaTowers, setCuraTowers] = useState({});
@@ -230,12 +236,6 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   const activePlate=projectPlates.find(item=>item.id===activePlateId)||projectPlates[0];
   const plateObjects=useMemo(()=>hydratePlateObjects(activePlate),[activePlate]);
   const plateLabel=activePlate?.name??"Plate 1";
-  const curaPreviewModel = plateObjects.length === 1 && plateObjects[0].asset_id
-    ? files.find(file => file.id === plateObjects[0].asset_id) || {id:plateObjects[0].asset_id,
-      name:plateObjects[0].name || plateObjects[0].filename}
-    : null;
-  const curaPreviewSource = curaPreviewModel && /\.stl$/i.test(curaPreviewModel.name || "")
-    ? curaPreviewModel : null;
   const primeTower=activePlate?.prime_tower||null;
   const curaTower = curaTowers[activePlateId];
   const curaTowerWidth = curaRecipe?.bed?.tower_width_mm;
@@ -674,6 +674,59 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     profile.engine === form.engine && profile.engine_version === form.engine_version &&
     profile.kind === kind && !isInternalNativeProfile(profile)
   );
+  const selectedCuraPrinter = form.engine === "cura" ? forKind("printer").find(p => p.id === form.printer_profile_id) : null;
+  let importedCuraSelection = null;
+  let importedCuraError = "";
+  if (selectedCuraPrinter) {
+    try {
+      importedCuraSelection = signedCuraSelection(form.engine_version, selectedCuraPrinter,
+        forKind("filament").find(p => p.id === form.filament_profile_id),
+        forKind("process").find(p => p.id === form.process_profile_id),
+        forKind("filament").find(p => p.id === curaSecondFilament));
+    } catch (err) { importedCuraError = err.message; }
+  }
+  const importedCuraKey = importedCuraSelection ? JSON.stringify(importedCuraSelection) : "";
+  useEffect(() => {
+    setCuraVariant(null);
+    setCuraVariantOptions([]);
+    setCuraCatalogueVariants([]);
+    setCuraProfileError("");
+  }, [importedCuraKey]);
+
+  async function loadCuraVariants() {
+    if (!importedCuraSelection || curaProfileBusy) return;
+    const {selection, receipt} = importedCuraSelection;
+    setCuraProfileBusy(true);
+    setCuraProfileError("");
+    try {
+      const response = await apiFetch(curaNozzleOptionsPath, {
+        method: "POST", body: curaNozzleRequest(selection, receipt),
+      });
+      setCuraVariantOptions(checkedCuraNozzleOptions(response, selection, receipt));
+      setCuraCatalogueVariants(response.catalogue_nozzle_options || []);
+    } catch (err) {
+      setCuraProfileError(err.message || "Could not load the installed nozzle options.");
+    } finally { setCuraProfileBusy(false); }
+  }
+
+  async function applyImportedCuraProfiles() {
+    if (!importedCuraSelection || curaProfileBusy || !canVerifyProfiles || !canPrepare) return;
+    const {selection, receipt, labels} = importedCuraSelection;
+    const exact = {...selection, ...(curaVariant ? curaNozzleFields(curaVariant) : {})};
+    setCuraProfileBusy(true);
+    setCuraProfileError("");
+    try {
+      const placement = await apiFetch("/api/printing/slicer/cura-preview/placement/", {
+        method: "POST", body: {version:selection.version, machine:selection.machine},
+      });
+      const recipe = resumeCuraDraftRecipe({selection:exact, receipt, nozzle:curaVariant?.nozzle}, {
+        ...placement, verifiedNozzleOptions: curaVariant ? [curaVariant] : [],
+      }, {requireQueue: !!curaVariant});
+      configureCuraPlate({...recipe, ...labels});
+    } catch (err) {
+      setCuraProfileError(err.message || "Could not apply the selected profiles.");
+    } finally { setCuraProfileBusy(false); }
+  }
   // A named printer-specific filament may also be referenced as a native
   // inheritance parent elsewhere. That does not make it unsuitable when
   // the operator deliberately imports it for a physical feeder slot.
@@ -2201,7 +2254,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   // Catalogue models come from the pinned upstream index, never a guessed
   // printer list. Changing manufacturer or engine invalidates old results.
   useEffect(() => {
-    if (profileModal !== "search" || !officialVendor || importKind === "filament")
+    if (profileModal !== "search" || !officialProfileVersion || !officialVendor || importKind === "filament")
       return undefined;
     let active = true;
     setOfficialModelsBusy(true);
@@ -2216,7 +2269,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       // The known physical printer is a suggestion only. Match against
       // actual upstream catalogue entries rather than constructing a name.
       // Operators can still choose All models or any other real model.
-      setOfficialModel(suggestOfficialModel(selectedPrinter, models));
+      const nativeModel = form.engine === "cura" ? profiles.find(p => p.id === form.printer_profile_id)?.name : "";
+      setOfficialModel(models.includes(nativeModel) ? nativeModel : suggestOfficialModel(selectedPrinter, models));
     }).catch(err => {
       if (active) {
         setOfficialModels([]);
@@ -2226,9 +2280,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     }).finally(() => { if (active) setOfficialModelsBusy(false); });
     return () => { active = false; };
   }, [profileModal, officialVendor, officialProfileVersion, form.engine, importKind,
-      selectedPrinter?.id, selectedPrinter?.model, selectedPrinter?.name]);
+      selectedPrinter?.id, selectedPrinter?.model, selectedPrinter?.name, form.printer_profile_id]);
   useEffect(() => {
-    if (profileModal !== "search" || importKind !== "filament") {
+    if (profileModal !== "search" || !officialProfileVersion || importKind !== "filament") {
       setOfficialBrands([]);setOfficialBrand("");return undefined;
     }
     let active = true;
@@ -2239,8 +2293,17 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     return ()=>{active=false;};
   },[profileModal,form.engine,officialVendor,officialProfileVersion,importKind]);
 
+  const officialSearchRequest = useRef(null);
+  useEffect(() => () => {
+    officialSearchRequest.current?.abort();
+    officialSearchRequest.current = null;
+  }, [profileModal, form.engine, officialProfileVersion]);
+
   async function searchOfficialProfiles(event) {
     event.preventDefault();
+    officialSearchRequest.current?.abort();
+    const controller = new AbortController();
+    officialSearchRequest.current = controller;
     setOfficialError(""); setOfficialResults(null); setOfficialBusy(true);
     try {
       // A typed model search bypasses the catalogue model selection and
@@ -2257,13 +2320,14 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       }
       if (importKind!=="filament" && !officialManualModel.trim() && officialModel)
         params.set("model", officialModel);
-      const result = await apiFetch("/api/printing/slicer/official-profiles/?" + params.toString());
+      const result = await apiFetch("/api/printing/slicer/official-profiles/?" + params.toString(), {signal: controller.signal});
+      if (controller.signal.aborted) return;
       setOfficialResults(result);
       setOfficialSearchParams(params.toString());
     } catch (err) {
-      setOfficialError(err.message || "Official profile search is unavailable. You can still import a local file.");
+      if (!controller.signal.aborted) setOfficialError(err.message || "Official profile search is unavailable.");
     } finally {
-      setOfficialBusy(false);
+      if (officialSearchRequest.current === controller || !officialSearchRequest.current) setOfficialBusy(false);
     }
   }
 
@@ -2312,6 +2376,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           kind: importKind, vendor: candidate.vendor || officialVendor, engine: form.engine,
           engine_version: form.engine_version,
           name: candidate.name, sub_path: candidate.sub_path,
+          ...(form.engine === "cura" ? {source_receipt: candidate.source_receipt} : {}),
         },
       });
       let imported = result.profile;
@@ -2330,7 +2395,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       // catalogue rather than hiding those newly imported parent presets.
       const loaded = await apiFetch("/api/printing/slicer/profiles/");
       setProfiles(loaded.profiles || []);
-      void cacheImportedPrinterArtwork(imported);
+      if (imported.engine !== "cura") void cacheImportedPrinterArtwork(imported);
       setForm(current => ({
         ...current, engine: imported.engine, engine_version: result.engine_version,
         [imported.kind + "_profile_id"]: imported.id,
@@ -2515,7 +2580,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     // All Prusa native printer, filament and process presets are discoverable.
     // Preserve the requested type instead of silently reopening printer search.
     setImportKind(kind);
-    setOfficialManualModel(defaultOfficialModelFilter(kind, selectedPrinter));
+    setOfficialManualModel(defaultOfficialModelFilter(kind, form.engine === "cura" ? null : selectedPrinter));
     setOfficialVendor("");
     // Open immediately: network catalogue/status discovery must never make the
     // profile-search button appear inert on a slow or unreachable installer.
@@ -2530,7 +2595,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     // The engine catalogue is already loaded and kept current by lifecycle
     // notifications. Avoid a second installer-status round trip on every click.
     // Only query the installer if no verified active version is cached.
-    let targetVersion = engines.find(row => row.key === form.engine && row.available)?.installed_version;
+    let targetVersion = form.engine === "cura"
+      ? ((curaEngine?.cura_installed_versions || []).includes(form.engine_version) ? form.engine_version
+        : curaEngine?.cura_selected_version || curaEngine?.cura_installed_versions?.[0])
+      : engines.find(row => row.key === form.engine && row.available)?.installed_version;
     if (!targetVersion) {
       try {
         const inventory = await apiFetch("/api/printing/slicer/engines/operations/");
@@ -2539,8 +2607,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         else {
           const catalogue = await apiFetch("/api/printing/slicer/engines/");
           setEngines(catalogue.engines || []);
-          targetVersion = catalogue.engines?.find(row =>
-            row.key === form.engine && row.available)?.installed_version;
+          const row = catalogue.engines?.find(row => row.key === form.engine);
+          targetVersion = form.engine === "cura" ? row?.cura_selected_version || row?.cura_installed_versions?.[0]
+            : row?.available ? row.installed_version : "";
         }
         if (!targetVersion) throw new Error("No active installed version. Install or switch this engine first.");
       } catch (err) {
@@ -2736,7 +2805,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       onResetProcessSettings={() => setProcessOverrides({})}
       selectedProfiles={{ printer: form.printer_preset, process: form.process_preset, filament: form.filament_preset,
         printer_id: form.printer_profile_id, process_id: form.process_profile_id, filament_id: form.filament_profile_id }}
-      onChangeProfiles={() => setProfileModal(curaRecipe || form.engine === "cura" ? "cura-profiles" : "change")}
+      onChangeProfiles={() => setProfileModal("change")}
       selectedPlateType={ORCA_PLATE_TYPES.find(([id]) => id === form.plate)?.[1] || "Native / profile default"}
       workerConfigured={workerConfigured && engines.some(engine => engine.key === form.engine && engine.available)}
       engineCapabilities={curaRecipe
@@ -2988,18 +3057,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     </section>
     <aside className="panel printingSection slicerProfileSidebar" aria-label="Profile management">
       <h3>Profile management</h3>
-      {form.engine === "cura" ? <>
-        <p>Choose the signed printer, quality and material profiles for this Cura plate.</p>
-        <div className="slicerProfileActions">
-          <button type="button" disabled={!canPrepare || busy || !curaInstalled}
-            onClick={() => setProfileModal("cura-profiles")}><ProfileActionIcon name="search" />Search official profiles</button>
-        </div>
-        {!curaInstalled && <p>Install a signed Cura version before choosing profiles.</p>}
-      </> : <>
       <p>Choose engine-native profiles. Manage imported profiles through Saved profiles.</p>
       <div className="slicerProfileActions">
         <button type="button" onClick={() => openOfficialSearch()}><ProfileActionIcon name="search" />Search official profiles</button>
-        <button type="button" onClick={() => setProfileModal("import")}><ProfileActionIcon name="upload" />Import profile</button>
+        {form.engine !== "cura" && <button type="button" onClick={() => setProfileModal("import")}><ProfileActionIcon name="upload" />Import profile</button>}
         <button type="button" onClick={() => { setManagingSavedProfiles(false); setProfileModal("saved"); }}><ProfileActionIcon name="bookmark" />Saved profiles ({profiles.filter(item => item.engine === form.engine && !isInternalNativeProfile(item)).length})</button>
       </div>
       {materialHint && <div className="slicerMaterialMatch">
@@ -3029,6 +3090,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       {Object.keys(profileSuggestions).length > 0 && <p className="slicerProfileHint">
         Suggested from {Object.values(profileSuggestions).join(", ")}.
       </p>}
+      {form.engine === "cura" && <button type="button" onClick={() => setProfileModal("change")}>Change profiles</button>}
       <h4>Build plate</h4>
       <label className="checkRow"><input type="checkbox" checked={customBed.enabled} onChange={e => setCustomBed(current => ({ ...current, enabled: e.target.checked }))} /><span>Custom preview bed size</span></label>
       {customBed.enabled && <div className="formGrid">
@@ -3045,7 +3107,6 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           }));
         }}>Restore suggested profiles</button>
       </div>
-      </>}
     </aside>
     </div>
 
@@ -3141,21 +3202,21 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     </Modal>}
     {profileModal === "change" && <Modal title="Change slicing profiles"
       subtitle={"Engine: " + form.engine + " " + form.engine_version + " · Printer: " + (selectedPrinter?.name || "Not selected")}
-      onClose={() => setProfileModal("")} wide>
+      onClose={() => {if (!curaProfileBusy) setProfileModal("");}} wide>
       <p>Choose from installed native printer, filament and process profiles. These changes
         apply to this slicing session and will be recorded with the next saved draft or slice.</p>
       <div className="slicerChangeProfileGrid">
         <label>Printer
-          <select value={form.printer_id} disabled={!canPrepare || busy}
+          <select value={form.printer_id} disabled={!canPrepare || busy || curaProfileBusy}
             onChange={e => changeSessionPrinter(e.target.value)}>
             <option value="">Choose an owned printer</option>
             {printers.filter(item => item.is_active !== false).map(printer =>
               <option key={printer.id} value={printer.id}>{printer.name}</option>)}
           </select>
         </label>
-        <label>Nozzle diameter (mm)
+        {form.engine !== "cura" ? <><label>Nozzle diameter (mm)
           <input type="number" step="0.01" min="0.1" max="2"
-            value={form.nozzle_mm} disabled={!canPrepare || busy}
+            value={form.nozzle_mm} disabled={!canPrepare || busy || curaProfileBusy}
             onChange={e => update("nozzle_mm", e.target.value)} />
         </label>
         <div className="full" style={{minWidth:0}}>
@@ -3166,6 +3227,18 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         </div>
         <p className="full slicerChangePrinterHint">The plate type selects the matching native filament bed-temperature settings when slicing. It does not detect or change the physical build plate.</p>
         <p className="full slicerChangePrinterHint">Changing the printer resets the session's native printer, process and filament profiles to prevent incompatible selections. Select matching presets below before saving or slicing.</p>
+        </> : <label>Nozzle diameter (mm)
+          <select disabled={!importedCuraSelection || curaProfileBusy || !(curaVariantOptions.length || curaCatalogueVariants.length)}
+            value={curaVariant?.variant_path || ""}
+            onChange={e => setCuraVariant(curaVariantOptions.find(row => row.variant_path === e.target.value) || null)}>
+            <option value="">Profile default</option>
+            {curaVariantOptions.map(row => <option value={row.variant_path} key={row.variant_path}>{row.nozzle.diameter_mm} mm</option>)}
+            {curaCatalogueVariants.filter(row => !curaVariantOptions.some(option => option.variant_path === row.variant_path)).map(row =>
+              <option key={row.variant_path} disabled>{row.nozzle?.diameter_mm ?? row.diameter_mm} mm (catalogue only)</option>)}
+          </select>
+          {selectedCuraPrinter?.cura_source?.native_tools === 1 && <button type="button"
+            disabled={!importedCuraSelection || curaProfileBusy} onClick={loadCuraVariants}>Load nozzle options</button>}
+        </label>}
         {["printer", "filament", "process"].map(kind => {
           const installed = forKind(kind);
           const term = changeProfileSearch[kind].trim().toLocaleLowerCase();
@@ -3179,7 +3252,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
                 placeholder={"Search installed " + kind + " profiles…"}
                 aria-label={"Search installed " + kind + " profiles"}
                 onChange={e => setChangeProfileSearch(current => ({...current, [kind]: e.target.value}))} />
-              <select value={form[kind + "_profile_id"]} disabled={!canPrepare || busy}
+              <select value={form[kind + "_profile_id"]} disabled={!canPrepare || busy || curaProfileBusy}
                 onChange={e => selectNativeProfile(kind, e.target.value)}>
                 <option value="">Choose {kind} profile</option>
                 {selected && !matching.some(profile => profile.id === selected.id) &&
@@ -3191,15 +3264,29 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             {(installed.length === 0 || matching.length === 0) && <small>
               {installed.length === 0 ? "No installed profiles for this engine and version." : "No installed profiles match your search."}
             </small>}
-            <button type="button" disabled={busy}
+            <button type="button" disabled={busy || curaProfileBusy}
               onClick={() => openOfficialSearch(kind)}>Search official {kind} profiles</button>
           </div>;
         })}
+        {selectedCuraPrinter?.cura_source?.native_tools === 2 && <label>Second filament profile
+          <select value={curaSecondFilament} disabled={curaProfileBusy}
+            onChange={e => setCuraSecondFilament(e.target.value)}>
+            <option value="">Choose filament profile</option>
+            {forKind("filament").map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
+          </select>
+        </label>}
       </div>
+      {form.engine === "cura" && (curaProfileError || importedCuraError) &&
+        <p role="alert" className="integrationError">{curaProfileError || importedCuraError}</p>}
       <p className="projectUploadHint">Material slot assignments are separate from native filament presets.
         Changing these profiles does not modify printer hardware or loaded CFS/AMS slots.</p>
       <div className="settingsActions slicerChangeProfileActions">
-        <button type="button" onClick={() => setProfileModal("")}>Done</button>
+        <button type="button" disabled={curaProfileBusy}
+          onClick={() => {
+            if (form.engine !== "cura" || (!selectedCuraPrinter && curaRecipe)) setProfileModal("");
+            else if (importedCuraSelection) applyImportedCuraProfiles();
+            else setCuraProfileError(importedCuraError || "Select a printer, filament and process profile first.");
+          }}>Done</button>
       </div>
     </Modal>}
     {profileModal === "engines" && <Modal title="Slicer engine installations"
@@ -3212,20 +3299,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         </a>
       </div>
     </Modal>}
-    {profileModal === "cura-profiles" && <Modal title="Search official profiles"
-      subtitle="Select the signed printer, quality and material for this plate"
-      onClose={() => setProfileModal("")} wide>
-      <CuraCandidateBrowser preferredVersion={curaRecipe?.version ?? curaEngine?.cura_selected_version ?? curaEngine?.cura_installed_versions?.[0]}
-        refreshKey={JSON.stringify(curaEngine?.cura_installed_versions || [])}
-        previewAllowed={curaInstalled && canVerifyProfiles && canPrepare} previewSource={curaPreviewSource}
-        onConfigurePlate={configureCuraPlate} onPreview={result => {
-          setCuraPreview(result);
-          setProfileModal("cura-preview");
-        }}/>
-    </Modal>}
     {profileModal === "cura-preview" && curaPreview && <Modal title="Cura toolpath preview"
       subtitle="Staging only. This toolpath cannot be saved or sent to a printer."
-      onClose={() => {setCuraPreview(null); setProfileModal("cura-profiles");}} wide>
+      onClose={() => {setCuraPreview(null); setProfileModal("");}} wide>
       {Array.isArray(curaPreview.cura_tool_evidence) && <p role="status">
         Verified model-wall deposition: {curaPreview.cura_tool_evidence.map((row, index) =>
           "Model " + (index + 1) + ": T" + row.tool + " (" + row.outer_wall_moves + " moves)").join(" · ")}.
@@ -3256,7 +3332,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     </Modal>}
     {profileModal === "search" && <Modal title="Search official profiles" onClose={() => setProfileModal("")} wide>
       <div className="slicerProfileNavigation">
-        <button type="button" onClick={() => setProfileModal("")} disabled={officialBusy}>
+        <button type="button" onClick={() => setProfileModal(form.engine === "cura" ? "change" : "")} disabled={officialBusy}>
           ← Back to selected profiles
         </button>
         <button type="button" onClick={() => { setManagingSavedProfiles(false); setProfileModal("saved"); }} disabled={officialBusy}>
@@ -3285,7 +3361,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             <select aria-label="Profile type" value={importKind} disabled={officialBusy} onChange={e => {
                 const kind=e.target.value;
                 setImportKind(kind);setOfficialResults(null);setOfficialImportNotice("");setOfficialBrand("");
-                setOfficialQuery("");setOfficialModel("");setOfficialManualModel(defaultOfficialModelFilter(kind, selectedPrinter));
+                setOfficialQuery("");setOfficialModel("");setOfficialManualModel(defaultOfficialModelFilter(kind, form.engine === "cura" ? null : selectedPrinter));
                 if(form.engine==="orcaslicer" && kind==="filament" &&
                     officialVendors.some(v=>v.id==="OrcaFilamentLibrary"))
                   setOfficialVendor("OrcaFilamentLibrary");
@@ -3349,7 +3425,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             </button>
           </div>
         </form>
-        <div className="full settingsActions slicerOfficialImportAlternative"><button type="button" onClick={() => { setProfileModal("import"); setOfficialError(""); }}>Import native profile file instead</button></div>
+        {form.engine !== "cura" && <div className="full settingsActions slicerOfficialImportAlternative"><button type="button" onClick={() => { setProfileModal("import"); setOfficialError(""); }}>Import native profile file instead</button></div>}
         {officialError && <p className="integrationError" role="alert">{officialError}</p>}
         {officialImportNotice && <p role="status" className="slicerProfileImportNotice">{officialImportNotice}</p>}
         {importKind==="filament" &&
@@ -3450,7 +3526,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         <button type="button" onClick={() => setManagingSavedProfiles(current => !current)}>
           <ProfileActionIcon name="settings" /><span>{managingSavedProfiles ? "Done managing" : "Manage"}</span>
         </button>
-        {managingSavedProfiles && <button type="button" onClick={() => setProfileModal("import")}>
+        {managingSavedProfiles && form.engine !== "cura" && <button type="button" onClick={() => setProfileModal("import")}>
           <ProfileActionIcon name="upload" /><span>Import profile</span>
         </button>}
         {managingSavedProfiles && <label className="checkRow slicerDependencyToggle">

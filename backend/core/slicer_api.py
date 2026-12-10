@@ -1612,7 +1612,7 @@ def job_detail(request, job_id):
 
 
 def _profile_summary(profile):
-    return {
+    summary = {
         "id": str(profile.pk), "engine": profile.engine,
         "engine_version": profile.engine_version, "kind": profile.kind,
         "name": profile.name, "status": profile.status, "is_default": profile.is_default,
@@ -1621,12 +1621,18 @@ def _profile_summary(profile):
         "provenance": profile.provenance,
         "source_scope": profile.source_scope,
     }
+    if profile.engine == "cura" and profile.source_scope.startswith("cura:"):
+        summary["cura_source"] = (profile.file_asset.metadata or {}).get("cura_official_profile")
+    return summary
 
 
 @login_required
 @require_http_methods(["GET", "POST"])
 def official_profiles(request):
     """Search/import native candidates from pinned official engine catalogues."""
+    if request.method == "GET" and request.GET.get("engine") == "cura":
+        from .slicer_cura_official_api import official_cura_profiles
+        return official_cura_profiles(request)
     if request.method == "GET" and request.GET.get("engine") == "anycubicslicernext":
         from .slicer_anycubic_catalogue_api import installed_anycubic_profiles
         return installed_anycubic_profiles(request)
@@ -1635,6 +1641,9 @@ def official_profiles(request):
             selection = json.loads(request.body.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             selection = None
+        if isinstance(selection, dict) and selection.get("engine") == "cura":
+            from .slicer_cura_official_api import official_cura_profiles
+            return official_cura_profiles(request)
         if isinstance(selection, dict) and selection.get("engine") == "anycubicslicernext":
             from .slicer_anycubic_catalogue_api import installed_anycubic_profiles
             return installed_anycubic_profiles(request)
@@ -2275,6 +2284,10 @@ def _profile_children(profile):
     the same account, engine, version and kind; fail closed on unreadable or
     modified candidate sources so deletion cannot silently break presets.
     """
+    # Cura resolves inherited source files inside the signed runtime, not
+    # among the owner’s imported copies. XML/CFG must not enter the JSON check.
+    if profile.engine == "cura" and profile.source_scope.startswith("cura:"):
+        return []
     candidates = SlicerProfile.objects.filter(
         owner_id=profile.owner_id, engine=profile.engine,
         engine_version=profile.engine_version, kind=profile.kind,

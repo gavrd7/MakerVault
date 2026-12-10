@@ -83,7 +83,7 @@ export function restoreCuraDraftOptions(saved, recipe, objects) {
 
 // An installed version number alone does not identify a saved runtime.
 // Reuse only the original receipt; another build needs explicit selection.
-export function resumeCuraDraftRecipe(saved, result) {
+export function resumeCuraDraftRecipe(saved, result, {requireQueue = true} = {}) {
   const selection = saved?.selection;
   const {bed} = result || {};
   const variant = selection && ("variant_path" in selection || "variant_quality_path" in selection);
@@ -94,7 +94,7 @@ export function resumeCuraDraftRecipe(saved, result) {
   if (!selection || !/^[a-f0-9]{64}$/.test(saved.receipt || "") ||
       result?.engine !== "cura" || result.preview_only !== true ||
       result.version !== selection.version || result.machine !== selection.machine ||
-      result.source_receipt !== saved.receipt || bed?.offline_queue_available !== true ||
+      result.source_receipt !== saved.receipt || (requireQueue && bed?.offline_queue_available !== true) ||
       (bed.tools ?? 1) !== (selection.material_2 ? 2 : 1) ||
       !Array.isArray(bed.size_mm) || bed.size_mm.length !== 2 ||
       bed.size_mm.some(size => !Number.isFinite(size) || size <= 0)) {

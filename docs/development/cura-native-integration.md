@@ -570,31 +570,19 @@ preview version in Engine Manager. If it was already present, selecting the
 same version again verifies the existing bytes and grants the isolated worker
 read-only access; it does not download or replace the installed version.
 
-As a MakerVault administrator, put one original STL (up to 8 MiB) on the
-active plate. Select Cura in Workbench, then open **Profile management →
-Search official profiles**. Engine Installations only manages engine versions.
-In the profile browser,
-select its exact single-extruder printer, a global quality and a compatible
-material, then choose **Preview Cura slice**. It opens MakerVault's shared
-G-code viewer. Use **0** or unset the variable to disable the route again.
+As a MakerVault administrator, select Cura in Workbench and open
+**Profile management → Search official profiles**. Use the standard **Profile
+type** selector to find the Printer / machine, Filament and Process profiles.
+Use **Import profile** for each. They are retained privately in **Saved profiles**
+with the signed release receipt; importing does not grant worker admission.
+The engine itself resolves inherited resources from the installed signed version,
+not from changes to a saved profile file.
 
-This path previews the original STL using Cura's native placement. It does not
-apply editor transforms, painting, modifiers or multi-model assembly. It
-requires the signed source receipt and the non-networked slicer UID, returns
-visualisation data only and creates no SliceJob, G-code asset or print action.
-The normal **Slice** button and production engine registry remain unchanged.
-
-### Preview the prepared active plate
-
-With staging preview enabled, choose the signed printer, quality and material
-under **Search official profiles** and click **Use Cura for prepared plate**. The interactive
-bed switches to the verified Cura profile dimensions. Use the main **Slice
-Cura preview** button to preview the active plate, or **Exit Cura preview**
-to restore the normal engine controls. The original-STL action stays
-available separately for diagnosis. Prepare shows the exact signed Cura
-quality and materials; use **Change profiles** to reopen the signed profile
-browser. Edits to other engines’ presets are not applied
-to the Cura preview.
+In the editor use **Change profiles**, select the imported profiles and click
+**Done**. The bed switches to the signed printer dimensions. Use normal **Slice**
+for a queue-qualified configuration and reopen the output in the private Library.
+Engine Installations only manages engines. Do not transmit the result to a printer
+as part of this check. Prepared-only preview does not create a SliceJob.
 
 The prepared lane sends up to 12 owned STL instances with distinct geometry.
 MakerVault bakes each model's current XY placement, rotation (including

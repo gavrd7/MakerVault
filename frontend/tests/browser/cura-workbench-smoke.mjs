@@ -99,39 +99,46 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
   await page.getByText(/Cura plate loaded/).waitFor();
   assert.equal(await page.getByRole("button", {name: "Slice", exact: true}).isDisabled(), true);
   const configure = async () => {
-    const signed = page.getByRole("button", {name: "Choose signed Cura profiles", exact: true});
-    const change = await signed.isVisible() ? signed : page.getByRole("button", {name: "Change profiles", exact: true});
-    await change.click();
-    await page.getByRole("dialog", {name: "Search official profiles"}).getByLabel("Qualified candidate version").selectOption(version);
-    const search = async (query) => {
-      if (live) await page.getByLabel("Search official resources").fill(query);
-      await page.getByRole("button", {name: "Search candidates"}).click();
+    const openChange = async () => {
+      const change = page.getByRole("dialog", {name: "Change slicing profiles"});
+      if (!await change.isVisible()) await page.getByRole("button", {name: "Change profiles", exact: true}).first().click();
+      return change;
     };
-    await search(recipe.machine);
-    await page.getByRole("button", {name: printerLabel || (live ? "Creality Ender-3 / Ender-3 v2 · Creality3D" : "Ender-3 · Creality")}).click();
-    await page.getByLabel("Profile category").selectOption("instances");
-    await search(recipe.quality);
-    const pick = (resource, name) => (live
-      ? page.locator("li").filter({has: page.getByText(resource, {exact: true})})
-      : page).getByRole("button", {name}).click();
-    await pick(recipe.quality, "Use as preview quality");
-    await page.getByLabel("Profile category").selectOption("materials");
+    const paths = {printer: "definitions/" + recipe.machine + ".def.json", process: recipe.quality, filament: recipe.material};
+    const search = async (kind, path = paths[kind]) => {
+      const change = await openChange();
+      await change.getByRole("button", {name: "Search official " + kind + " profiles"}).click();
+      const dialog = page.getByRole("dialog", {name: "Search official profiles"});
+      await dialog.getByRole("heading", {name: "Search official slicer profiles"}).waitFor();
+      assert.equal(await dialog.getByLabel("Profile type").inputValue(), kind);
+      if (kind !== "filament") {
+        await dialog.getByLabel("Manufacturer / upstream catalogue").selectOption("all");
+        await dialog.getByLabel("Manual printer/model search (optional)").fill(path);
+      } else await dialog.getByLabel("Search official presets (optional)").fill(path);
+      await dialog.getByRole("button", {name: "Search official profiles", exact: true}).click();
+      const row = dialog.locator(".slicerOfficialProfileRow").filter({hasText:path});
+      await row.getByRole("button", {name:"Import profile", exact:true}).click();
+      await dialog.getByRole("status").filter({hasText:/ imported as a /}).first().waitFor();
+      await dialog.getByRole("button", {name:"← Back to selected profiles"}).click();
+    };
+    await search("printer");
+    await search("process");
     if (printerLabel === "Artillery Sidewinder X1 · Artillery") {
-      const catalogueOnlyMaterial = "materials/generic_petg_175.xml.fdm_material";
-      await search(catalogueOnlyMaterial);
-      await pick(catalogueOnlyMaterial, "Use as preview material");
-      await page.getByRole("button", {name: "Find signed Cura nozzles", exact: true}).click();
-      await page.getByText(/The Cura catalogue recognises.*MakerVault cannot slice/).waitFor();
-      const option = page.getByRole("option", {name: "0.3 mm (catalogue only)", exact: true});
+      await search("filament", "materials/generic_petg_175.xml.fdm_material");
+      const change = await openChange();
+      await change.getByRole("button", {name:"Load nozzle options"}).click();
+      const option = change.getByRole("option", {name:"0.3 mm (catalogue only)", exact:true});
+      await option.waitFor({state:"attached"});
       assert.equal(await option.isDisabled(), true);
     }
-    await search(recipe.material);
-    await pick(recipe.material, "Use as preview material");
+    await search("filament");
+    const change = await openChange();
     if (selectedNozzle !== null) {
-      await page.getByRole("button", {name: "Find signed Cura nozzles", exact: true}).click();
-      await page.getByLabel("Signed Cura nozzle").selectOption({label: `${selectedNozzle} mm`});
+      await change.getByRole("button", {name:"Load nozzle options"}).click();
+      await change.getByLabel("Nozzle diameter (mm)").selectOption({label:`${selectedNozzle} mm`});
     }
-    await page.getByRole("button", {name: "Use Cura for prepared plate"}).click();
+    await change.getByRole("button", {name:"Done", exact:true}).click();
+    await change.waitFor({state:"hidden"});
   };
   await configure();
   if (solidEdits) await editSolidPlate(page);
@@ -277,7 +284,7 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     await resume.click();
     await page.getByText(/The exact signed Cura profiles for this draft are not available/).first().waitFor();
     assert.equal(await page.getByRole("button", {name: "Slice", exact: true}).isDisabled(), true);
-    await page.getByRole("button", {name: "Choose signed Cura profiles", exact: true}).waitFor();
+    await page.getByRole("button", {name: "Change profiles", exact: true}).first().waitFor();
   }
   await resume.click();
   await page.getByText("Saved signed Cura profiles restored. Review the plate before slicing.", {exact: true}).first().waitFor();
@@ -364,6 +371,7 @@ async function exercise(browser, origin, viewport, mobile) {
     const surprises = [];
     let queued = false;
     let drafts = 0;
+    const imported = new Map();
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", async route => {
       const request = route.request();
@@ -378,21 +386,34 @@ async function exercise(browser, origin, viewport, mobile) {
 
       if (p === "/api/printing/" && method === "GET") return json({printers: [{id: "printer", slots: []}]});
       if (p === "/api/printing/slicer/engines/") return json({engines: [engine], worker_configured: true, can_verify_profiles: true});
-      if (p === "/api/printing/slicer/profiles/") return json({profiles: []});
+      if (p === "/api/printing/slicer/profiles/") return json({profiles: [...imported.values()]});
       if (p === "/api/printing/slicer/engines/operations/") return json({
         cura_preview_selected_version: version, cura_preview_slice_allowed: true,
         cura_preview_versions: [approved], host_updater_connected: true,
       });
-      if (p === "/api/printing/slicer/official-cura-profiles/") {
-        if (url.searchParams.has("action")) return json({versions: [approved]});
+      if (p === "/api/printing/slicer/official-profiles/") {
+        if (method === "POST") {
+          const selected = request.postDataJSON();
+          assert.equal(selected.source_receipt, receipt);
+          const profile = {id:selected.kind, name:selected.name, engine:"cura", engine_version:version,
+            kind:selected.kind, cura_source:{receipt, path:selected.sub_path, family:"creality_base",
+              ...(selected.kind === "printer" ? {machine, native_tools:1} : {})}};
+          imported.set(selected.kind, profile);
+          return json({profile, engine_version:version, parent_chain_length:1});
+        }
         const kind = url.searchParams.get("kind");
-        const items = {
-          printers: [{name: "Ender-3", manufacturer: "Creality", definition_id: machine, version, native_extruder_trains: 1}],
-          instances: [{name: "Super quality", resource_path: quality, version}],
-          materials: [{name: "PLA", resource_path: material, version}],
+        if (["catalogues", "models", "brands"].some(k => url.searchParams.has(k))) return json({
+          official_search_available:true, source_engine_version:version,
+          vendors:[{id:"all",label:"All manufacturers"},{id:"Creality",label:"Creality"}],
+          models:["Ender-3"], brands:["Generic"],
+        });
+        const row = {
+          printer:{name:"Ender-3", sub_path:"definitions/" + machine + ".def.json", vendor:"Creality"},
+          process:{name:"Super quality", sub_path:quality},
+          filament:{name:"PLA", sub_path:material},
         }[kind];
-        return json({engine: "cura", engine_version: version, kind, status: "preview_only", execution_available: false,
-          items, total: 1, next_page: null});
+        return json({engine:"cura", engine_version:version, kind, profiles:[{...row, source_receipt:receipt}],
+          total_matches:1, page:1, page_size:40, total_pages:1, ref:version});
       }
       if (p === "/api/printing/slicer/official-cura-artwork/") return route.fulfill({status: 404, json: {}});
       if (p === "/api/printing/slicer/cura-preview/nozzles/" && method === "POST") {
@@ -441,7 +462,8 @@ async function exercise(browser, origin, viewport, mobile) {
     await installations.getByRole("button", {name: "Close"}).click();
     await page.getByRole("complementary", {name: "Profile management"}).getByRole("button", {name: "Search official profiles"}).click();
     const signedSetup = page.getByRole("dialog", {name: "Search official profiles"});
-    await signedSetup.getByLabel("Qualified candidate version").locator("option:checked", {hasText: version}).waitFor({state: "attached"});
+    await signedSetup.getByLabel("Official profile engine version").waitFor();
+    assert.equal(await signedSetup.getByLabel("Official profile engine version").inputValue(), version);
 
     // Exercise cancellation against the real candidate browser before the
     // normal draft/slice flow. Hold a catalogue response until the picker
@@ -449,12 +471,12 @@ async function exercise(browser, origin, viewport, mobile) {
     await page.goto(origin + "/tests/browser/cura-workbench.html");
     await page.getByText(/Cura plate loaded/).waitFor();
     const openProfiles = async () => {
-      const signed = page.getByRole("button", {name: "Choose signed Cura profiles", exact: true});
-      await (await signed.isVisible() ? signed : page.getByRole("button", {name: "Change profiles", exact: true})).click();
-      await page.getByRole("dialog", {name: "Search official profiles"}).getByLabel("Qualified candidate version").selectOption(version);
+      await page.getByRole("button", {name:"Change profiles", exact:true}).first().click();
+      await page.getByRole("button", {name:"Search official printer profiles"}).click();
+      await page.getByLabel("Official profile engine version").waitFor();
     };
     await openProfiles();
-    const heldPattern = "**/official-cura-profiles/?*q=cancel-witness*";
+    const heldPattern = "**/official-profiles/?*q=cancel-witness*";
     let release;
     const gate = new Promise(resolve => { release = resolve; });
     const hold = async route => {
@@ -463,18 +485,18 @@ async function exercise(browser, origin, viewport, mobile) {
     };
     await page.route(heldPattern, hold);
     try {
-      await page.getByLabel("Search official resources").fill("cancel-witness");
+      await page.getByLabel("Search official presets (optional)").fill("cancel-witness");
       const started = page.waitForRequest(request => new URL(request.url()).searchParams.get("q") === "cancel-witness");
-      await page.getByRole("button", {name: "Search candidates"}).click();
+      await page.getByRole("button", {name: "Search official profiles", exact:true}).click();
       const request = await started;
       const cancelled = page.waitForEvent("requestfailed", {predicate: failed => failed === request});
       await page.getByRole("dialog", {name: "Search official profiles"}).getByRole("button", {name: "Close"}).click();
       await cancelled;
       release();
       await openProfiles();
-      await page.getByLabel("Search official resources").fill("");
-      await page.getByRole("button", {name: "Search candidates"}).click();
-      await page.getByRole("button", {name: "Ender-3 · Creality"}).waitFor();
+      await page.getByLabel("Search official presets (optional)").fill("");
+      await page.getByRole("button", {name: "Search official profiles", exact:true}).click();
+      await page.locator(".slicerOfficialProfileRow").getByText("Ender-3", {exact:true}).waitFor();
       assert.equal(await page.getByText("Official Cura profile candidates could not be inspected.").count(), 0);
     } finally {
       release();
@@ -550,7 +572,7 @@ async function exerciseLive(browser, origin, mobile) {
         return route.fulfill({response});
       }
       if (route.request().method() === "POST" && /^\/api\/printing\//.test(url.pathname)
-          && !/^\/api\/printing\/slicer\/(projects\/(?:export-cura|import)\/|meshes\/temporary\/|paint-assets\/|cura-preview\/(?:placement|nozzles)\/|jobs\/(?:[^/]+\/start\/)?)$/.test(url.pathname)) {
+          && !/^\/api\/printing\/slicer\/(projects\/(?:export-cura|import)\/|meshes\/temporary\/|paint-assets\/|official-profiles\/|cura-preview\/(?:placement|nozzles)\/|jobs\/(?:[^/]+\/start\/)?)$/.test(url.pathname)) {
         attemptedPrinterRoutes.push(url.pathname);
         return route.abort();
       }
@@ -561,7 +583,7 @@ async function exerciseLive(browser, origin, mobile) {
     } catch (error) {
       console.error("Live Workbench alerts:", await page.getByRole("alert").allTextContents());
       console.error("Rejected API requests:", rejected);
-      console.error("Visible Workbench:", (await page.locator("body").innerText()).slice(0, 5000));
+      console.error("Visible Workbench:", (await page.locator("body").innerText()).slice(-6500));
       throw error;
     }
     assert.equal(jobStarts.length, live.batch ? 0 : 1, "batch uses one separate API request for all queued work");

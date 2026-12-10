@@ -177,6 +177,9 @@ def read_installed_cura_profiles(engine_store, payload):
         return {"engine": "cura", "status": "preview_only", "selection": selection}
     if payload.get("action") in ("nozzle-recipe", "nozzle-options"):
         return _read_installed_nozzle_recipes(root, payload)
+    if payload.get("action") == "official-profiles":
+        from .cura_official_profiles import official_cura_profiles
+        return official_cura_profiles(root, payload)
     if payload.get("action") == "placement":
         from backend.core.slicer_cura_preview_contract import preview_machine
         from .cura_placed_plate import signed_cura_plate

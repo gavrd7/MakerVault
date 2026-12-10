@@ -1897,7 +1897,6 @@ export default function SlicerPrepareWorkspace({
             <small>Fuzzy skin textures the whole model exterior. Cura does not support the selective brush.</small>
             <small>Applies to the entire model, not a modifier region. Object infill needs a signed nozzle.</small>
           </fieldset>}
-        <button type="button" onClick={onChangeProfiles} disabled={busy}>Choose signed Cura profiles</button>
       </div>
     </aside>
   ) : (
@@ -3394,7 +3393,6 @@ export default function SlicerPrepareWorkspace({
           <button type="button" disabled={!plateReady || !profilesReady} onClick={onSaveDraft}>Save draft</button>}
         {curaProjectPending && onResumeCuraDraft &&
           <button type="button" disabled={busy || !canEdit} onClick={onResumeCuraDraft}>Reuse saved Cura profiles</button>}
-        {curaProjectPending && <button type="button" disabled={busy} onClick={onChangeProfiles}>Choose signed Cura profiles</button>}
           <button type="button" disabled={busy || ((curaPreviewMode || curaProjectPending)
             ? !projectHasModels || !canEdit : !plateReady || !profilesReady)}
             onClick={onExportProject}

@@ -39,18 +39,20 @@ def installer_request(method, endpoint, payload=None):
     session.trust_env = False
     try:
         artwork = endpoint == "/cura-profiles" and isinstance(payload, dict) and payload.get("action") == "artwork"
+        cura_import = endpoint == "/cura-profiles" and isinstance(payload, dict) and (
+            payload.get("action"), payload.get("operation")) == ("official-profiles", "import")
         response = session.request(method, url + endpoint,
             headers={"Authorization": "Bearer " + token},
             json=payload, timeout=(3, 30), allow_redirects=False,
-            **({"stream": True} if artwork else {}))
-        if artwork:
+            **({"stream": True} if artwork or cura_import else {}))
+        if artwork or cura_import:
             with response:
                 if response.status_code != 200:
                     raise EngineInstallerUnavailable("Engine installer request was rejected.")
                 body = bytearray()
                 for chunk in response.iter_content(64 * 1024):
-                    if len(body) + len(chunk) > MAX_ARTWORK_REPLY:
-                        raise EngineInstallerUnavailable("Cura artwork installer reply exceeds its byte limit.")
+                    if len(body) + len(chunk) > (MAX_ARTWORK_REPLY if artwork else 1500 * 1024):
+                        raise EngineInstallerUnavailable("Cura installer reply exceeds its byte limit.")
                     body.extend(chunk)
                 data = json.loads(body)
         else:

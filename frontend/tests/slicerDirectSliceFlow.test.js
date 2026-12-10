@@ -200,20 +200,18 @@ test("Cura requires an explicit tool for each model and both tools for a prime t
 
 test("the Cura workspace shows the signed quality and opens Workbench Profile management", () => {
   const prepare = fs.readFileSync(path.join(root, "src/components/SlicerPrepareWorkspace.jsx"), "utf8");
-  const browser = fs.readFileSync(path.join(root, "src/components/CuraCandidateBrowser.jsx"), "utf8");
   assert.match(prepare, /const settingsPanel = curaPreviewMode \? \(/);
-  assert.match(prepare, /aria-label="Signed Cura profiles"/);
   assert.match(prepare, /curaPreviewMode.qualityLabel/);
-  assert.match(browser, /qualityLabel: quality.name \|\| quality.resource_path/);
-  assert.match(source, /onChangeProfiles=\{\(\) => setProfileModal\(curaRecipe \|\| form.engine === "cura" \? "cura-profiles" : "change"\)/);
+  assert.match(source, /onChangeProfiles=\{\(\) => setProfileModal\("change"\)\}/);
+  assert.match(source, /applyImportedCuraProfiles/);
   assert.match(source, /if \(!unchangedPrinter\) \{\s*const restored = restoreCuraDraftOptions\(openedCuraDraft\.current, recipe, plateObjects\)/);
 });
 
 test("Cura can reuse the signed T0 material profile without losing T1", () => {
-  const browser = fs.readFileSync(path.join(root, "src/components/CuraCandidateBrowser.jsx"), "utf8");
-  assert.match(browser, /!dual \|\| material2\?\.version === version/);
-  assert.match(browser, /setMaterial2\(material\)\}>Use T0 material profile for T1/);
-  assert.match(browser, /material_2: material2.resource_path/);
+  const selection = fs.readFileSync(path.join(root, "src/components/slicerCuraOfficialSelection.js"), "utf8");
+  assert.match(source, /Second filament profile/);
+  assert.match(selection, /material_2:second.cura_source.path/);
+  assert.doesNotMatch(selection, /second.id !== filament.id/);
 });
 
 test("qualified Cura brush preview stores masks and keeps automatic supports local", () => {
