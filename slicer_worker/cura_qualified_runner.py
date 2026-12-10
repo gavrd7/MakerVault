@@ -10,7 +10,7 @@ from pathlib import Path
 
 from backend.core.slicer_cura_preview_contract import (
     MAX_CURA_NOZZLE_MODELS, NOZZLE_BRUSH_SCOPES, preview_tower_position,
-    validate_nozzle_manual_tree_controls, validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
+    nozzle_manual_support_scope, validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
 )
 
 from .cura_brush_sidecars import AUTOMATIC_CUTTER_MODES
@@ -97,23 +97,22 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
     top_surface_pattern = bottom_surface_pattern = None
     plate_process = {}
     spiral_vase = False
-    manual_tree = _nozzle_plate_controls is not None and _placed_brush is not None
+    manual_support = _nozzle_plate_controls is not None and _placed_brush is not None
     if _nozzle_plate_controls is not None:
         if (_prepared_nozzle is not True or _placed_model_brushes is not None
                 or not isinstance(_placed_models, tuple)):
             raise WorkerError("Cura plate controls require a signed nozzle plate.")
         try:
-            if manual_tree:
+            if manual_support:
                 if (_placed_cutters or _placed_infill is not None or _placed_colour
                         or any(v is not None for v in (_object_walls, _object_infill, _object_support,
                                                        _object_fuzzy, _object_shells, _nozzle_brush_adhesion))
                         or not isinstance(_placed_brush, tuple) or len(_placed_brush) != 3):
-                    raise ValueError("Cura tree paint does not mix with other plate edits.")
-                controls = validate_nozzle_manual_tree_controls(
+                    raise ValueError("Cura manual support paint does not mix with other plate edits.")
+                nozzle_manual_support_scope(
                     _nozzle_plate_controls, len(_placed_models),
                     mode=_prepared_nozzle_brush, automatic=_placed_brush[2])
-            else:
-                controls = validate_nozzle_plate_controls(_nozzle_plate_controls, len(_placed_models))
+            controls = validate_nozzle_plate_controls(_nozzle_plate_controls, len(_placed_models))
         except ValueError as exc:
             raise WorkerError(str(exc)) from exc
         supports, adhesion = controls["auto_supports"], controls["adhesion"]
@@ -248,7 +247,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             _placed_models is None or (has_volumes and not (brush_infill or painted_cutters))
             or extruder_count != (2 if _placed_colour else 1) or mesh_settings
             or (_placed_tower is not None and not _placed_colour) or prime_tower
-            or (supports is not None and not manual_tree)
+            or (supports is not None and not manual_support)
             or fuzzy_skin or adaptive_layers):
         raise WorkerError("Cura brush preview needs one model without other mesh effects.")
     if model_brushes and (
@@ -335,11 +334,11 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 except ValueError as exc:
                     raise WorkerError(str(exc)) from exc
                 brush_mode = "support"
-            elif manual_tree:
-                from .cura_brush_sidecars import validate_manual_tree_atlas
+            elif manual_support:
+                from .cura_brush_sidecars import validate_manual_support_atlas
 
                 try:
-                    validate_manual_tree_atlas(_placed_models[0], uv, png)
+                    validate_manual_support_atlas(_placed_models[0], uv, png)
                 except ValueError as exc:
                     raise WorkerError(str(exc)) from exc
                 brush_mode = "support"
@@ -607,7 +606,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         if _nozzle_plate_controls is not None or _nozzle_brush_adhesion is not None:
             # A support atlas can enforce deposition even with auto support off.
             audit_options = {"adhesion": adhesion, "supports": None if (
-                manual_tree or (_nozzle_brush_adhesion is not None and "support" in brush_mode.split("+"))
+                manual_support or (_nozzle_brush_adhesion is not None and "support" in brush_mode.split("+"))
             ) else supports}
         if adhesion == "raft":
             audit_options["raft_line_width"] = max(profile_binding.tools[0][f"raft_{stage}_line_width"]

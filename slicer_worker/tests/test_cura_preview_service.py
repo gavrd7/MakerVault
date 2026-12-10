@@ -60,6 +60,28 @@ class CuraPreviewTransportTests(unittest.TestCase):
         self.assertEqual(self.request(), (200, {"preview_only": True}))
         native.assert_called_once_with(SELECTION, "a" * 64, STL)
 
+    def test_manual_painted_raft_and_tree_have_distinct_strict_scopes(self):
+        request = {key: value for key, value in WIRE.items() if key != "model"}
+        request.update(scope=preview.NOZZLE_MANUAL_RAFT_SCOPE, models=[WIRE["model"]],
+                       variant_path="variants/creality/creality_ender3_0.4.inst.cfg",
+                       variant_quality_path="quality/creality/base/base_0.4_PLA_standard.inst.cfg",
+                       brush={"uv": "VQ==", "png": "UA==", "auto_supports": False},
+                       plate_controls={"adhesion": "raft", "auto_supports": False})
+        selected, _, models = preview._decode(json.dumps(request).encode(), preview.MAX_MODEL_BYTES)
+        self.assertEqual(selected["_nozzle_plate_controls"], request["plate_controls"])
+        self.assertEqual((selected["_nozzle_brush"], selected["_brush"], models),
+                         ("support", (b"U", b"P", False), (STL,)))
+        for change in (
+            {"scope": preview.NOZZLE_MANUAL_TREE_SCOPE},
+            {"scope": preview.NOZZLE_CONTROLS_SCOPE},
+            {"brush": {**request["brush"], "auto_supports": True}},
+            {"plate_controls": {**request["plate_controls"], "support_structure": "tree"}},
+            {"plate_controls": {**request["plate_controls"], "support_placement": "buildplate"}},
+            {"models": request["models"] * 2},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                preview._decode(json.dumps(dict(request, **change)).encode(), preview.MAX_MODEL_BYTES)
+
     def test_object_walls_only_travel_in_the_dedicated_model_ordered_scope(self):
         request = {key: value for key, value in WIRE.items() if key != "model"}
         request.update(scope=preview.OBJECT_WALL_SCOPE, models=[WIRE["model"]] * 2,

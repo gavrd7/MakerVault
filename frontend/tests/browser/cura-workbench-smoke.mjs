@@ -464,7 +464,8 @@ async function exercise(browser, origin, viewport, mobile) {
         posts.push([p, request.postDataJSON()]);
         return json({engine: "cura", machine, version, preview_only: true, source_receipt: receipt,
           bed: {size_mm: [235, 235], height_mm: 250, center_origin: false, offline_queue_available: true,
-            negative_cutter_limit: 2, infill_modifier: true, brush_modes: ["seam", "support"]}});
+            negative_cutter_limit: 2, infill_modifier: true, brush_modes: ["seam", "support"],
+            ...(manualTree ? {object_walls: true} : {})}});
       }
       if (p === "/api/printing/slicer/paint-assets/paint/" && manualTree) return json({
         paint: {support_paint: {version: 2, signature: "fixture", regions: [{slot: 0,
@@ -473,7 +474,7 @@ async function exercise(browser, origin, viewport, mobile) {
       if (p === "/api/printing/slicer/paint-assets/" && method === "POST" && manualTree) return json({asset_id: "paint"});
       if (p === "/api/printing/slicer/jobs/" && method === "POST") {
         posts.push([p, request.postDataJSON()]);
-        if (manualTree) return route.fulfill({status: 201, json: {job: {...treeJob, id: "tree-saved"}}});
+        if (manualTree) return route.fulfill({status: 201, json: {job: {...treeJob, id: `paint-saved-${++drafts}`}}});
         return route.fulfill({status: 201, json: {job: {...job, id: ++drafts === 1 ? "saved-plate" : "slice"}}});
       }
       if (p === "/api/printing/slicer/jobs/slice/start/" && method === "POST") {
@@ -605,6 +606,22 @@ async function exercise(browser, origin, viewport, mobile) {
     assert.deepEqual(surprises, []);
     assert.deepEqual(errors, []);
     console.log(`Passed ${mobile ? "mobile" : "desktop"} Cura manual tree paint draft controls`);
+
+    await page.getByRole("dialog", {name: "Saved slicing drafts"}).getByRole("button", {name: "Close"}).click();
+    if (await settings.isVisible()) await settings.click();
+    assert.equal(await page.getByRole("option", {name: "Raft", exact: true}).count(), 0);
+    await tree.selectOption("normal");
+    await page.getByLabel("Model adhesion").selectOption("raft");
+    if (await build.isVisible()) await build.click();
+    await page.getByRole("button", {name: "Save draft", exact: true}).click();
+    await page.getByRole("dialog", {name: "Saved slicing drafts"}).getByText(/Active Cura plate saved as a private draft/).waitFor();
+    assert.deepEqual(posts.at(-1)[1].plate_controls, {adhesion: "raft", auto_supports: false});
+    assert.deepEqual(posts.at(-1)[1].brush, treeBrush);
+    assert.equal(posts.at(-1)[1].model_adhesion, undefined);
+    assert.equal(posts.at(-1)[1].plate_objects[0].paint_asset_id, "paint");
+    assert.deepEqual(surprises, []);
+    assert.deepEqual(errors, []);
+    console.log(`Passed ${mobile ? "mobile" : "desktop"} Cura manual raft paint draft controls`);
   } finally {
     await context.close();
   }

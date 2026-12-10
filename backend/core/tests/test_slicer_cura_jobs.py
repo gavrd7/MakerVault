@@ -920,6 +920,14 @@ class CuraJobTests(TestCase):
     @tag("signed_cura_nozzle_seam_adhesion")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_signed_manual_tree_paint_in_preview_queue_and_private_library(self):
+        self._assert_signed_manual_support_paint_controls(raft=False)
+
+    @tag("signed_cura_nozzle_seam_adhesion")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_signed_manual_support_raft_in_preview_queue_and_private_library(self):
+        self._assert_signed_manual_support_paint_controls(raft=True)
+
+    def _assert_signed_manual_support_paint_controls(self, *, raft):
         from collections import Counter
         from tempfile import TemporaryDirectory
         from core.slicer_paint_assets import store_paint
@@ -938,7 +946,9 @@ class CuraJobTests(TestCase):
                 "slot": slot, "patches": [{"face": i, "polygon": [list(p) for p in local[i]]} for i in (12, 13)],
             }]}
 
-        controls = {"adhesion": "none", "auto_supports": False, "support_structure": "tree"}
+        controls = ({"adhesion": "raft", "auto_supports": False} if raft else
+                    {"adhesion": "none", "auto_supports": False, "support_structure": "tree"})
+        raft_levels = (.24, .54, .74, .94) if raft else ()
         brush = {"mode": "support", "auto_supports": False}
         recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL)
         item = dict(self.item(part, 0), y_mm=0)
@@ -964,7 +974,7 @@ class CuraJobTests(TestCase):
                 path = Path(tmp) / "output.gcode"
                 path.write_bytes(raw)
                 inspect_cura_gcode_tools(path, _observe_flow=observe)
-            return model, _partition(support, (), split_y)
+            return model, _partition(support, raft_levels, split_y)
 
         with native_transport(recipe) as (receipt, plate, native_output):
             for width, variant, tool_quality in ((.4, STOCK_VARIANT, STOCK_VARIANT_QUALITY),
@@ -977,6 +987,16 @@ class CuraJobTests(TestCase):
                         **selection, "source_receipt": receipt, "plate_controls": controls, **extra,
                     }, content_type="application/json")
                     self.assertEqual(rejected.status_code, 422, rejected.content[:600])
+                if raft and width == .4:
+                    # The model itself fits. The native raft overhang does not.
+                    near_edge = dict(annotated, x_mm=plate.width / 2 - 11)
+                    denied = self.client.post("/api/printing/slicer/cura-preview/", {
+                        **selection, "source_receipt": receipt, "plate_controls": controls,
+                        "brush": brush, "plate_objects": [near_edge],
+                    }, content_type="application/json")
+                    self.assertEqual(denied.status_code, 422, denied.content[:600])
+                    self.assertIn("exclusion zones", denied.json()["error"])
+                    self.assertEqual(native_output, [])
                 base = self.create_and_start(**params, plate_objects=[item])
                 self.assertEqual(process_queued_job(base)["status"], "completed")
                 base_gcode = native_output[-1]
@@ -997,10 +1017,23 @@ class CuraJobTests(TestCase):
                 base_model, before = geometry(base_gcode, plate.depth / 2)
                 self.assertEqual(actual_model, base_model)
                 self.assertTrue(actual_model)
-                self.assertFalse(any(before.values()))
+                self.assertFalse(before["painted"] or before["control"] or before["crossing"])
                 self.assertGreater(actual["painted"].total(), 100)
-                self.assertFalse(actual["control"] or actual["crossing"] or actual["foundation"])
-                print(f"Signed {width:g} mm manual tree print: {actual['painted'].total()} painted-side moves")
+                self.assertFalse(actual["control"] or actual["crossing"])
+                if raft:
+                    for partition in (before, actual):
+                        foundation = partition["foundation"]
+                        self.assertEqual(tuple(sorted({r[0] for r in foundation})), raft_levels)
+                        self.assertTrue(all(0 < x < plate.width and 0 < y < plate.depth
+                                             for r in foundation for x, y in r[2:]))
+                    self.assertGreater(actual["foundation"].total(), before["foundation"].total())
+                    first_model = min(r[0] for r in actual_model)
+                    self.assertAlmostEqual(first_model, 1.44)
+                    self.assertTrue(any(raft_levels[-1] < r[0] < first_model for r in actual["painted"]))
+                else:
+                    self.assertFalse(before["foundation"] or actual["foundation"])
+                print(f"Signed {width:g} mm manual {'raft' if raft else 'tree'}: "
+                      f"{actual['painted'].total()} painted-side support moves")
         self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
     @tag("signed_cura_nozzle_seam_adhesion")

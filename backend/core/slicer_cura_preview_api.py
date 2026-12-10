@@ -23,8 +23,8 @@ from .slicer_cura_preview_contract import (
     PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, MULTI_MODEL_BRUSH_SCOPE,
     CURA_TOWER_FOOTPRINT_MM, dual_model_tools, infill_brush_qualified, preview_machine, preview_selection, preview_tower_position, preview_tool_standby,
     MAX_CURA_NOZZLE_MODELS, MAX_NOZZLE_OPTIONS, NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS,
-    NOZZLE_CONTROLS_SCOPE, NOZZLE_MANUAL_TREE_SCOPE, NOZZLE_BRUSH_ADHESION_SCOPES, preview_nozzle_provenance, preview_nozzle_recipe, preview_nozzle_selection,
-    validate_nozzle_brush_intent, validate_nozzle_manual_tree_controls, validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
+    NOZZLE_CONTROLS_SCOPE, NOZZLE_BRUSH_ADHESION_SCOPES, preview_nozzle_provenance, preview_nozzle_recipe, preview_nozzle_selection,
+    validate_nozzle_brush_intent, nozzle_manual_support_scope, validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
 )
 from .slicer_engine_installer_client import installer_request
 from .slicer_execution import _read_owned_file, approved_worker_image
@@ -538,20 +538,20 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             raise ValueError("This signed Cura nozzle qualifies for plain slicing with default native adhesion.")
     elif expected_nozzle is not None:
         raise ValueError("Missing signed Cura nozzle recipe.")
-    manual_tree = plate_controls is not None and brush is not None
+    manual_support_scope = None
     if plate_controls is not None:
         if not nozzle:
             raise ValueError("Cura plate controls require one signed nozzle model.")
-        if manual_tree:
+        if brush is not None:
             if (model_adhesion is not None or cutters or infill is not None or any(v is not None for v in
                     (object_walls, object_infill, object_support, object_fuzzy, object_shells))):
-                raise ValueError("Cura tree paint does not mix with other plate edits.")
-            from slicer_worker.cura_brush_sidecars import validate_manual_tree_atlas
+                raise ValueError("Cura manual support paint does not mix with other plate edits.")
+            from slicer_worker.cura_brush_sidecars import validate_manual_support_atlas
 
             try:
-                plate_controls = validate_nozzle_manual_tree_controls(
+                manual_support_scope = nozzle_manual_support_scope(
                     plate_controls, len(raw), mode=brush[2], automatic=brush[3])
-                validate_manual_tree_atlas(raw[0], *brush[:2])
+                validate_manual_support_atlas(raw[0], *brush[:2])
             except ValueError as exc:
                 raise CuraPlateRejected(str(exc)) from exc
         else:
@@ -623,7 +623,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     scope = (SUPPORT_CUTTER_WIRE_SCOPES[support_cutter_mode][nozzle] if support_cut else
              NOZZLE_OBJECT_FUZZY_SCOPE if object_fuzzy is not None else
              NOZZLE_OBJECT_SUPPORT_SCOPE if object_support is not None else
-             NOZZLE_MANUAL_TREE_SCOPE if manual_tree else
+             manual_support_scope if manual_support_scope is not None else
              NOZZLE_CONTROLS_SCOPE if plate_controls is not None else
              NOZZLE_OBJECT_INFILL_SCOPE if object_infill is not None else
              (NOZZLE_OBJECT_WALL_SCOPE if nozzle else OBJECT_WALL_SCOPE) if object_walls is not None else

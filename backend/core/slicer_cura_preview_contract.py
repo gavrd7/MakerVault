@@ -46,6 +46,8 @@ NOZZLE_BRUSH_ADHESION_SCOPES = {
     "seam+support": "cura-nozzle-seam-support-adhesion-preview-v1",
 }
 NOZZLE_MANUAL_TREE_SCOPE = "cura-nozzle-manual-tree-support-preview-v1"
+NOZZLE_MANUAL_RAFT_SCOPE = "cura-nozzle-manual-support-raft-preview-v1"
+NOZZLE_MANUAL_SUPPORT_SCOPES = (NOZZLE_MANUAL_TREE_SCOPE, NOZZLE_MANUAL_RAFT_SCOPE)
 NOZZLE_SUPPORT_SCOPE = "cura-nozzle-support-placed-preview-v1"
 NOZZLE_SEAM_SUPPORT_SCOPE = "cura-nozzle-seam-support-placed-preview-v1"
 NOZZLE_CONTROLS_SCOPE = "cura-nozzle-plate-controls-preview-v1"
@@ -354,12 +356,14 @@ def validate_nozzle_plate_controls(controls, model_count):
     return {**controls, **cura_plate_process_settings(controls)}
 
 
-def validate_nozzle_manual_tree_controls(controls, model_count, *, mode, automatic):
+def nozzle_manual_support_scope(controls, model_count, *, mode, automatic):
     checked = validate_nozzle_plate_controls(controls, model_count)
-    if (model_count != 1 or mode != "support" or automatic is not False
-            or checked != {"auto_supports": False, "adhesion": "none", "support_structure": "tree"}):
-        raise ValueError("Cura tree paint needs one model, manual support enforcers and no adhesion.")
-    return checked
+    if model_count == 1 and mode == "support" and automatic is False:
+        if checked == {"auto_supports": False, "adhesion": "none", "support_structure": "tree"}:
+            return NOZZLE_MANUAL_TREE_SCOPE
+        if checked == {"auto_supports": False, "adhesion": "raft"}:
+            return NOZZLE_MANUAL_RAFT_SCOPE
+    raise ValueError("Cura manual support paint needs one model with Tree and no adhesion, or Normal supports and Raft.")
 
 
 def preview_nozzle_provenance(selection, source):

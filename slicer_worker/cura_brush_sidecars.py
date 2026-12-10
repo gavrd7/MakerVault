@@ -153,14 +153,14 @@ def validate_cura_brush_pair(model, uv, png, *, colour=False, require_single_sem
     raise WorkerError("Cura brush PNG is not a supported MakerVault atlas for this preview.")
 
 
-def validate_manual_tree_atlas(model, uv, png):
+def validate_manual_support_atlas(model, uv, png):
     faces = []
     try:
         validate_cura_brush_pair(model, uv, png, _support_faces=faces)
     except WorkerError as exc:
-        raise ValueError("Cura tree paint needs manual support enforcers without blockers.") from exc
+        raise ValueError("Cura needs manual support enforcers without blockers for this plate.") from exc
     if {bit for _, bit in faces} != {32}:
-        raise ValueError("Cura tree paint needs manual support enforcers without blockers.")
+        raise ValueError("Cura needs manual support enforcers without blockers for this plate.")
 
 
 SUPPORT_CUTTER_CAPABILITIES = {
