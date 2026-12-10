@@ -64,3 +64,22 @@ class AnycubicInstalledNativeProfileReplyTests(SimpleTestCase):
             self.assertEqual(search_installed_anycubic("2.0.0.7","printer",vendor="Creality")["total_matches"],0)
             with self.assertRaises(AnycubicInstalledProfileError):
                 search_installed_anycubic("2.0.0.7","printer",vendor="Elegoo")
+
+
+    def test_distribution_does_not_gate_version_matched_catalogue(self):
+        from core.slicer_anycubic_installed_profiles import installed_anycubic_vendors
+        for source in ("installed-official-vendor-runtime", "installed-native-slicer-runtime",
+                       "official-anycubic-apt", "community-anycubic-appimage"):
+            for kind in ("printer", "filament", "process"):
+                with self.subTest(source=source, kind=kind):
+                    reply = {"engine": "anycubicslicernext", "engine_version": "2.0.0.7",
+                             "kind": kind, "source": source, "import_status": "candidate_only",
+                             "vendors": ["Anycubic", "Creality"]}
+                    with patch("core.slicer_anycubic_installed_profiles.installer_request",
+                               return_value=reply):
+                        self.assertEqual(installed_anycubic_vendors("2.0.0.7", kind),
+                                         ["Anycubic", "Creality"])
+                    with patch("core.slicer_anycubic_installed_profiles.installer_request",
+                               return_value={**reply, "source": "unknown"}):
+                        with self.assertRaises(AnycubicInstalledProfileError):
+                            installed_anycubic_vendors("2.0.0.7", kind)
