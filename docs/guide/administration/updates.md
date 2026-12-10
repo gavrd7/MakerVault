@@ -26,7 +26,7 @@ sudo docker compose exec -T makervault python manage.py v1_release_preflight
 If you pin `MAKERVAULT_IMAGE` in `.env`, change that value to the release you intend to run before pulling. For example:
 
 ```dotenv
-MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.7.9
+MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.8.0
 ```
 
 ## Updating the four-container stack
@@ -48,7 +48,7 @@ Never use `docker compose down -v` for upgrades; it can delete persistent databa
 
 **For the v1.7.7 Anycubic Slicer Next integration:** update the application and combined slicer images as a matching published release pair. Do **not** assume an application upgrade changes the independently installed native slicer binaries or enables Anycubic hardware submission. An administrator may install a source-verified Anycubic release through the engine manager after deployment; the publisher source is preferred, and only previously approved, pinned community packages are alternatives when necessary. Confirm native profile discovery and make a small **offline** slice before relying on the integration. See [Anycubic Slicer Next compatibility](../3d-printing/slicer.md#anycubic-slicer-next-v177) and the [v1.7.7 release guide](https://github.com/gavrd7/MakerVault/blob/main/docs/V1_7_7_RELEASE_GUIDE.md).
 
-**Re-slicing after the v1.7.9 hotfix:** update the application and slicer worker as a matching pair. Reopen and re-slice affected Workbench plates; the upgrade does not change any previously generated G-code. Check the G-code preview for the original model layout and confirm that your printer lists the models separately before starting a print.
+**Re-slicing after the v1.8.0 hotfix:** update the application and slicer worker as a matching pair. Reopen and re-slice affected Workbench plates; the upgrade does not change any previously generated G-code. Check the G-code preview for the original model layout and confirm that your printer lists the models separately before starting a print.
 
 ## Check the result
 
