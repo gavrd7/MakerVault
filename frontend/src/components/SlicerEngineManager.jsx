@@ -2,7 +2,6 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {apiFetch} from "../api";
 import {GitHubTokenSettings} from "./GitHubTokenSettings";
 import {SlicerEngineLogo} from "./SlicerEngineChoices";
-import CuraCandidateBrowser from "./CuraCandidateBrowser";
 
 const TERMINAL = new Set(["completed", "failed", "cancelled"]);
 const SIGNED_VERSION = /^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$/;
@@ -87,7 +86,7 @@ function EngineReleasePicker({engine, releases, installedVersions, installed, di
   </div>;
 }
 
-export default function SlicerEngineManager({engines = [], onChanged, curaPreviewSource, onCuraPreview, onConfigureCuraPlate}) {
+export default function SlicerEngineManager({engines = [], onChanged}) {
   const [state,setState] = useState(null);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
@@ -206,7 +205,6 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
     finally{setBusy(false);}
   };
 
-  const [curaRefresh, setCuraRefresh] = useState(0);
   const changeCuraRemoval = async (version, action) => {
     if (busy || !canOperate || (action === "remove" &&
       (!state?.cura_removal_enabled || (state.cura_pending_removals || []).includes(version)))) return;
@@ -216,7 +214,7 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
       const result = await apiFetch("/api/printing/slicer/engines/operations/", {method:"POST", body:{engine:"cura",version,action,release_sha256:"0".repeat(64)}});
       setNotice("Cura "+version+": "+result.status);
     } catch(e) { setError(e.message); }
-    finally { await refresh(true); setCuraRefresh(value=>value+1); setBusy(false); onChanged?.(); }
+    finally { await refresh(true); setBusy(false); onChanged?.(); }
   };
 
   return <section className="slicerEngineManager" aria-label="Engine installations and updates">
@@ -273,10 +271,6 @@ export default function SlicerEngineManager({engines = [], onChanged, curaPrevie
             removeVersion={cura ? version=>changeCuraRemoval(version,"remove") : null}/>
           {cura && <>
             {(state?.cura_pending_removals || []).map(version=><div key={version} role="status">Cura {version}: removal pending <button type="button" disabled={!canOperate} onClick={()=>changeCuraRemoval(version,"reconcile")}>Check removal status</button></div>)}
-            <CuraCandidateBrowser key={curaRefresh} preferredVersion={state?.cura_preview_selected_version}
-              previewAllowed={!refreshError && state?.host_updater_connected === true && state?.cura_preview_slice_allowed === true}
-              previewSource={curaPreviewSource} onPreview={onCuraPreview} onConfigurePlate={onConfigureCuraPlate}
-              refreshKey={JSON.stringify([state?.cura_preview_versions || [], lastOperation?.engine === "cura" && lastOperation?.status === "completed" ? lastOperation.id : null])}/>
           </>}
         </article>;
       })}

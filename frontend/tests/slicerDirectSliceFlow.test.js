@@ -198,14 +198,14 @@ test("Cura requires an explicit tool for each model and both tools for a prime t
   assert.match(prepare, /!curaToolsReady/);
 });
 
-test("the Cura workspace shows the signed quality and routes profile changes to Engine Manager", () => {
+test("the Cura workspace shows the signed quality and opens Workbench Profile management", () => {
   const prepare = fs.readFileSync(path.join(root, "src/components/SlicerPrepareWorkspace.jsx"), "utf8");
   const browser = fs.readFileSync(path.join(root, "src/components/CuraCandidateBrowser.jsx"), "utf8");
   assert.match(prepare, /const settingsPanel = curaPreviewMode \? \(/);
   assert.match(prepare, /aria-label="Signed Cura profiles"/);
   assert.match(prepare, /curaPreviewMode.qualityLabel/);
   assert.match(browser, /qualityLabel: quality.name \|\| quality.resource_path/);
-  assert.match(source, /onChangeProfiles=\{\(\) => setProfileModal\(curaRecipe \|\| form.engine === "cura" \? "engines" : "change"\)/);
+  assert.match(source, /onChangeProfiles=\{\(\) => setProfileModal\(curaRecipe \|\| form.engine === "cura" \? "cura-profiles" : "change"\)/);
   assert.match(source, /if \(!unchangedPrinter\) \{\s*const restored = restoreCuraDraftOptions\(openedCuraDraft\.current, recipe, plateObjects\)/);
 });
 

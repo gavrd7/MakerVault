@@ -76,7 +76,9 @@ test("Cura uses the same version picker and operation controls as all other engi
   assert.match(manager,/source:"official-cura-signed"/);
   assert.match(manager,/removeVersion=\{cura \? version=>changeCuraRemoval\(version,"remove"\)/);
   assert.match(manager,/removalAvailable=\{!cura \|\| state\?\.cura_removal_enabled === true\}/);
-  assert.match(manager,/<CuraCandidateBrowser/);
+  assert.doesNotMatch(manager,/CuraCandidateBrowser|Search official profiles/);
+  assert.match(workbench,/aria-label="Profile management"[\s\S]*?setProfileModal\("cura-profiles"\)[\s\S]*?Search official profiles/);
+  assert.match(workbench,/profileModal === "cura-profiles" && <Modal title="Search official profiles"/);
 });
 
 

@@ -10,10 +10,7 @@ const KINDS = ["printers", "instances", "materials"];
  * Read-only view of version-bound official Cura resources.
  * This never selects a production engine, imports a profile or sends a slice.
  */
-export default function CuraCandidateBrowser({refreshKey, preferredVersion, previewAllowed, previewSource, onPreview, onConfigurePlate,
-  embedded = false}) {
-  const [expanded, setExpanded] = useState(false);
-  const open = embedded || expanded;
+export default function CuraCandidateBrowser({refreshKey, preferredVersion, previewAllowed, previewSource, onPreview, onConfigurePlate}) {
   const [versions, setVersions] = useState([]);
   const [version, setVersion] = useState("");
   const [kind, setKind] = useState("printers");
@@ -60,12 +57,12 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
   useEffect(() => {
     setNozzleLookup(null);
     setNozzleChoice(null);
-  }, [open, nozzleKey]);
+  }, [nozzleKey]);
 
 
   useEffect(() => {
     setNozzleOptions(null);
-    if (!open || !profilesChosen || dual || inventoryBusy || !onConfigurePlate ||
+    if (!profilesChosen || dual || inventoryBusy || !onConfigurePlate ||
         nozzleLookup?.key !== nozzleKey) return undefined;
     const controller = new AbortController();
     const identity = {version, machine: machineId};
@@ -92,7 +89,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
       if (!controller.signal.aborted) setNozzleOptions({key: nozzleKey, choices: [], failed: true});
     });
     return () => controller.abort();
-  }, [open, profilesChosen, dual, inventoryBusy, !!onConfigurePlate, nozzleLookup, nozzleKey]);
+  }, [profilesChosen, dual, inventoryBusy, !!onConfigurePlate, nozzleLookup, nozzleKey]);
 
   useEffect(() => {
     if (!previewAllowed) previewRequest.current?.abort();
@@ -100,7 +97,6 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
 
 
   useEffect(() => {
-    if (!open) return undefined;
     let active = true;
     const inventoryRequest = new AbortController();
     searchGeneration.current += 1;
@@ -139,7 +135,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
       searchRequest.current?.abort();
       previewRequest.current?.abort();
     };
-  }, [open, refreshKey, preferredVersion]);
+  }, [refreshKey, preferredVersion]);
 
   const search = useCallback(async (requestedPage = 1, value = query) => {
     if (!version || inventoryBusy || !KINDS.includes(kind)) return;
@@ -265,11 +261,7 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
   };
 
   return <div className="slicerEngineManagerControls" style={{marginTop:"0.75rem"}}>
-    {!embedded && <button type="button" className="secondary" aria-expanded={open}
-      onClick={() => setExpanded(old => !old)}>
-      {open ? "Hide Cura candidate profiles" : "Browse official Cura candidate profiles"}
-    </button>}
-    {open && <div style={{marginTop:"0.65rem",display:"grid",gap:"0.55rem"}}>
+    <div style={{marginTop:"0.65rem",display:"grid",gap:"0.55rem"}}>
       <small role="status">Choose official signed profiles for this plate. Printer submission is not enabled.</small>
       {error && <small role="alert">{error}</small>}
       {!error && !busy && !versions.length &&
@@ -389,6 +381,6 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
               onError={() => setMissingTexture(true)}/>
           : <small>Official image unavailable; MakerVault's procedural plate remains the fallback.</small>}
       </div>}
-    </div>}
+    </div>
   </div>;
 }

@@ -102,13 +102,7 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     const signed = page.getByRole("button", {name: "Choose signed Cura profiles", exact: true});
     const change = await signed.isVisible() ? signed : page.getByRole("button", {name: "Change profiles", exact: true});
     await change.click();
-    // Wait for the connected install inventory before opening the picker:
-    // its first arrival deliberately resets stale search/profile selections.
-    await page.getByText(`Installed · ${version}`, {exact: true}).waitFor();
-    const engineVersion = page.getByRole("combobox", {name: /Cura version$/});
-    assert.equal(await engineVersion.inputValue(), `local:${version}`);
-    await page.getByRole("button", {name: "Browse official Cura candidate profiles"}).click();
-    await page.getByLabel("Qualified candidate version").selectOption(version);
+    await page.getByRole("dialog", {name: "Search official profiles"}).getByLabel("Qualified candidate version").selectOption(version);
     const search = async (query) => {
       if (live) await page.getByLabel("Search official resources").fill(query);
       await page.getByRole("button", {name: "Search candidates"}).click();
@@ -432,13 +426,21 @@ async function exercise(browser, origin, viewport, mobile) {
     });
 
     // A qualified Cura runtime is installed even though the generic worker
-    // cannot directly slice it. The standard engine picker opens signed setup.
+    // cannot directly slice it. Profiles are separate from engine installation.
     await page.goto(origin + "/tests/browser/cura-workbench.html?setup=1");
     const curaRadio = page.getByRole("radio", {name: /UltiMaker Cura/});
     await curaRadio.waitFor();
     assert.match(await curaRadio.locator("..").innerText(), /Installed · 5\.14\.0/);
     await curaRadio.check();
-    const signedSetup = page.getByRole("dialog", {name: "Choose Cura profiles"});
+    await page.getByRole("button", {name: "View engine installations"}).click();
+    const installations = page.getByRole("dialog", {name: "Slicer engine installations"});
+    const engineVersion = installations.getByRole("combobox", {name: /Cura version$/});
+    await engineVersion.waitFor();
+    assert.equal(await engineVersion.inputValue(), `local:${version}`);
+    assert.equal(await installations.getByLabel("Qualified candidate version").count(), 0);
+    await installations.getByRole("button", {name: "Close"}).click();
+    await page.getByRole("complementary", {name: "Profile management"}).getByRole("button", {name: "Search official profiles"}).click();
+    const signedSetup = page.getByRole("dialog", {name: "Search official profiles"});
     await signedSetup.getByLabel("Qualified candidate version").locator("option:checked", {hasText: version}).waitFor({state: "attached"});
 
     // Exercise cancellation against the real candidate browser before the
@@ -446,12 +448,12 @@ async function exercise(browser, origin, viewport, mobile) {
     // closes, then verify the browser actually aborts the HTTP request.
     await page.goto(origin + "/tests/browser/cura-workbench.html");
     await page.getByText(/Cura plate loaded/).waitFor();
-    const signed = page.getByRole("button", {name: "Choose signed Cura profiles", exact: true});
-    await (await signed.isVisible() ? signed : page.getByRole("button", {name: "Change profiles", exact: true})).click();
-    await page.getByText(`Installed · ${version}`, {exact: true}).waitFor();
-    assert.equal(await page.getByRole("combobox", {name: /Cura version$/}).inputValue(), `local:${version}`);
-    await page.getByRole("button", {name: "Browse official Cura candidate profiles"}).click();
-    await page.getByLabel("Qualified candidate version").selectOption(version);
+    const openProfiles = async () => {
+      const signed = page.getByRole("button", {name: "Choose signed Cura profiles", exact: true});
+      await (await signed.isVisible() ? signed : page.getByRole("button", {name: "Change profiles", exact: true})).click();
+      await page.getByRole("dialog", {name: "Search official profiles"}).getByLabel("Qualified candidate version").selectOption(version);
+    };
+    await openProfiles();
     const heldPattern = "**/official-cura-profiles/?*q=cancel-witness*";
     let release;
     const gate = new Promise(resolve => { release = resolve; });
@@ -466,10 +468,10 @@ async function exercise(browser, origin, viewport, mobile) {
       await page.getByRole("button", {name: "Search candidates"}).click();
       const request = await started;
       const cancelled = page.waitForEvent("requestfailed", {predicate: failed => failed === request});
-      await page.getByRole("button", {name: "Hide Cura candidate profiles"}).click();
+      await page.getByRole("dialog", {name: "Search official profiles"}).getByRole("button", {name: "Close"}).click();
       await cancelled;
       release();
-      await page.getByRole("button", {name: "Browse official Cura candidate profiles"}).click();
+      await openProfiles();
       await page.getByLabel("Search official resources").fill("");
       await page.getByRole("button", {name: "Search candidates"}).click();
       await page.getByRole("button", {name: "Ender-3 · Creality"}).waitFor();
