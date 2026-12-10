@@ -8,6 +8,7 @@ import { TransformControls } from "three/examples/jsm/controls/TransformControls
 import { createMakerVaultRotationGizmo } from "./slicerRotationGizmo";
 import { SlicerOrientationCube } from "./slicerOrientationCube";
 import SlicerUiIcon from "./SlicerUiIcon";
+import { isPrintableModelFile, printFileAccept } from "./printFilePicker";
 import { apiFetch } from "../api";
 import { plateExtentWarning, plateEnvelope, plateFootprintsOverlap, autoArrangePlate, plateModelMeasurement,
   measurementDistance, measurementCircle, measurementFormat,
@@ -1648,7 +1649,7 @@ export default function SlicerPlateEditor({
       setError("Maximum 200 models per build plate.");
       return;
     }
-    if (imports.some(file => !/\.(stl|3mf)$/i.test(file.name) || !file.size ||
+    if (imports.some(file => !isPrintableModelFile(file) || !file.size ||
       file.size > (/\.3mf$/i.test(file.name) ? MAX_3MF_IMPORT_BYTES : MAX_FILE_BYTES))) {
       setError("Choose STL files below 32 MiB or 3MF files below 16 MiB.");
       return;
@@ -4071,7 +4072,7 @@ export default function SlicerPlateEditor({
         }} disabled={!canEdit || !assetChoice || uploadBusy || objects.length >= MAX_OBJECTS}>Add STL to plate</button>
       </div>
       <label className="full">Add STL or 3MF files from your device
-        <input type="file" accept=".stl,.3mf" multiple onChange={uploadFiles} disabled={!canEdit || uploadBusy || objects.length >= MAX_OBJECTS} />
+        <input type="file" data-slicer-action="upload-models" accept={printFileAccept(".stl,.3mf")} multiple onChange={uploadFiles} disabled={!canEdit || uploadBusy || objects.length >= MAX_OBJECTS} />
       </label>
       <label className="full checkRow slicerPlateSaveImports"><input type="checkbox" checked={saveImports} onChange={event => setSaveImports(event.target.checked)} disabled={!canEdit || uploadBusy} />
         <span>Also save imported models to MakerVault Files</span>
