@@ -5,7 +5,6 @@ sidecars. No paths or encoded paint files come from the client. The caller
 must establish model/paint ownership, expand any stored paint reference and
 enforce the plate and feature-combination budgets independently.
 """
-from collections import Counter
 from dataclasses import dataclass
 from math import hypot
 import struct
@@ -21,10 +20,10 @@ from .slicer_plate_3mf import MAX_SOURCE_TOTAL, _triangles
 _FIELDS = {"colour_paint": "extruder", "support_paint": "support", "seam_paint": "seam"}
 _TOOL_STATE = {"4": 0, "8": 1, **{f"{tool - 2:X}C": tool for tool in range(2, 16)}}
 _SURFACE_STATE = {"4": 1, "8": 2}
-# The shared splitter checks patch pairs on an original facet and clips each
-# patch's convex polygon. Bound that work before accepting an annotation.
-_MAX_PATCHES_PER_FACE = 64
+# Independently bound the incoming annotations and the actual polygon work.
+# A tiny brush stroke on a large facet may contain many disjoint fragments.
 _MAX_PATCH_VERTICES = 100_000
+_MAX_CLIP_VERTEX_PASSES = 2_000_000
 
 
 @dataclass(frozen=True)
@@ -54,7 +53,6 @@ def _brush_paints(item):
             raise CuraPaintError("Cura brush paint requires version-two surface regions.")
         if not val["regions"]:
             continue
-        face_patches = Counter()
         for region in val["regions"]:
             if not isinstance(region, dict) or not isinstance(region.get("patches"), list):
                 raise CuraPaintError("Invalid Cura brush region.")
@@ -62,12 +60,9 @@ def _brush_paints(item):
                 if (not isinstance(patch, dict) or type(patch.get("face")) is not int
                         or not isinstance(patch.get("polygon"), list)):
                     raise CuraPaintError("Invalid Cura brush patch.")
-                facet = patch["face"]
-                face_patches[facet] += 1
                 vertices += len(patch["polygon"])
-                if (face_patches[facet] > _MAX_PATCHES_PER_FACE
-                        or vertices > _MAX_PATCH_VERTICES):
-                    raise CuraPaintError("Cura brush regions exceed the safe clipping budget.")
+                if vertices > _MAX_PATCH_VERTICES:
+                    raise CuraPaintError("Cura painting exceeds the total brush vertex limit for this model.")
         active[key] = val
     if not active:
         raise CuraPaintError("Cura needs at least one painted surface region.")
@@ -107,7 +102,7 @@ def prepare_cura_brush_model(item, source, *, bed_width, bed_depth,
         raise CuraPaintError("Cura brush input has degenerate or changed STL facets.")
     clipped = native_combined_paint_triangles(
         triangles, paints.get("support_paint"), paints.get("seam_paint"),
-        colour=colour, colour_tool_indices=colour_tool_indices,
+        colour=colour, colour_tool_indices=colour_tool_indices, clipping_budget=_MAX_CLIP_VERTEX_PASSES,
     )
     if not 1 <= len(clipped) <= _MAX_STL_FACES:
         raise CuraPaintError("Cura brush tessellation exceeds the preview triangle budget.")

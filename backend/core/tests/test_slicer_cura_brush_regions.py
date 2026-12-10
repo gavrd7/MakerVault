@@ -104,8 +104,29 @@ class CuraBrushRegionsTests(TestCase):
             self.prepare(seam_paint=outside)
         complex_paint = self.paint()
         complex_paint["regions"][0]["patches"] *= 65
-        with self.assertRaisesRegex(ValueError, "safe clipping budget"):
+        with self.assertRaisesRegex(ValueError, "Overlapping support patches"):
             self.prepare(support_paint=complex_paint)
+
+    def test_many_small_disjoint_regions_on_one_face_preserve_paint(self):
+        paint = self.paint()
+        paint["regions"][0]["patches"] = [
+            {"face": 0, "polygon": [[x, y, 0], [x + .05, y, 0], [x, y + .05, 0]]}
+            for i in range(9) for j in range(8)
+            for x, y in [(-1.95 + .1 * i, -1.95 + .1 * j)]
+        ]
+        result = self.prepare(support_paint=paint)
+        self.assertEqual(inspect_cura_paint_texture(result.png).present_modes, ("support",))
+        triangles = list(_triangles(result.stl))
+        with Image.open(BytesIO(result.png)) as image:
+            covered = sum(
+                _area(tri, (0, 0, 1)) for tri, uv in zip(triangles, struct.iter_unpack("<6f", result.uv[4:]))
+                if image.getpixel((int(sum(uv[::2]) / 3 * image.width),
+                                   int(sum(uv[1::2]) / 3 * image.height)))[2] & 32
+            )
+        self.assertAlmostEqual(covered, 72 * .05 * .05 / 2 * 4, places=5)
+        with patch("core.slicer_cura_brush_regions._MAX_CLIP_VERTEX_PASSES", 100):
+            with self.assertRaisesRegex(ValueError, "exceeds the clipping work limit"):
+                self.prepare(support_paint=paint)
 
     def test_unsupported_fields_cannot_disappear(self):
         with self.assertRaisesRegex(ValueError, "fuzzy"):

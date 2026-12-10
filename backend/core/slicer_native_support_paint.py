@@ -69,12 +69,14 @@ def _clip(poly, a, edge, normal, inside):
     return cleaned
 
 
-def _pieces(source, cutter, normal):
+def _pieces(source, cutter, normal, charge=None):
     """Convex subtraction returns outside cells and the painted intersection."""
     remaining = source
     outside = []
     for i, a in enumerate(cutter):
         edge = _minus(cutter[(i+1)%len(cutter)], a)
+        if charge is not None:
+            charge(2 * len(remaining))  # One vertex pass for each side of the cut.
         cutout = _clip(remaining, a, edge, normal, False)
         if len(cutout)>=3 and _area(cutout, normal)>1e-8:
             outside.append(cutout)
@@ -197,7 +199,7 @@ PAINT_CHANNELS = (
 
 
 def native_combined_paint_triangles(triangles, support=None, seam=None, fuzzy=None, *,
-                                    colour=None, colour_tool_indices=None):
+                                    colour=None, colour_tool_indices=None, clipping_budget=None):
     """Split each *original* STL facet once into disjoint cells carrying all
     native paint attributes. Overlap between different painting modes is legal;
     overlap within one mode is rejected. No channel may silently disappear.
@@ -246,6 +248,13 @@ def native_combined_paint_triangles(triangles, support=None, seam=None, fuzzy=No
                 indexed.setdefault(face, []).append((slot, patch["polygon"]))
         channel_faces[attribute] = indexed
 
+    def charge(vertices):
+        nonlocal clipping_budget
+        clipping_budget -= vertices
+        if clipping_budget < 0:
+            raise ValueError("Cura painting exceeds the clipping work limit for this model.")
+
+    charge_clip = charge if clipping_budget is not None else None
     output = []
     painted_counts = {attribute: 0 for _kind, attribute, _paint in active}
     for index, source in enumerate(local):
@@ -277,13 +286,13 @@ def native_combined_paint_triangles(triangles, support=None, seam=None, fuzzy=No
                             for i in range(3)):
                         raise ValueError(kind + " patch lies outside its source face.")
                 for prev in previous_patches:
-                    _outside, intersection = _pieces(prev, cutter, unit)
+                    _outside, intersection = _pieces(prev, cutter, unit, charge_clip)
                     if intersection and _area(intersection, unit) > 1e-6:
                         raise ValueError("Overlapping " + kind + " patches must be resolved in the editor.")
                 previous_patches.append(cutter)
                 next_cells = []
                 for cell, attributes in cells:
-                    outside, inside = _pieces(cell, cutter, unit)
+                    outside, inside = _pieces(cell, cutter, unit, charge_clip)
                     next_cells.extend((part, attributes) for part in outside)
                     if inside:
                         if attribute in attributes:
