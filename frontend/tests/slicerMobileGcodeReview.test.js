@@ -80,7 +80,7 @@ test("mobile detail and settings panels have explicit close controls", () => {
 test("upload and start retain existing conditions behind a mobile action toggle", () => {
   assert.match(workbench, /mobileActionsOpen/);
   assert.match(workbench, /File &amp; printer actions/);
-  assert.match(workbench, /canPrint && !isOfflineCuraJob\(previewJob\) && previewJob\.settings\?\.workflow !== "quick"/);
+  assert.match(workbench, /canPrint && !isCuraSubmissionBlocked\(previewJob\) && previewJob\.settings\?\.workflow !== "quick"/);
   assert.match(workbench, /requestPrint\(previewJob, "print"\)/);
   assert.match(workbench, /saveOutputToLibrary\(previewJob\)/);
   assert.match(workbench, /Download G-code/);

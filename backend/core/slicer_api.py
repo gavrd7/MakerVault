@@ -19,6 +19,7 @@ from django.db.models.deletion import ProtectedError
 from django.core.cache import cache
 from django.views.decorators.http import require_http_methods
 
+from .slicer_cura_submission import cura_target_review as _cura_target_review
 from .models import FileAsset, Printer, PrinterConnection, SliceJob, Spool, SlicerProfile
 from .slicer_engines import engine_catalogue, get_engine
 from .slicer_capabilities import native_capabilities
@@ -201,7 +202,9 @@ def serialise(job, installed=None, temp_assets=None, *, list_view=False, cura_av
                     and (job.output_asset.metadata or {}).get("printer_submission_verified") is False)
                 else None,
             "size_bytes": job.output_asset.file.size if job.output_asset.file else None,
-            **({"printer_submission_verified": False} if job.engine == "cura" else {}),
+            **({"printer_submission_verified": False,
+                "cura_submission_available": not _cura_target_review(job.output_asset, job.printer, job=job)["blocking"]}
+               if job.engine == "cura" else {}),
         } if job.output_asset_id else None,
         "message": job.message,
         "created_at": job.created_at.isoformat(),

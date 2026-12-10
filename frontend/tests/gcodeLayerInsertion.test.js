@@ -61,9 +61,10 @@ test("existing slicer visualiser exposes layer editing without printer submissio
   assert.doesNotMatch(dialog, /\/printing\/.*submit/);
 });
 
-test("offline Cura reopens in the nozzle-space viewer and cannot be edited or sent", () => {
+test("Cura reopens read-only in nozzle space and uses server submission eligibility", () => {
   assert.match(modal, /const offlineCura = report\?\.cura_offline === true/);
   assert.match(modal, /bedSize=\{analysis\.slicer_preview\.signed_bed_size_mm \|\| bedSize\}/);
-  assert.match(modal, /!embedded && !offlineCura && <div className="settingsCallout">/);
-  assert.match(modal, /Printer upload and start are not qualified/);
+  assert.match(modal, /!embedded && !curaSubmissionBlocked && <div className="settingsCallout">/);
+  assert.match(modal, /offlineCura && report\?\.cura_submission_available !== true/);
+  assert.match(modal, /readOnly=\{!canEdit \|\| offlineCura \|\| report\.preview_truncated\}/);
 });

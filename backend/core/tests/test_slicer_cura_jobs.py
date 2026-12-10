@@ -18,7 +18,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, tag
 
 from core.slicer_cura_preview_api import CuraQueuedGcode
-from core.models import CuraRuntimeGate, FileAsset, Printer, PrinterGcodeSubmission, SliceJob
+from core.models import CuraRuntimeGate, FileAsset, Printer, PrinterConnection, PrinterGcodeSubmission, SliceJob
 from core.printer_gcode_submission import GcodeSubmissionError, submit
 from core.slicer_execution import process_queued_job
 
@@ -271,7 +271,7 @@ class CuraJobTests(TestCase):
     @patch("core.slicer_cura_preview_api._approved_plate", return_value=(RECEIPT, BED))
     @patch("core.slicer_cura_preview_api._preview_on_worker", return_value=CuraQueuedGcode(GCODE, None, {"filament_g": 12.34}))
     @patch("core.tasks.warm_gcode_preview_task.delay")
-    def test_normal_queue_private_library_preview_and_no_printer_submission(self, warm, worker, plate):
+    def test_normal_queue_private_library_preview_and_matching_printer_submission(self, warm, worker, plate):
         job_id = self.create_and_start()
         self.assertEqual(process_queued_job(job_id)["status"], "completed")
         self.assertTrue(worker.call_args.kwargs["_return_gcode"])
@@ -282,13 +282,71 @@ class CuraJobTests(TestCase):
         plate.reset_mock()
         asset = self.assert_library_roundtrip(job_id)
         plate.assert_not_called()
-        for metadata in (asset.metadata, {"extension": ".gcode"}):
-            FileAsset.objects.filter(pk=asset.pk).update(metadata=metadata)
-            for action in ("upload", "print"):
-                with self.assertRaisesRegex(GcodeSubmissionError, "not been qualified"):
-                    submit(MagicMock(), self.owner, {"confirmed": True, "request_id": str(uuid.uuid4()),
-                           "source": "makervault", "action": action, "file_asset_id": str(asset.pk)})
+        good = MagicMock(printer=self.printer, printer_id=self.printer.pk)
+        wrong = MagicMock(printer=self.other_printer, printer_id=self.other_printer.pk)
+        for action in ("upload", "print"):
+            def payload():
+                return {"confirmed": True, "request_id": str(uuid.uuid4()),
+                        "source": "makervault", "action": action, "file_asset_id": str(asset.pk)}
+            with self.assertRaisesRegex(GcodeSubmissionError, "printer selected when slicing"):
+                submit(wrong, self.owner, payload())
+            with patch("core.printer_gcode_submission.Printer.objects.select_for_update") as lock:
+                lock.return_value.get.side_effect = RuntimeError("reached normal printer locking")
+                with self.assertRaisesRegex(RuntimeError, "reached normal printer locking"):
+                    submit(good, self.owner, payload())
+                lock.return_value.get.assert_called_once_with(pk=self.printer.pk)
+            FileAsset.objects.filter(pk=asset.pk).update(metadata={"extension": ".gcode"})
+            with self.assertRaisesRegex(GcodeSubmissionError, "verified provenance"):
+                submit(good, self.owner, payload())
+            FileAsset.objects.filter(pk=asset.pk).update(metadata=asset.metadata)
+        from core.slicer_cura_submission import cura_target_review
+        self.printer.model = "K1 Max"
+        self.assertTrue(cura_target_review(asset, self.printer)["blocking"])
+        self.printer.model = "Ender-3"
+        self.assertFalse(cura_target_review(asset, self.printer)["blocking"])
+        asset.metadata["cura_nozzle"] = {"diameter_mm": .6}
+        self.assertIn("nozzle size", cura_target_review(asset, self.printer)["reason"])
+        asset.metadata.pop("cura_nozzle")
+        asset.metadata["cura_visualisation"] = {"bed_size_mm": [235, 235], "tool_offsets": [[0, 0], [27, 0]]}
+        self.assertIn("multiple tools", cura_target_review(asset, self.printer)["reason"])
         self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
+    @patch("core.slicer_cura_preview_api._approved_plate", return_value=(RECEIPT, BED))
+    @patch("core.slicer_cura_preview_api._preview_on_worker", return_value=CuraQueuedGcode(GCODE, None, {}))
+    @patch("core.tasks.warm_gcode_preview_task.delay")
+    def test_cura_matching_slice_uses_shared_upload_and_confirmed_start(self, warm, worker, plate):
+        job_id = self.create_and_start()
+        self.assertEqual(process_queued_job(job_id)["status"], "completed")
+        asset = SliceJob.objects.get(pk=job_id).output_asset
+        connection = PrinterConnection.objects.create(printer=self.printer, adapter="octoprint")
+
+        def fake_post(url, **kwargs):
+            response = MagicMock()
+            if url.endswith("/api/files/local"):
+                name, handle, _ = kwargs["files"]["file"]
+                self.assertEqual(hashlib.sha256(handle.read()).hexdigest(), asset.sha256)
+                self.assertEqual(kwargs["data"]["print"], "false")
+                response.status_code = 201
+                response.json.return_value = {"files": {"local": {"path": name}}, "done": True}
+            else:
+                self.assertEqual(kwargs["json"], {"command": "select", "print": True})
+                response.status_code = 204
+            return response
+
+        with patch("core.printer_gcode_submission._require_action_ready") as ready, \
+                patch("core.printer_connectivity.poll_connection") as refresh, \
+                patch("core.printer_gcode_submission._printer_endpoint", return_value=("https://printer.invalid", {})), \
+                patch("core.printer_gcode_submission.requests.post", side_effect=fake_post) as post:
+            base = {"source": "makervault", "confirmed": True, "file_asset_id": str(asset.pk)}
+            for action, status, calls in (("upload", "uploaded", 1), ("print", "started", 2)):
+                request = {**base, "action": action, "request_id": str(uuid.uuid4())}
+                self.assertEqual(submit(connection, self.owner, request)["status"], status)
+                self.assertEqual(post.call_count, calls)
+                self.assertEqual(submit(connection, self.owner, request)["status"], status)
+                self.assertEqual(post.call_count, calls)  # Replay never sends again.
+                post.reset_mock()
+            self.assertGreaterEqual(ready.call_count, 5)
+            self.assertGreaterEqual(refresh.call_count, 3)
 
     @patch("core.slicer_cura_preview_api._approved_plate", return_value=(RECEIPT, BED))
     @patch("core.tasks.execute_slice_job_task.apply_async")
@@ -1568,7 +1626,7 @@ class CuraJobTests(TestCase):
                                             (plate.width / 2 + row["x_mm"], plate.depth / 2 + row["y_mm"]), pair=pair)
                             for row in rows]
                 for action in ("upload", "print"):
-                    with self.assertRaisesRegex(GcodeSubmissionError, "not been qualified"):
+                    with self.assertRaisesRegex(GcodeSubmissionError, "printer selected when slicing"):
                         submit(MagicMock(), self.owner, {"confirmed": True, "request_id": str(uuid.uuid4()),
                                "source": "makervault", "action": action, "file_asset_id": str(asset.pk)})
                 print(f"Signed private Cura {width:g} nozzle saved {[row['wall_bounds_mm'] for row in evidence]} at 0.20 mm layers.")

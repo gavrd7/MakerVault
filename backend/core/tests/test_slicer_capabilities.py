@@ -115,7 +115,7 @@ class SlicerCapabilityTests(SimpleTestCase):
         import json
         request = RequestFactory().get("/api/printing/slicer/engines/")
         request.user = type("User", (), {
-            "is_authenticated": True, "is_superuser": False})()
+            "is_authenticated": True, "is_superuser": False, "has_perm": lambda self, perm: False})()
         with patch("core.slicer_api.verified_installation", return_value={
                 "anycubicslicernext": {
                     "version": "2.0.0.8", "binary_sha256": "a" * 64}}), patch(
@@ -155,7 +155,7 @@ class SlicerCapabilityTests(SimpleTestCase):
         import json
         request = RequestFactory().get("/api/printing/slicer/engines/")
         request.user = type("User", (), {
-            "is_authenticated": True, "is_superuser": False})()
+            "is_authenticated": True, "is_superuser": False, "has_perm": lambda self, perm: False})()
         status = {
             "installed_versions": {"anycubicslicernext": [{
                 "version": "2.0.0.8", "binary_sha256": "a" * 64,
@@ -212,7 +212,7 @@ class SlicerCapabilityTests(SimpleTestCase):
         from core.slicer_api import engines
         import json
         request = RequestFactory().get("/api/printing/slicer/engines/")
-        request.user = type("User",(),{"is_authenticated":True,"is_superuser":False})()
+        request.user = type("User",(),{"is_authenticated":True,"is_superuser":False,"has_perm":lambda self, perm: False})()
         with patch("core.slicer_api.verified_installation",return_value={
             "anycubicslicernext":{"version":"2.0.0.7","binary_sha256":"a"*64}
         }):
@@ -236,7 +236,7 @@ class SlicerCapabilityTests(SimpleTestCase):
         import json
 
         request = RequestFactory().get("/api/printing/slicer/engines/")
-        request.user = type("User", (), {"is_authenticated": True, "is_superuser": False})()
+        request.user = type("User", (), {"is_authenticated": True, "is_superuser": False, "has_perm": lambda self, perm: False})()
         with patch("core.slicer_api.verified_installation", return_value={
             "crealityprint": {"version": "7.3.1.6378"}
         }):

@@ -2677,6 +2677,7 @@ def file_gcode_inspect(request, asset_id):
     """Authenticated, owner-scoped read-only G-code report and source preview."""
     from .gcode_analysis import inspect_asset, compare_printer_metadata
     from .slicer_cura_library_preview import is_offline_cura_asset, library_visualisation, orient_layer
+    from .slicer_cura_submission import cura_target_review
 
     asset = FileAsset.objects.filter(owner=request.user, pk=asset_id).first()
     if not asset:
@@ -2710,6 +2711,8 @@ def file_gcode_inspect(request, asset_id):
     )
     selected_id = str(request.GET.get("printer_id") or "").strip()
     compatibility = None
+    cura = is_offline_cura_asset(asset)
+    cura_ready = cura and not cura_target_review(asset)["blocking"]
     if selected_id:
         try:
             requested_id = uuid.UUID(selected_id)
@@ -2719,12 +2722,14 @@ def file_gcode_inspect(request, asset_id):
         if not printer:
             return _error("Printer not found.", status=404)
         compatibility = compare_printer_metadata(result["analysis"], printer)
+        if cura and compatibility["status"] != "mismatch":
+            compatibility = cura_target_review(asset, printer)
         compatibility["printer_id"] = str(printer.pk)
     return JsonResponse({
         "file_id": str(asset.id),
         "sha256": asset.sha256,
         # Owner-scoped native identity only, never private connection data.
-        **({"cura_offline": True} if is_offline_cura_asset(asset) else {}),
+        **({"cura_offline": True, "cura_submission_available": cura_ready} if cura else {}),
         "snapmaker_native": bool((asset.metadata or {}).get("engine") == "snapmakerorca"
                                  and (asset.metadata or {}).get("snapmaker_offline_native") is True),
         "linked_models": linked_models,

@@ -33,6 +33,7 @@ import { profilesForEngineVersion, isInternalNativeProfile, readableNativeProfil
 import {curaToolStandby} from "./slicerCuraStandby.js";
 
 const isOfflineCuraJob = job => job.engine === "cura" || !!job.settings?.cura_offline;
+const isCuraSubmissionBlocked = job => isOfflineCuraJob(job) && !job.output_asset?.cura_submission_available;
 
 function SlicerJobThumbnail({ job }) {
   const [unavailable, setUnavailable] = useState(false);
@@ -1235,7 +1236,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       awaitingSlicePreviewRef.current = null;
       setPreviewJobId(result.id);
       setNotice(result.engine === "cura"
-        ? "Cura slice saved to the private Library. Printer upload and start remain disabled."
+        ? "Cura slice saved to the private Library."
         : "Slicing completed. Review the generated G-code before printing.");
     } else if (result && ["failed", "cancelled", "stale"].includes(result.status)) {
       awaitingSlicePreviewRef.current = null;
@@ -1395,8 +1396,8 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
 
   function requestPrint(job, action = "print") {
     if (job.status !== "completed" || !job.output_asset?.id) return;
-    if (isOfflineCuraJob(job)) {
-      setError("This Cura Library file is not qualified for printer upload or start.");
+    if (isCuraSubmissionBlocked(job)) {
+      setError("This Cura slice does not match a verified submission target.");
       return;
     }
     const printer = printers.find(item => String(item.id) === String(job.printer?.id));
@@ -1870,7 +1871,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
           setJobs(current => current.map(entry => entry.id === job.id ? queued.job : entry));
           awaitingSlicePreviewRef.current = job.id;
           setPreviewJobId(null);
-          setNotice("Cura slice queued. It will save to the private G-code Library; printer upload and start are disabled.");
+          setNotice("Cura slice queued. It will save to the private G-code Library.");
         } catch (err) {
           throw new Error("Cura draft saved, but slicing was not confirmed: " + (err.message || "Queue unavailable."));
         } finally {
@@ -3676,7 +3677,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         <div className="slicerMobileJobActions">
           <button type="button" className="slicerMobileActionsToggle" aria-expanded={mobileActionsOpen}
             onClick={() => setMobileActionsOpen(value => !value)}>
-              {isOfflineCuraJob(previewJob) ? "File actions" : <>File &amp; printer actions</>}
+              {isCuraSubmissionBlocked(previewJob) ? "File actions" : <>File &amp; printer actions</>}
             </button>
         <div className={"formActions slicerMobileActionContents" + (mobileActionsOpen ? " mobileOpen" : "")}
           style={{ justifyContent: "flex-start" }}>
@@ -3685,7 +3686,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
           {previewJob.settings?.workflow !== "quick" && !previewJob.gcode_in_library && <button type="button" disabled={busy}
             onClick={() => saveOutputToLibrary(previewJob)}>Add G-code to library</button>}
           {previewJob.settings?.workflow !== "quick" && previewJob.gcode_in_library && <button type="button" onClick={onOpenGcode}>Open G-code library</button>}
-          {canPrint && !isOfflineCuraJob(previewJob) && previewJob.settings?.workflow !== "quick" && <>
+          {canPrint && !isCuraSubmissionBlocked(previewJob) && previewJob.settings?.workflow !== "quick" && <>
             <button type="button"
               onClick={() => requestPrint(previewJob, "upload")}>Upload to printer</button>
             <button type="button" className="primary"
@@ -3762,8 +3763,8 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
               {job.settings.plate_label || "Plate 1"}: {job.settings.plate_objects.length} model instance{job.settings.plate_objects.length === 1 ? "" : "s"} · preparation-only
             </small>}
             <small>{job.spool?.name ? "Spool " + job.spool.name + " · " : ""}
-              {job.status === "completed" ? (isOfflineCuraJob(job)
-                ? "G-code saved privately for inspection. Printer upload and start are not qualified."
+              {job.status === "completed" ? (isCuraSubmissionBlocked(job)
+                ? "G-code saved privately. Printer submission requires a matching single-tool profile."
                 : "G-code saved privately; inspect before printing") :
                 job.status === "draft" ? "Configuration saved; not sliced" :
                 job.message || "Waiting for job update"}</small>
@@ -3830,7 +3831,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
             {mayCancel && (job.status === "draft" || job.status === "queued") && <button type="button" disabled={busy} onClick={() => cancelPending(job)}>Cancel {job.status === "queued" ? "queued slice" : "draft"}</button>}
             {job.status === "completed" && job.output_asset?.id &&
               <button type="button" onClick={() => setPreviewJobId(job.id)}>Preview G-code</button>}
-            {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset?.id && canPrint && !isOfflineCuraJob(job) && <button type="button" className="primary" disabled={busy} onClick={() => requestPrint(job)}>Print from slicer</button>}
+            {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset?.id && canPrint && !isCuraSubmissionBlocked(job) && <button type="button" className="primary" disabled={busy} onClick={() => requestPrint(job)}>Print from slicer</button>}
             {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset_id && !job.gcode_in_library &&
               <button type="button" disabled={busy} onClick={() => saveOutputToLibrary(job)}>Add G-code to library</button>}
             {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset_id && job.gcode_in_library &&

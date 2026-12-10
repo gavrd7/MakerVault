@@ -91,6 +91,7 @@ export default function GcodeViewerModal({ file, canEdit = false, onClose, onSav
 
   const analysis = report?.analysis || {};
   const offlineCura = report?.cura_offline === true;
+  const curaSubmissionBlocked = offlineCura && report?.cura_submission_available !== true;
   const bounds = analysis.bounds_mm || {};
   const startTemps=analysis.print_setup?.temperatures_c || {};
   const profileTemps=analysis.print_setup?.profile_temperatures_c || {};
@@ -146,14 +147,14 @@ export default function GcodeViewerModal({ file, canEdit = false, onClose, onSav
       <p className="slicerGcodeDetailRow"><strong>Linked model</strong><span> {report.linked_models?.length
         ? report.linked_models.map(link => <button key={link.revision_id} type="button" onClick={() => onOpenModel?.(link.model_id)} disabled={!onOpenModel}>{link.model_name} · revision {link.revision}</button>)
         : "Not linked"}</span></p>
-      {!embedded && !offlineCura && <label>Check against a MakerVault printer
+      {!embedded && !curaSubmissionBlocked && <label>Check against a MakerVault printer
         <select value={printerId} onChange={e => choosePrinter(e.target.value)}>
           <option value="">Choose printer for advisory compatibility check</option>
           {(report.printers || []).map(printer => <option value={printer.id} key={printer.id}>{printer.name} · {printer.model}</option>)}
         </select>
       </label>}
-      {!embedded && !offlineCura && checkingPrinter && <p>Checking explicit printer metadata…</p>}
-      {!embedded && !offlineCura && printerCheck && <p role="status"><strong>{printerCheck.status === "mismatch" ? "Printer mismatch — block printing" : printerCheck.status === "metadata_match" ? "Printer metadata matches (not safety-verified)" : "Printer compatibility unknown — do not start"}:</strong> {printerCheck.reason}</p>}
+      {!embedded && !curaSubmissionBlocked && checkingPrinter && <p>Checking explicit printer metadata…</p>}
+      {!embedded && !curaSubmissionBlocked && printerCheck && <p role="status"><strong>{printerCheck.status === "mismatch" ? "Printer mismatch — block printing" : printerCheck.status === "metadata_match" ? "Printer metadata matches (not safety-verified)" : "Printer compatibility unknown — do not start"}:</strong> {printerCheck.reason}</p>}
       <p className="slicerGcodeDetailRow"><strong>Intended printer</strong><span>{analysis.printer_hints?.join(", ") || "Unknown — no verified printer metadata"}</span></p>
       {slicerGenerator && <p className="slicerGcodeDetailRow"><strong>Slicer</strong><span>{slicerGenerator}</span></p>}
       <p className="slicerGcodeDetailRow"><strong>Requested start temperatures</strong>
@@ -227,8 +228,8 @@ export default function GcodeViewerModal({ file, canEdit = false, onClose, onSav
           <small>Original G-code is retained. Always revalidate edited instructions before printing.</small>
         </>}
       </div>}
-      {offlineCura && <p role="status">Saved Cura slice for inspection. Printer upload and start are not qualified.</p>}
-      {!embedded && !offlineCura && <div className="settingsCallout">
+      {curaSubmissionBlocked && <p role="status">Saved Cura slice for inspection. Printer submission requires a matching single-tool profile.</p>}
+      {!embedded && !curaSubmissionBlocked && <div className="settingsCallout">
         <strong>Send to printer</strong>
         <p>Use the selected printer to upload this original G-code file. Upload only is the default; starting a print requires separate confirmation and available printer capabilities.</p>
         {edited && <p>Unsaved editor changes will not be sent. Save a new file version and inspect it before sending.</p>}

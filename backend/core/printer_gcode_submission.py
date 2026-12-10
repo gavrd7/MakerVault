@@ -22,6 +22,7 @@ from django.utils import timezone
 from .gcode_analysis import MAX_SCAN_BYTES, analyse_text, compare_printer_metadata, inspect_asset
 from .models import FileAsset, Printer, PrinterConnection, PrinterGcodeSubmission
 from .slicer_cura_library_preview import is_offline_cura_asset
+from .slicer_cura_submission import cura_target_review
 from .printer_connectivity import normalise_moonraker_endpoint, normalise_printer_endpoint
 from .manufacturer_printer_adapters import normalise_prusalink_endpoint
 from .flashforge_gcode import FlashForgeFileError
@@ -1151,6 +1152,7 @@ def submit(connection, user, payload):
         raise GcodeSubmissionError("A unique submission ID is required.", 400) from exc
 
     asset = None
+    cura_target = None
     remote_path = str(payload.get("printer_path") or "").strip() if source == "printer" else ""
     if source == "printer" and not _valid_path(remote_path):
         raise GcodeSubmissionError("Select a valid printer G-code file.", 400)
@@ -1163,8 +1165,10 @@ def submit(connection, user, payload):
         if not asset or (asset.metadata or {}).get("extension") != ".gcode":
             raise GcodeSubmissionError("Select an owned, current plain-text G-code file.", 404)
         if is_offline_cura_asset(asset):
-            raise GcodeSubmissionError(
-                "Cura Library output has not been qualified for printer upload or start.", 409)
+            cura_target = cura_target_review(asset, connection.printer)
+            if cura_target["blocking"] or use_mapped_cfs or use_sliced_cfs:
+                raise GcodeSubmissionError(cura_target["reason"] if cura_target["blocking"] else
+                    "Cura submission does not have verified CFS tool mapping.", 409)
         snapmaker_native_submission = _snapmaker_native_submission_ready(
             connection, asset, payload) if (
                 (asset.metadata or {}).get("snapmaker_offline_native") is True or
@@ -1306,6 +1310,10 @@ def submit(connection, user, payload):
         verdict = compare_printer_metadata(report, connection.printer)
         if verdict["status"] == "mismatch":
             raise GcodeSubmissionError(verdict["reason"])
+        if cura_target is not None:
+            # Cura may omit a model name from the raw header. A matching
+            # signed profile is explicit machine evidence, not an override.
+            verdict = cura_target
         if connection.adapter == "creality_local" and action == "print" and not use_mapped_cfs and not use_sliced_cfs:
             if (connection.last_snapshot or {}).get("source_metadata", {}).get("cfs_connected"):
                 raise GcodeSubmissionError("CFS is connected. Native start requires validated material-slot mapping.")

@@ -19,11 +19,15 @@ and browser separately from the signed lifecycle suite. The sections below
 identify exact supported scopes and native limits; older entries describe
 earlier design passes, not the current blocker list.
 
-**Not qualified for hardware:** Cura printer upload and start remain blocked.
-The verified 5.14.0 store has a K1 Max profile, not a separate K1 or K2
-profile. Do not substitute the K1 Max. Before review, check the qualification
-results for the exact draft head and distinguish software validation from
-firmware and physical printer approval.
+**Printer submission:** A saved single-tool Cura job with matching signed
+machine provenance may use the existing MakerVault printer connection for an
+explicitly confirmed upload or start. The output is immutable, matched to the
+original owned printer and any explicit signed nozzle selection, and must still
+pass the normal G-code, freshness, idle and transfer checks. Multi-tool Cura
+jobs do not have verified feeder mapping and stay in the Library. The verified
+5.14.0 store has a K1 Max profile, not a separate K1 or K2 profile; a K1 Max
+profile is not a substitute. Software transport checks are not physical
+printer approval.
 
 ### Edited STL plates use the shared Workbench
 

@@ -175,7 +175,9 @@ def _approved_plate(identity):
                    for dim in (*bed["size_mm"], bed["height_mm"]))
             or not _valid_bed_exclusions(bed.get("exclusion_rects_mm", []), bed["size_mm"])):
         raise ValueError("Invalid signed Cura build plate.")
-    return receipt, bed
+    target = {name: report[name] for name in ("machine_name", "machine_manufacturer")
+              if isinstance(report.get(name), str) and 0 < len(report[name]) <= 200 and report[name].isprintable()}
+    return receipt, {**bed, **target} if target else bed
 
 
 def _prepared_models(user, items, bed, *, queued=False, dual=False, object_walls=None, object_infill=None, object_support=None, object_fuzzy=None, object_shells=None):

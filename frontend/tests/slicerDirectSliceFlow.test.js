@@ -286,7 +286,8 @@ test("qualified private Cura uses the standard job/start and preview handoff", (
   assert.match(scoped, /dual && !colourBrush \? \{tool_assignments: assignments\}/);
   assert.match(source, /curaRecipe\.material === curaRecipe\.material_2 &&\s*\(!curaTower\?\.enabled \|\| curaRecipe\.bed\.colour_support_tower\)/);
   assert.match(scoped, /awaitingSlicePreviewRef.current = job.id/);
-  assert.match(scoped, /printer upload and start are disabled/);
+  assert.match(scoped, /Cura slice queued\. It will save to the private G-code Library/);
+  assert.match(source, /isOfflineCuraJob\(job\) && !job\.output_asset\?\.cura_submission_available/);
 });
 
 test("Cura validates and prepares every plate for one batch request", () => {

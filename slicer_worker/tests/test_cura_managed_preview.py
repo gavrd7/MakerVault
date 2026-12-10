@@ -1,6 +1,7 @@
 """Managed Cura preview uses the existing operation queue without activating Cura."""
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -60,12 +61,18 @@ class ManagedCuraPreviewTests(unittest.TestCase):
         with (tempfile.TemporaryDirectory() as temp, patch.object(installer, "STORE", Path(temp)),
               patch.object(cura_version_store, "publish_cura_version") as publish,
               patch.object(installer, "_write_operation") as status):
-            installer._install_cura_preview("operation", "5.14.0")
+            with patch.dict(os.environ):
+                os.environ.pop("MAKERVAULT_CURA_PREVIEW_SLICING", None)
+                installer._install_cura_preview("operation", "5.14.0")
             root = Path(temp) / "cura-versions"
             self.assertEqual(root.stat().st_mode & 0o777, 0o700)
-            publish.assert_called_once_with(root, "5.14.0", restrict_native_network=True)
+            publish.assert_called_once_with(root, "5.14.0", restrict_native_network=True, share_with_worker=True)
             self.assertEqual(status.call_args.kwargs["status"], "completed")
             self.assertEqual(list(Path(temp).iterdir()), [root])
+            publish.reset_mock()
+            with patch.dict(os.environ, {"MAKERVAULT_CURA_PREVIEW_SLICING":"0"}):
+                installer._install_cura_preview("off", "5.14.0")
+            publish.assert_called_once_with(root, "5.14.0", restrict_native_network=True)
             publish.side_effect = WorkerError("internal fixture details")
             with self.assertLogs(installer.LOGGER, level="ERROR"):
                 installer._install_cura_preview("next", "5.15.0")

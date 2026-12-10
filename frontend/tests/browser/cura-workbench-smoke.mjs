@@ -404,14 +404,20 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
   }
   await page.getByRole("button", {name: "Slice", exact: true}).click();
   await page.getByRole("heading", {name: "Sliced G-code preview"}).waitFor({timeout: live ? 90_000 : 18_000});
-  await page.getByText(/Saved Cura slice for inspection/).waitFor();
-  const fileActions = page.getByRole("button", {name: /^File actions/});
+  const submission = await page.evaluate(async () => {
+    const response = await fetch("/api/printing/slicer/jobs/", {credentials: "same-origin"});
+    const {jobs} = await response.json();
+    return jobs.find(job => job.engine === "cura" && job.status === "completed")
+      ?.output_asset?.cura_submission_available === true;
+  });
+  if (!submission) await page.getByText(/Saved Cura slice for inspection/).waitFor();
+  const fileActions = page.getByRole("button", {name: submission ? "File & printer actions" : "File actions", exact: true});
   await fileActions.click();
-  assert.equal(await page.getByRole("button", {name: /Upload to printer|Upload and start print/}).count(), 0);
+  assert.equal(await page.getByRole("button", {name: /Upload to printer|Upload and start print/}).count(), submission ? 2 : 0);
   await page.getByRole("link", {name: "Download G-code"}).waitFor();
   await page.getByRole("button", {name: "← Back to slicing jobs"}).click();
   await page.getByRole("heading", {name: "Saved slicing drafts", exact: true}).waitFor();
-  assert.equal(await page.getByRole("button", {name: "Print from slicer", exact: true}).count(), 0);
+  assert.equal(await page.getByRole("button", {name: "Print from slicer", exact: true}).count(), submission ? 1 : 0);
   await page.getByRole("button", {name: "Open G-code library"}).click();
   await page.getByRole("heading", {name: "G-code library"}).waitFor();
   await page.getByRole("button", {name: "Inspect", exact: true}).click();

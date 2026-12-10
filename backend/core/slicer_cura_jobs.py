@@ -605,7 +605,10 @@ def execute_cura_job(job):
                                      cura_tool_standby=selection.get("tool_standby"), cura_visualisation={
             "bed_size_mm": bed["size_mm"], "tool_offsets": output.offsets,
         })
-    return store_generated_gcode(job.pk, output.raw, cura_material_estimates=output.material_estimates, **({"cura_nozzle": expected_nozzle} if expected_nozzle is not None else {}),
+    return store_generated_gcode(job.pk, output.raw, cura_material_estimates=output.material_estimates,
+                                 cura_machine_name=bed.get("machine_name"),
+                                 cura_machine_manufacturer=bed.get("machine_manufacturer"),
+                                 **({"cura_nozzle": expected_nozzle} if expected_nozzle is not None else {}),
                                  **({"cura_plate_controls": private["plate_controls"]} if "plate_controls" in private else {}),
                                  **({"cura_object_shells": private["object_shells"]} if "object_shells" in private else {}),
                                  **({"cura_object_fuzzy": private["object_fuzzy"]} if "object_fuzzy" in private else {}),
