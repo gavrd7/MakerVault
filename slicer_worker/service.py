@@ -1305,6 +1305,8 @@ class Handler(BaseHTTPRequestHandler):
                 "Invalid native filament palette size.": "native-palette-size-invalid",
                 "Job request must be a JSON object.": "invalid-job-payload",
                 "Input STL failed structural validation.": "invalid-stl",
+                "Input STL exceeds the isolated worker geometry budget.": "stl-capacity-limit",
+                "Prusa STL model is invalid.": "invalid-stl",
                 "Slicing timed out.": "engine-timeout",
                 "OrcaSlicer produced unsupported binary G-code.": "invalid-gcode",
                 "G-code exceeded size limit.": "output-too-large",

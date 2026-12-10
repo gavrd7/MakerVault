@@ -2,12 +2,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom";
 import * as THREE from "three";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
-import { threeMfGeometryToStl, MAX_3MF_IMPORT_BYTES } from "./slicer3mfGeometry";
+import { threeMfGeometryToStl } from "./slicer3mfGeometry";
+import { plateImportError, readPlateStl } from "./slicerImportLimits.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import { createMakerVaultRotationGizmo } from "./slicerRotationGizmo";
 import { SlicerOrientationCube } from "./slicerOrientationCube";
 import SlicerUiIcon from "./SlicerUiIcon";
+import { printFileAccept } from "./printFilePicker";
 import { apiFetch } from "../api";
 import { plateExtentWarning, plateEnvelope, plateFootprintsOverlap, autoArrangePlate, plateModelMeasurement,
   measurementDistance, measurementCircle, measurementFormat,
@@ -37,7 +39,6 @@ import makerVaultLogoSvg from "../assets/slicer-bed-art/makervault-official-logo
 
 const PALETTE = ["#58b5e4", "#f59e0b", "#a78bfa", "#10b981", "#ef4444", "#f472b6"];
 const MAX_OBJECTS = 200; // bounded by STL size and native slicing validation
-const MAX_FILE_BYTES = 32 * 1024 * 1024;
 
 const PLATE_SURFACE = {
   default: { base: "#263342", speckled: false, label: "Native default" },
@@ -1649,9 +1650,9 @@ export default function SlicerPlateEditor({
       setError("Maximum 200 models per build plate.");
       return;
     }
-    if (imports.some(file => !/\.(stl|3mf)$/i.test(file.name) || !file.size ||
-      file.size > (/\.3mf$/i.test(file.name) ? MAX_3MF_IMPORT_BYTES : MAX_FILE_BYTES))) {
-      setError("Choose STL files below 32 MiB or 3MF files below 16 MiB.");
+    const rejected = imports.map(plateImportError).find(Boolean);
+    if (rejected) {
+      setError(rejected);
       return;
     }
     setUploadBusy(true);
@@ -3196,11 +3197,7 @@ export default function SlicerPlateEditor({
       fetch(file.url, { credentials: "same-origin", signal: controller.signal })
         .then(async response => {
           if (!response.ok) throw new Error("Could not load a selected STL.");
-          if (Number(response.headers.get("Content-Length") || 0) > MAX_FILE_BYTES)
-            throw new Error("STL exceeds the preview limit.");
-          const buffer = await response.arrayBuffer();
-          if (buffer.byteLength > MAX_FILE_BYTES) throw new Error("STL exceeds the preview limit.");
-          return buffer;
+          return readPlateStl(response);
         })
         .then(buffer => {
           if (!live || state.meshes.has(item.instance_id)) return;
@@ -4093,12 +4090,12 @@ export default function SlicerPlateEditor({
         }} disabled={!canEdit || !assetChoice || uploadBusy || objects.length >= MAX_OBJECTS}>Add STL to plate</button>
       </div>
       <label className="full">Add STL or 3MF files from your device
-        <input type="file" accept=".stl,.3mf" multiple onChange={uploadFiles} disabled={!canEdit || uploadBusy || objects.length >= MAX_OBJECTS} />
+        <input type="file" data-slicer-action="upload-models" accept={printFileAccept(".stl,.3mf")} multiple onChange={uploadFiles} disabled={!canEdit || uploadBusy || objects.length >= MAX_OBJECTS} />
       </label>
       <label className="full checkRow slicerPlateSaveImports"><input type="checkbox" checked={saveImports} onChange={event => setSaveImports(event.target.checked)} disabled={!canEdit || uploadBusy} />
         <span>Also save imported models to MakerVault Files</span>
       </label>
-      <p className="full slicerPlateHint">3MF import loads geometry as one STL object per project (no native materials or editable part tree). Unchecked: imported meshes are retained privately for slicing and saved drafts, without appearing in MakerVault Files.</p>
+      <p className="full slicerPlateHint">This adds 3MF geometry as one STL object, without native materials, profiles or an editable part tree. Use Open project to restore projects saved by MakerVault. Unchecked: imported meshes are retained privately for slicing and saved drafts, without appearing in MakerVault Files.</p>
     </div>
 
         </div>

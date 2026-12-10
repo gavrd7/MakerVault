@@ -10,8 +10,9 @@ import os
 import signal
 import subprocess
 
+from .resource_budget import model_input_budget
 from .prusa_vendor_profiles import PrusaPresetError, validate_flat_prusa_preset
-from .stl_validation import StlValidationError, validate_stl
+from .stl_validation import STL_CAPACITY_REASON, StlCapacityError, StlValidationError, validate_stl
 
 
 MAX_GCODE_BYTES = 64 * 1024 * 1024
@@ -73,9 +74,11 @@ def prusa_command(binary: Path, workdir: Path) -> list[str]:
     else:
         if offline.exists() or xl.exists() or colour.exists() or xl_colour.exists():
             raise WorkerError("Prusa offline material slicing requires native 3MF input.")
-        model = _regular_file(workdir, "input.stl", MAX_MODEL_BYTES)
+        model = _regular_file(workdir, "input.stl", model_input_budget())
         try:
             validate_stl(model.read_bytes())
+        except StlCapacityError as exc:
+            raise WorkerError(STL_CAPACITY_REASON) from exc
         except StlValidationError:
             raise WorkerError("Prusa STL model is invalid.") from None
     profiles = [

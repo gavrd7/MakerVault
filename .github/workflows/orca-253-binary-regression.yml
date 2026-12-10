@@ -22,15 +22,14 @@ jobs:
       - name: Install test fixture dependency
         run: |
           python3 -m pip install --disable-pip-version-check --break-system-packages 'defusedxml==0.7.1'
-      - name: Download the published, hash-pinned reviewed binary
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Download the published reviewed OrcaSlicer AppImage
         run: |
           set -euo pipefail
-          # Use the durable release, not the original expiring build artifact.
-          gh release download orcaslicer-2.5.3-mv1 --repo "$GITHUB_REPOSITORY" \
-            --pattern 'OrcaSlicer_Linux_V2.5.3_MakerVault.AppImage' \
-            --output /tmp/orca-253-reviewed.AppImage
+          # The build-run artifact expires. The published copy must still match the reviewed digest.
+          curl --fail --silent --show-error --location --retry 3 \
+            --proto '=https' --proto-redir '=https' \
+            --output /tmp/orca-253-reviewed.AppImage \
+            'https://github.com/gavrd7/MakerVault/releases/download/orcaslicer-2.5.3-mv1/OrcaSlicer_Linux_V2.5.3_MakerVault.AppImage'
           echo 'ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b  /tmp/orca-253-reviewed.AppImage' | sha256sum -c -
       - name: Stage tested binary without altering installed engines
         run: |
@@ -76,6 +75,12 @@ jobs:
             --printer /tmp/mv-orca-253-k2/printer.json \
             --filament /tmp/mv-orca-253-k2/filament.json \
             --process /tmp/mv-orca-253-k2/process.json
+      - name: Slice the exact-size dense STL regression on Orca 2.5.3 with the K2 profile
+        run: |
+          python3 scripts/probe_orca_253_candidate.py \
+            --printer /tmp/mv-orca-253-k2/printer.json \
+            --filament /tmp/mv-orca-253-k2/filament.json \
+            --process /tmp/mv-orca-253-k2/process.json --dense-stl
       - name: Require distinct-colour K2 changeovers and native prime tower
         run: |
           python3 scripts/probe_orca_253_candidate.py \

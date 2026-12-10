@@ -24,7 +24,7 @@ from .runner import MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PROFILE_BYTES, DEFAULT
 from .runner import WorkerError, _regular_file, _output_path
 from .orca_runner import _native_json
 from .headless_env import slicing_environment
-from .stl_validation import StlValidationError, validate_stl
+from .stl_validation import STL_CAPACITY_REASON, StlCapacityError, StlValidationError, validate_stl
 from .three_mf_validation import validate_worker_3mf, BAMBU_VARIANT_OPTIONS, CORE_NS
 
 logger = logging.getLogger(__name__)
@@ -157,6 +157,8 @@ def bambu_command(binary: Path, workdir: Path, *, version="02.09.01.70") -> list
         model = _regular_file(workdir, "input.stl", model_input_budget())
         try:
             validate_stl(model.read_bytes())
+        except StlCapacityError as exc:
+            raise WorkerError(STL_CAPACITY_REASON) from exc
         except StlValidationError as exc:
             raise WorkerError("Input STL failed structural validation.") from exc
         is_stl = True

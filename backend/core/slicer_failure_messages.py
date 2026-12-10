@@ -110,6 +110,11 @@ REASONS = {
         "Check the pinned engine extraction and worker installation."
     ),
     "invalid-stl": "The STL could not be validated. Re-export or repair the model and retry.",
+    "stl-capacity-limit": (
+        "The STL exceeds the isolated worker’s geometry capacity. "
+        "If the model is very densely tessellated, export it with fewer triangles. "
+        "On a memory-limited server, free some worker memory and retry."
+    ),
     "invalid-3mf": "The 3MF project could not be validated. Check the plate geometry and retry.",
     "engine-timeout": "OrcaSlicer exceeded its allowed slicing time. Try a smaller model or review worker resource limits.",
     "no-output-directory": "OrcaSlicer did not create its expected output directory. Review the worker runtime.",

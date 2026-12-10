@@ -11,7 +11,8 @@ import struct
 from .slicer_resource_budget import input_model_budget, memory_budget
 
 MAX_INSPECTION_BYTES = 32 * 1024 * 1024
-MAX_TRIANGLES = 500_000
+MAX_TRIANGLES = 500_000  # fallback when memory readings are unavailable
+MAX_STL_TRIANGLES = 5_000_000  # match isolated STL validation ceiling
 COORD_LIMIT_MM = 1_000_000
 NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
 VERTEX = re.compile(r"^vertex\s+("+NUMBER+r")\s+("+NUMBER+r")\s+("+NUMBER+r")$", re.I)
@@ -39,10 +40,13 @@ def inspect_stl(raw):
     face_budget = memory_budget(reserve_bytes=256 * 1024 * 1024, expansion_factor=256)
     if face_budget is None:
         face_budget = MAX_TRIANGLES
+    face_budget = min(face_budget, MAX_STL_TRIANGLES)
     if len(raw) >= 84:
         n = struct.unpack_from("<I", raw, 80)[0]
-        if 0 < n <= face_budget and 84 + 50 * n == len(raw):
-            for record in struct.iter_unpack("<12fH", raw[84:]):
+        if 84 + 50 * n == len(raw) and n > face_budget:
+            raise MeshInspectionError("STL triangle count exceeds safe preparation capacity.")
+        if n > 0 and 84 + 50 * n == len(raw):
+            for record in struct.iter_unpack("<12fH", memoryview(raw)[84:]):
                 if not all(math.isfinite(x) and abs(x) <= COORD_LIMIT_MM for x in record[:3]):
                     raise MeshInspectionError("STL has invalid face normals.")
                 for offset in (3, 6, 9):

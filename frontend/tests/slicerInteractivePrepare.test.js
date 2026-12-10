@@ -707,10 +707,11 @@ test("Add model toolbar offers upload picker and scroll to MakerVault library", 
   assert.match(workspace, /slicer-add-model-toolbar-options/);
   assert.match(workspace, /Upload from device/);
   assert.match(workspace, /Add from MakerVault/);
-  assert.match(workspace, /input\[type="file"\]\[accept="\.stl,\.3mf"\]/);
+  assert.match(workspace, /input\[data-slicer-action="upload-models"\]/);
   assert.match(workspace, /\[data-slicer-add-models\]/);
   assert.match(workspace, /scrollIntoView\(/);
   assert.match(plate, /data-slicer-add-models/);
+  assert.match(plate, /data-slicer-action="upload-models"/);
   assert.match(css, /\.slicerAddModelChoice/);
 });
 

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../api";
 import { Modal } from "./Common";
+import { printFileAccept } from "./printFilePicker";
 import { FileModelViewerModal, ModelThumbnail } from "./ModelViewer";
 import PrinterStartGcodeModal from "./PrinterStartGcodeModal";
 import GcodeViewerModal from "./GcodeViewerModal";
@@ -326,6 +327,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   };
   const importProjectFile=async file=>{
     if(!file||busy||loading||!canPrepare)return;
+    if(!/\.3mf$/i.test(file.name)){setError("Choose a 3MF project file.");return;}
     if(projectPlates.some(plate=>plate.objects.length)&&
        !window.confirm("Replace the current unsaved multi-plate workspace with this project?"))return;
     setBusy(true);setError("");setNotice("");
@@ -2677,7 +2679,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           onClick={()=>openProjectNameDialog("project")}>Save project (.3mf)</button>}
         {editorOpen && <button type="button" disabled={busy||loading||!canPrepare}
           onClick={()=>projectFileRef.current?.click()}>Open project (.3mf)</button>}
-        {editorOpen && <input ref={projectFileRef} className="slicerProjectHiddenInput" type="file" accept=".3mf"
+        {editorOpen && <input ref={projectFileRef} className="slicerProjectHiddenInput" type="file" accept={printFileAccept(".3mf")}
           aria-label="Choose MakerVault project 3MF" onChange={event=>{
             const file=event.target.files?.[0];event.target.value="";
             if(file)importProjectFile(file);
