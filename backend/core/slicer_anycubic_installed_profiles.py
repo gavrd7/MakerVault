@@ -40,7 +40,10 @@ def _read(payload, expected):
             or reply.get("engine_version") != expected["version"]
             or reply.get("kind") != expected["kind"]
             or ("vendor" in expected and reply.get("vendor", "Anycubic") != expected["vendor"])
-            or reply.get("source") != "installed-official-vendor-runtime"
+            or reply.get("source") not in {
+                "installed-official-vendor-runtime", "installed-native-slicer-runtime",
+                "official-anycubic-apt", "community-anycubic-appimage",
+            }
             or reply.get("import_status") != "candidate_only"):
         raise AnycubicInstalledProfileError("Native profile source identity does not match the requested engine.")
     return reply
