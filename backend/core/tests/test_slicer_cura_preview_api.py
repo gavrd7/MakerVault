@@ -13,6 +13,7 @@ from django.test import SimpleTestCase, TestCase
 
 from core.models import FileAsset, SliceJob
 from core.slicer_cura_preview_api import MAX_MODEL_BYTES, _prepared_brush, _preview_on_worker
+from core.slicer_plate_3mf import MAX_SOURCE_TOTAL
 
 
 SELECTION = {
@@ -44,11 +45,11 @@ class CuraPreviewApiTests(TestCase):
     def test_painted_stl_errors_distinguish_size_and_missing_file_from_ownership(self):
         bed = {"brush_modes": ["support"]}
         brush = {"mode": "support", "auto_supports": False}
-        with patch.object(self.asset.file.storage, "size", return_value=MAX_MODEL_BYTES + 1) as size:
+        with patch.object(self.asset.file.storage, "size", return_value=MAX_SOURCE_TOTAL + 1) as size:
             with self.assertRaisesMessage(ValueError, "STL saved in your MakerVault Files"):
                 _prepared_brush(self.admin, [{"asset_id": str(self.private.pk)}], bed, brush)
             size.assert_not_called()
-            with self.assertRaisesMessage(ValueError, "Cura painting accepts STL files up to 8 MiB"):
+            with self.assertRaisesMessage(ValueError, "128 MiB source file limit"):
                 _prepared_brush(self.admin, [{"asset_id": str(self.asset.pk)}], bed, brush)
             size.assert_called_once()
         for side_effect, message in (
@@ -60,6 +61,24 @@ class CuraPreviewApiTests(TestCase):
             ):
                 with self.assertRaisesMessage(ValueError, message):
                     _prepared_brush(self.admin, [{"asset_id": str(self.asset.pk)}], bed, brush)
+
+    def test_painted_stl_above_old_byte_limit_uses_shared_memory_admission(self):
+        bed = {"brush_modes": ["support"]}
+        item = {"asset_id": str(self.asset.pk)}
+        brush = {"mode": "support", "auto_supports": False}
+        with patch.object(self.asset.file.storage, "size", return_value=MAX_MODEL_BYTES + 1), \
+                patch("core.slicer_resource_budget.input_model_budget", return_value=MAX_MODEL_BYTES * 2), \
+                patch("core.slicer_resource_budget.source_input_budget", return_value=MAX_SOURCE_TOTAL) as budget, \
+                patch("core.slicer_paint_assets.expand_painted_item", side_effect=ValueError("Paint preparation reached")):
+            with self.assertRaisesMessage(ValueError, "Paint preparation reached"):
+                _prepared_brush(self.admin, [item], bed, brush)
+            budget.assert_called_once_with(upper_cap=MAX_SOURCE_TOTAL)
+        with patch.object(self.asset.file.storage, "size", return_value=MAX_MODEL_BYTES + 1), \
+                patch("core.slicer_resource_budget.input_model_budget", return_value=MAX_MODEL_BYTES), \
+                patch("core.slicer_cura_preview_api._read_owned_file") as read:
+            with self.assertRaisesMessage(ValueError, "current slicing memory budget"):
+                _prepared_brush(self.admin, [item], bed, brush)
+            read.assert_not_called()
 
     @patch("core.slicer_cura_preview_api.installer_request")
     def test_nozzle_listing_is_opt_in_bounded_and_checks_installer_identity(self, installer):

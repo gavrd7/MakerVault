@@ -13,11 +13,10 @@ import struct
 from .slicer_cura_paint_texture import (
     CuraPaintError, _MAX_STL_FACES, encode_cura_face_paint,
 )
-from .slicer_cura_preview_contract import MAX_MODEL_BYTES
 from .slicer_mesh import inspect_stl
 from .slicer_native_support_paint import _normal, native_combined_paint_triangles
 from .slicer_placed_stl import build_placed_stl
-from .slicer_plate_3mf import _triangles
+from .slicer_plate_3mf import MAX_SOURCE_TOTAL, _triangles
 
 _FIELDS = {"colour_paint": "extruder", "support_paint": "support", "seam_paint": "seam"}
 _TOOL_STATE = {"4": 0, "8": 1, **{f"{tool - 2:X}C": tool for tool in range(2, 16)}}
@@ -92,11 +91,17 @@ def prepare_cura_brush_model(item, source, *, bed_width, bed_depth,
             or any(type(slot) is not int or type(tool) is not int or not 0 <= tool < tool_count
                    for slot, tool in colour_tool_indices.items())):
         raise CuraPaintError("Cura colour painting needs validated native tool assignments.")
-    if not isinstance(source, bytes) or not 0 < len(source) <= MAX_MODEL_BYTES:
-        raise CuraPaintError("Cura brush source STL exceeds the preview input budget.")
+    if not isinstance(source, bytes) or not 0 < len(source) <= MAX_SOURCE_TOTAL:
+        raise CuraPaintError("The original STL exceeds MakerVault’s 128 MiB source file limit.")
+    # A binary STL can be rejected before allocating or scanning its facets.
+    count = struct.unpack_from("<I", source, 80)[0] if len(source) >= 84 else 0
+    if count > _MAX_STL_FACES and len(source) == 84 + 50 * count:
+        raise CuraPaintError(f"Cura painting can prepare up to {_MAX_STL_FACES:,} STL triangles; "
+                             f"this model has {count:,}.")
     inspected = inspect_stl(source)
     if not 1 <= inspected["triangles"] <= _MAX_STL_FACES:
-        raise CuraPaintError("Cura brush source exceeds the preview triangle budget.")
+        raise CuraPaintError(f"Cura painting can prepare up to {_MAX_STL_FACES:,} STL triangles; "
+                             f"this model has {inspected['triangles']:,}.")
     triangles = list(_triangles(source, inspected_format=inspected["format"]))
     if len(triangles) != inspected["triangles"] or any(hypot(*_normal(face)) <= 1e-10 for face in triangles):
         raise CuraPaintError("Cura brush input has degenerate or changed STL facets.")

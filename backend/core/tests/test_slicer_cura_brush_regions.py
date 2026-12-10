@@ -2,6 +2,7 @@
 from io import BytesIO
 import struct
 from unittest import TestCase
+from unittest.mock import patch
 
 from PIL import Image
 
@@ -70,6 +71,29 @@ class CuraBrushRegionsTests(TestCase):
                     painted_area += area
         self.assertAlmostEqual(total_area, 64)
         self.assertAlmostEqual(painted_area, 8)
+
+    def test_large_ascii_source_keeps_the_same_bounded_mesh_and_sidecars(self):
+        binary = self.prepare(support_paint=self.paint())
+        # STL allows extra whitespace. Growing only the source representation
+        # must not change the fingerprint, baked mesh or native paint mask.
+        lines = ["solid test"]
+        for face in self.triangles:
+            lines += ["facet normal 0 0 0", "outer loop"]
+            lines += [f"vertex {x} {y} {z}" for x, y, z in face]
+            lines += ["endloop", "endfacet"]
+        lines += ["endsolid test"]
+        source = lines[0].encode() + b"\n" + (b" " * 2048 + b"\n") * 4600 + "\n".join(lines[1:]).encode()
+        self.assertGreater(len(source), 8 * 1024 * 1024)
+        self.source = source
+        self.assertEqual(self.prepare(support_paint=self.paint()), binary)
+
+    def test_dense_binary_source_is_rejected_before_scanning_faces(self):
+        count = 170_000
+        self.source = b"MakerVault".ljust(80, b"\0") + struct.pack("<I", count) + bytes(50 * count)
+        with patch("core.slicer_cura_brush_regions.inspect_stl") as inspect:
+            with self.assertRaisesRegex(ValueError, "100,000 STL triangles; this model has 170,000"):
+                self.prepare(support_paint=self.paint())
+            inspect.assert_not_called()
 
     def test_stale_outside_and_over_complex_patches_fail_closed(self):
         with self.assertRaisesRegex(ValueError, "fingerprint"):

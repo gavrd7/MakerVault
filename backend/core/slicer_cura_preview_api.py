@@ -275,6 +275,8 @@ def _prepared_brush(user, items, bed, intent, *, colour=False, _allow_colour_onl
     from .slicer_api import _draft_plate_settings, _uuid
     from .slicer_cura_brush_regions import prepare_cura_brush_model
     from .slicer_paint_assets import PAINT_FIELDS, expand_painted_item
+    from .slicer_plate_3mf import MAX_SOURCE_TOTAL
+    from .slicer_resource_budget import input_model_budget, source_input_budget
 
     if colour and isinstance(items, list) and len(items) > 1:
         if (len(items) > _colour_model_limit(bed) or not isinstance(intent, dict)
@@ -412,9 +414,14 @@ def _prepared_brush(user, items, bed, intent, *, colour=False, _allow_colour_onl
         raise ValueError("MakerVault cannot find the saved STL. Add the original STL again before slicing.") from None
     if not source_size:
         raise ValueError("The saved STL is empty. Add the original STL again before slicing.")
-    if source_size > MAX_MODEL_BYTES:
-        raise ValueError(f"Cura painting accepts STL files up to {MAX_MODEL_BYTES // (1024 * 1024)} MiB. "
-                         "Use a smaller STL for painting, or slice the original on an unpainted plate.")
+    # The original STL is never sent to Cura's painted wire endpoint. Limit
+    # the source like other engines, then keep the existing bounded baked mesh
+    # and sidecar checks after decoding, clipping and placement.
+    if source_size > MAX_SOURCE_TOTAL:
+        raise ValueError("The original STL exceeds MakerVault’s 128 MiB source file limit.")
+    source_limit = min(input_model_budget(), source_input_budget(upper_cap=MAX_SOURCE_TOTAL))
+    if source_size > source_limit:
+        raise ValueError("The original STL exceeds the current slicing memory budget.")
     row = expand_painted_item(user, row)
     if _allow_colour_only:
         # Classify the owned paint data, not a client-provided per-model mode.
@@ -440,7 +447,7 @@ def _prepared_brush(user, items, bed, intent, *, colour=False, _allow_colour_onl
             raise ValueError("Cura needs saved surface brush regions, not a legacy face mask.")
     checked, = _draft_plate_settings(user, asset, {"plate_objects": [row]})["plate_objects"]
     width, depth = bed["size_mm"]
-    source = _read_owned_file(asset, user.id, MAX_MODEL_BYTES, "Cura painted STL")
+    source = _read_owned_file(asset, user.id, source_limit, "Cura painted STL")
     route = _brush_swatch_tools(intent["swatches"], checked["colour_paint"]) if colour else None
     prepared = prepare_cura_brush_model(checked, source, bed_width=width, bed_depth=depth,
                                         tool_count=2 if colour or _support_companion else 1, base_tool=0, colour_tool_indices=route)
