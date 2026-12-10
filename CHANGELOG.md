@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.8.0 — Larger models and improved slicing reliability
+
+- Improve large-model STL and 3MF import, geometry validation and slicer-worker transport, with clearer resource-limit feedback.
+- Include the v1.7.9 placement and independent object-exclusion fixes described below.
+- Update the application and slicer worker together; re-slice affected plates to benefit from the changes. Existing G-code is unchanged.
+
 ## v1.7.9 — Slicer placement and object exclusion hotfix
 
 - Preserve each model’s Workbench position and rotation when slicing ordinary single-material plates across all seven released engines. Compatible printers can select and exclude models individually rather than seeing the plate as one object.
