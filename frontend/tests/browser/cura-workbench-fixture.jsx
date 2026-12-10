@@ -15,7 +15,7 @@ function Fixture() {
   const [library, setLibrary] = useState(false);
   return library
     ? <GcodeLibraryModal files={[gcode]} onClose={() => setLibrary(false)}/>
-    : <SlicerWorkbench initialDraftId="draft" printers={[printer]} files={[mesh]}
+    : <SlicerWorkbench initialDraftId={new URLSearchParams(location.search).has("setup") ? null : "draft"} printers={[printer]} files={[mesh]}
         canPrepare canPrint onOpenGcode={() => setLibrary(true)}/>;
 }
 

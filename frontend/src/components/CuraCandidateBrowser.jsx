@@ -10,8 +10,10 @@ const KINDS = ["printers", "instances", "materials"];
  * Read-only view of version-bound official Cura resources.
  * This never selects a production engine, imports a profile or sends a slice.
  */
-export default function CuraCandidateBrowser({refreshKey, preferredVersion, previewAllowed, previewSource, onPreview, onConfigurePlate}) {
-  const [open, setOpen] = useState(false);
+export default function CuraCandidateBrowser({refreshKey, preferredVersion, previewAllowed, previewSource, onPreview, onConfigurePlate,
+  embedded = false}) {
+  const [expanded, setExpanded] = useState(false);
+  const open = embedded || expanded;
   const [versions, setVersions] = useState([]);
   const [version, setVersion] = useState("");
   const [kind, setKind] = useState("printers");
@@ -263,12 +265,12 @@ export default function CuraCandidateBrowser({refreshKey, preferredVersion, prev
   };
 
   return <div className="slicerEngineManagerControls" style={{marginTop:"0.75rem"}}>
-    <button type="button" className="secondary" aria-expanded={open}
-      onClick={() => setOpen(old => !old)}>
+    {!embedded && <button type="button" className="secondary" aria-expanded={open}
+      onClick={() => setExpanded(old => !old)}>
       {open ? "Hide Cura candidate profiles" : "Browse official Cura candidate profiles"}
-    </button>
+    </button>}
     {open && <div style={{marginTop:"0.65rem",display:"grid",gap:"0.55rem"}}>
-      <small role="status">Read-only official Cura discovery. These profiles and artwork are not approved for production slicing or printer submission.</small>
+      <small role="status">Choose official signed profiles for this plate. Printer submission is not enabled.</small>
       {error && <small role="alert">{error}</small>}
       {!error && !busy && !versions.length &&
         <small>No qualified Cura runtime versions are staged on this server.</small>}

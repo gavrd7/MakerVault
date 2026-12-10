@@ -179,25 +179,8 @@ def engine_operations(request):
         cura_versions, cura_selection = [], None
         if connected and request.user.is_superuser:
             try:
-                from .slicer_cura_catalogue_api import _checked_versions
-                inventory = installer_request("POST", "/cura-profiles", {
-                    "engine": "cura", "action": "versions",
-                })
-                cura_versions = _checked_versions(inventory)
-                qualified_receipts = {
-                    row["version"]: row["source_receipt_sha256"]
-                    for row in inventory["versions"] if row["status"] == "baseline_qualified"
-                }
-                selected = installer_request("POST", "/cura-profiles", {
-                    "engine": "cura", "action": "preview-selection",
-                })
-                candidate = selected.get("selection")
-                if (selected.get("engine") == "cura" and selected.get("status") == "preview_only"
-                        and isinstance(candidate, dict) and candidate.get("candidate_only") is True
-                        and isinstance(candidate.get("version"), str)
-                        and candidate["version"] in qualified_receipts
-                        and candidate.get("source_receipt_sha256") == qualified_receipts[candidate["version"]]):
-                    cura_selection = candidate["version"]
+                from .slicer_cura_catalogue_api import cura_runtime_inventory
+                cura_versions, cura_selection = cura_runtime_inventory(installer_request)
             except (EngineInstallerUnavailable, ValueError, TypeError, KeyError, AttributeError):
                 pass
         releases = [row for row in releases if isinstance(row, dict)

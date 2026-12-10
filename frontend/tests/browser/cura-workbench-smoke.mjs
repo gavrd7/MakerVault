@@ -63,7 +63,8 @@ const gcodeReport = {cura_offline: true, preview: sample, analysis: {slicer_prev
   complete: true, sampled: false, segments: [[10, 10, 14, 10, 0.2, "WALL-OUTER", 1, 0]],
   signed_bed_size_mm: [235, 235], segment_count: 1, layers: [0.2], feature_counts: {"WALL-OUTER": 1},
 }}};
-const engine = {key: "cura", label: "UltiMaker Cura", available: false};
+const engine = {key: "cura", label: "UltiMaker Cura", available: false,
+  cura_installed_versions: [version], cura_selected_version: version};
 const approved = {version, status: "baseline_qualified", candidate_only: true, source_receipt_sha256: receipt};
 
 async function editSolidPlate(page) {
@@ -382,7 +383,7 @@ async function exercise(browser, origin, viewport, mobile) {
       seen.add(p);
 
       if (p === "/api/printing/" && method === "GET") return json({printers: [{id: "printer", slots: []}]});
-      if (p === "/api/printing/slicer/engines/") return json({engines: [engine], worker_configured: true});
+      if (p === "/api/printing/slicer/engines/") return json({engines: [engine], worker_configured: true, can_verify_profiles: true});
       if (p === "/api/printing/slicer/profiles/") return json({profiles: []});
       if (p === "/api/printing/slicer/engines/operations/") return json({
         cura_preview_selected_version: version, cura_preview_slice_allowed: true,
@@ -429,6 +430,16 @@ async function exercise(browser, origin, viewport, mobile) {
       surprises.push(`${method} ${p}`);
       return route.fulfill({status: 404, json: {error: "Unexpected smoke request"}});
     });
+
+    // A qualified Cura runtime is installed even though the generic worker
+    // cannot directly slice it. The standard engine picker opens signed setup.
+    await page.goto(origin + "/tests/browser/cura-workbench.html?setup=1");
+    const curaRadio = page.getByRole("radio", {name: /UltiMaker Cura/});
+    await curaRadio.waitFor();
+    assert.match(await curaRadio.locator("..").innerText(), /Installed · 5\.14\.0/);
+    await curaRadio.check();
+    const signedSetup = page.getByRole("dialog", {name: "Choose Cura profiles"});
+    await signedSetup.getByLabel("Qualified candidate version").locator("option:checked", {hasText: version}).waitFor({state: "attached"});
 
     // Exercise cancellation against the real candidate browser before the
     // normal draft/slice flow. Hold a catalogue response until the picker

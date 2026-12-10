@@ -12,6 +12,7 @@ import {movePrintablesPreservingVolumes} from "./slicerPlateVolumeTransfers.js";
 import {canonicalPlate, hydratePlateObjects, updateCanonicalPlate} from "./slicerPlateVolumes.js";
 import {anycubicIndependentLayerSchedules} from "./slicerAnycubicLayers.js";
 import SlicerEngineChoices from "./SlicerEngineChoices";
+import CuraCandidateBrowser from "./CuraCandidateBrowser";
 import SlicerEngineManager from "./SlicerEngineManager";
 import SlicerGcodePreview from "./SlicerGcodePreview";
 import SlicerBedTypePicker from "./SlicerBedTypePicker";
@@ -132,6 +133,8 @@ const initialForm = {
 export default function SlicerWorkbench({ files = [], printers = [], spools = [], canPrepare = false, canPrint = false, onBack, onOpenGcode, onFilesUploaded, onOpenDevice = null, initialDraftId = null }) {
   const [form, setForm] = useState(initialForm);
   const [engines, setEngines] = useState([]);
+  const curaEngine = engines.find(engine => engine.key === "cura");
+  const curaInstalled = curaEngine?.cura_installed_versions?.length > 0;
   const [jobs, setJobs] = useState([]);
   const [profiles, setProfiles] = useState([]);
   const [prusaProfileTopology, setPrusaProfileTopology] = useState(null);
@@ -926,6 +929,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       setWorkerDeploymentEnabled(catalogue.deployment_enabled === true);
       setProfiles(native.profiles || []);
       setForm(current => {
+        // Cura recipes keep their exact signed version. Engine Manager's
+        // selection is a default for a new recipe, not a rebind.
+        if (current.engine === "cura") return current;
         const record = nextEngines.find(row => row.key === current.engine);
         const active = record?.available ? record.installed_version || "" : "";
         if (active === current.engine_version) return current;
@@ -2877,7 +2883,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             selected={form.engine} printer={selectedPrinter || (printers.length === 1 ? printers[0] : null)} disabled={!canPrepare || busy || loading}
             onSelect={key => {
               const selectedEngine = engines.find(item => item.key === key);
-              const targetVersion = selectedEngine?.installed_version ||
+              const targetVersion = selectedEngine?.cura_selected_version || selectedEngine?.installed_version ||
                 profiles.find(profile => profile.engine === key)?.engine_version || "";
               const issues = engineCompatibilityIssues(selectedEngine,targetVersion,projectPlates);
               if (key !== form.engine && issues.length && !window.confirm(
@@ -2897,13 +2903,20 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
                 engine_version: targetVersion,
                 printer_profile_id: "", filament_profile_id: "", process_profile_id: "",
               }));
+              if (key === "cura" && curaInstalled) setProfileModal("cura-profiles");
             }} />
+          {form.engine === "cura" && curaInstalled && <button type="button" className="slicerEngineManageLink"
+            disabled={!canPrepare || busy} onClick={() => setProfileModal("cura-profiles")}>Choose signed Cura profiles</button>}
           <button type="button" className="slicerEngineManageLink"
             onClick={() => setProfileModal("engines")}>View engine installations</button>
 
         </div>
         <p className="full slicerEngineStatus" role="status">
-          {engines.find(engine => engine.key === form.engine)?.available
+          {form.engine === "cura" && curaInstalled
+            ? "Cura is installed. Choose signed printer, quality and material profiles for the plate."
+            : form.engine === "cura" && curaEngine?.cura_inventory_unavailable
+              ? "Could not check the signed Cura installation. Reopen Engine Installations to refresh it."
+            : engines.find(engine => engine.key === form.engine)?.available
             ? "Engine installed and ready. Select matching native printer, filament and process profiles."
             : !workerDeploymentEnabled
               ? "Slicing execution is disabled in this deployment. The isolated slicer-worker Compose overlay must be included and execution enabled before slicing; native profiles alone do not enable an engine."
@@ -2911,7 +2924,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
                 ? "Slicing execution is enabled, but no pinned worker engine passed health, image digest and binary-version checks. Inspect the slicer-worker container and configured engine hashes."
                 : "The selected engine/version is not among the verified worker engines. Choose an installed matching engine or restore its verified configuration."}
         </p>
-        <label>Engine version
+        {form.engine !== "cura" && <label>Engine version
           <select required disabled={!canPrepare || busy || !engineVersions.length}
             value={form.engine_version} onChange={e => {
               const version = e.target.value;
@@ -2934,7 +2947,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
               </option>;
             })}
           </select>
-        </label>
+        </label>}
         <label>Printer
           <select required disabled={!canPrepare || busy} value={form.printer_id}
             onChange={e => changeSessionPrinter(e.target.value)}>
@@ -2978,6 +2991,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     </section>
     <aside className="panel printingSection slicerProfileSidebar" aria-label="Profile management">
       <h3>Profile management</h3>
+      {form.engine === "cura" ? <p>Choose the signed printer, quality and material for this Cura plate from the engine selector above.</p> : <>
       <p>Choose engine-native profiles. Manage imported profiles through Saved profiles.</p>
       <div className="slicerProfileActions">
         <button type="button" onClick={() => openOfficialSearch()}><ProfileActionIcon name="search" />Search official profiles</button>
@@ -3027,6 +3041,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           }));
         }}>Restore suggested profiles</button>
       </div>
+      </>}
     </aside>
     </div>
 
@@ -3198,6 +3213,17 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           MakerVault Slicer guidance ↗
         </a>
       </div>
+    </Modal>}
+    {profileModal === "cura-profiles" && <Modal title="Choose Cura profiles"
+      subtitle="Select the signed printer, quality and material for this plate"
+      onClose={() => setProfileModal("")} wide>
+      <CuraCandidateBrowser embedded preferredVersion={curaEngine?.cura_selected_version ?? curaEngine?.cura_installed_versions?.[0]}
+        refreshKey={JSON.stringify(curaEngine?.cura_installed_versions || [])}
+        previewAllowed={curaInstalled && canVerifyProfiles && canPrepare} previewSource={curaPreviewSource}
+        onConfigurePlate={configureCuraPlate} onPreview={result => {
+          setCuraPreview(result);
+          setProfileModal("cura-preview");
+        }}/>
     </Modal>}
     {profileModal === "cura-preview" && curaPreview && <Modal title="Cura toolpath preview"
       subtitle="Staging only. This toolpath cannot be saved or sent to a printer."

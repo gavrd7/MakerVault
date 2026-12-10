@@ -49,9 +49,13 @@ export default function SlicerEngineChoices({
     {engines.map(engine => {
       const active = selected === engine.key;
       const verified = engine.available === true || engine.status === "validated";
-      const status = verified
+      const signedCura = engine.key === "cura" && engine.cura_installed_versions?.length > 0;
+      const unknown = engine.status === "unknown" || engine.cura_inventory_unavailable;
+      const status = signedCura
+        ? "Installed · " + (engine.cura_selected_version || engine.cura_installed_versions[0])
+        : verified
         ? "Installed · " + (engine.installed_version || "ready")
-        : engine.status === "unknown" ? "Installation status unavailable" : "Not installed";
+        : unknown ? "Installation status unavailable" : "Not installed";
       const body = <>
         <SlicerEngineLogo engine={engine.key} label={engine.label} />
         <span className="slicerEngineChoiceText">
@@ -69,9 +73,9 @@ export default function SlicerEngineChoices({
         </label>
         : <div key={engine.key} role="listitem" className="slicerEngineChoice slicerEngineChoiceInfo">
           {body}
-          <small className="slicerEngineInstallHint">{verified
+          <small className="slicerEngineInstallHint">{signedCura ? "Choose signed Cura profiles in Workbench" : verified
             ? "Installed and ready for slicing with compatible native profiles"
-            : engine.status === "unknown" ? "Worker unavailable or not ready — check service configuration" : "Not installed — install from Engine Installations when available"}</small>
+            : unknown ? "Worker unavailable or not ready — check service configuration" : "Not installed — install from Engine Installations when available"}</small>
         </div>;
     })}
   </div>;

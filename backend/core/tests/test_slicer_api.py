@@ -800,6 +800,32 @@ class SliceJobApiTests(TestCase):
             self.assertFalse(result.json()["worker_configured"])
             self.assertFalse(result.json()["deployment_enabled"])
 
+    def test_slicer_reports_signed_cura_inventory_without_generic_worker_admission(self):
+        from unittest.mock import patch
+        url = "/api/printing/slicer/engines/"
+        self.owner.is_superuser = True
+        self.owner.save(update_fields=["is_superuser"])
+        self.client.force_login(self.owner)
+        receipt = "a" * 64
+        inventory = {"engine": "cura", "status": "preview_only", "versions": [
+            {"version": "5.14.1", "status": "baseline_qualified", "candidate_only": True,
+             "source_receipt_sha256": receipt},
+            {"version": "5.14.0", "status": "invalid", "candidate_only": True},
+        ]}
+        selected = {"engine": "cura", "status": "preview_only", "selection": {
+            "version": "5.14.1", "candidate_only": True, "source_receipt_sha256": receipt,
+        }}
+        with patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1",
+                                      "MAKERVAULT_SLICER_WORKER_URL": ""}), patch(
+            "core.slicer_cura_catalogue_api.installer_request", side_effect=[inventory, selected],
+        ):
+            result = self.client.get(url).json()
+        cura = next(row for row in result["engines"] if row["key"] == "cura")
+        self.assertEqual(cura["cura_installed_versions"], ["5.14.1"])
+        self.assertEqual(cura["cura_selected_version"], "5.14.1")
+        self.assertFalse(cura["available"])
+        self.assertFalse(result["worker_configured"])
+
     def test_optional_slicer_deployment_reports_absent_or_unavailable(self):
         from unittest.mock import patch
 

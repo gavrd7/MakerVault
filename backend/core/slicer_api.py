@@ -1336,6 +1336,20 @@ def engines(request):
     rows = engine_catalogue()
     for row in rows:
         key = row["key"]
+        if (key == "cura" and request.user.is_superuser
+                and os.environ.get("MAKERVAULT_CURA_PREVIEW_SLICING") == "1"):
+            from .slicer_cura_catalogue_api import cura_runtime_inventory
+            from .slicer_engine_installer_client import EngineInstallerUnavailable
+            try:
+                candidates, selected = cura_runtime_inventory()
+            except (EngineInstallerUnavailable, ValueError, TypeError, KeyError):
+                row["cura_inventory_unavailable"] = True
+            else:
+                # This is staged readiness, not admission to the generic
+                # worker executor or a guarantee for a profile combination.
+                row["cura_installed_versions"] = [item["version"] for item in candidates
+                                                   if item["status"] == "baseline_qualified"]
+                row["cura_selected_version"] = selected
         # Advertise capability records for the *actual installed version*.
         # Previously this only populated Orca 2.4/2.5, so Creality 7.3
         # painting remained greyed out even though native_capabilities()

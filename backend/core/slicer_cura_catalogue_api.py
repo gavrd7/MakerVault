@@ -56,6 +56,33 @@ def _checked_versions(data):
     return result
 
 
+def cura_runtime_inventory(request_installer=None):
+    """Return signed installer inventory and its receipt-bound default."""
+    request_installer = request_installer or installer_request
+    inventory = request_installer("POST", "/cura-profiles", {
+        "engine": "cura", "action": "versions",
+    })
+    versions = _checked_versions(inventory)
+    receipts = {row["version"]: row["source_receipt_sha256"]
+                for row in inventory["versions"] if row["status"] == "baseline_qualified"}
+    if not receipts:
+        return versions, None
+    try:
+        selected = request_installer("POST", "/cura-profiles", {
+            "engine": "cura", "action": "preview-selection",
+        })
+        candidate = selected.get("selection")
+        if (selected.get("engine") == "cura" and selected.get("status") == "preview_only"
+                and isinstance(candidate, dict) and candidate.get("candidate_only") is True
+                and isinstance(candidate.get("version"), str)
+                and candidate["version"] in receipts
+                and candidate.get("source_receipt_sha256") == receipts[candidate["version"]]):
+            return versions, candidate["version"]
+    except (EngineInstallerUnavailable, ValueError, TypeError, KeyError, AttributeError):
+        pass
+    return versions, None
+
+
 def _checked_page(data, *, version, kind, offset):
     if (not isinstance(data, dict) or data.get("engine") != "cura"
             or data.get("version") != version or data.get("kind") != kind
