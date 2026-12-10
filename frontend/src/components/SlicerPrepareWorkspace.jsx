@@ -1666,8 +1666,8 @@ export default function SlicerPrepareWorkspace({
 
   const settingsPanel = curaPreviewMode ? (
     <aside id="slicer-prepare-settings" className="slicerPrepareSettings" aria-label="Signed Cura profiles">
-      <div className="slicerSettingsPanelHeader"><div><h4>Cura preview settings</h4>
-        <small>Profiles are read-only during preview.</small></div></div>
+      <div className="slicerSettingsPanelHeader"><div><h4>Print settings</h4>
+        <small>Selected profiles are read-only here.</small></div></div>
       <div className="slicerProcessQuickSelect">
         <strong>Quality</strong><span>{curaPreviewMode.qualityLabel}</span>
         {curaPreviewMode.nozzle && <><strong>Signed nozzle</strong><span>{curaPreviewMode.nozzle.diameter_mm} mm</span></>}
@@ -2578,7 +2578,7 @@ export default function SlicerPrepareWorkspace({
           Native profiles remain engine-specific.</p>
       </div>
       <button type="button" className="slicerChangeProfiles" onClick={onChangeProfiles}>
-        <SlicerUiIcon name="others" /> {curaPreviewMode ? "Change Cura profiles" : "Change profiles"}
+        <SlicerUiIcon name="others" /> Change profiles
       </button>
     </div>
     <nav className="slicerMobilePaneTabs" role="tablist" aria-label="Mobile slicer workspace">
@@ -3217,7 +3217,7 @@ export default function SlicerPrepareWorkspace({
         {objects.some(item => (item.support_paint?.regions || []).length > 0) &&
           engineCapabilities.support_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
-            {curaPreviewMode ? "Cura preview adds supports at painted enforcers. To test blockers against automatic supports, enable them in Cura preview settings." :
+            {curaPreviewMode ? "Cura preview adds supports at painted enforcers. To test blockers against automatic supports, enable them in Print settings." :
               activeEngine==="snapmakerorca"
               ? "Use enforcers for manual supports. Adding a blocker selects automatic supports and excludes the marked ledge."
               : "Support painting is an experimental offline native test. Creality 7.3.x requires one upright, unscaled colour-painted CFS model and two assigned filaments. Enable supports in the process profile and inspect the generated supports; experimental G-code is not print-approved."}
@@ -3285,17 +3285,20 @@ export default function SlicerPrepareWorkspace({
       <div className="settingsActions">
         {curaPreviewMode && <p className="slicerActionStatus" role="status">
           Cura {curaPreviewMode.version} · {curaPreviewMode.printer}{curaPreviewMode.nozzle &&
-            ` · signed ${curaPreviewMode.nozzle.diameter_mm} mm nozzle`}. Preview only, using signed Cura profiles.
+            ` · signed ${curaPreviewMode.nozzle.diameter_mm} mm nozzle`}.
+          {curaPreviewMode.queueAvailable
+            ? " Slices are saved to your private G-code Library."
+            : " Slice opens a temporary preview without saving G-code."}
           {curaPreviewMode.objectOverridesBlocked && " Reset unsupported Object settings or select a qualifying plain single-tool Cura plate."}
           {curaPreviewMode.nozzleBlocked && (curaPreviewMode.nozzle?.plain_only
             ? " This nozzle is verified for up to two plain models with default adhesion. Your other edits are unchanged."
             : " This nozzle supports two plain models or one with seam paint, support paint or both. A qualified manual support plate can also use one disjoint negative box. Return adhesion to Skirt and disable automatic supports if they are blocking another edit.")}
-          <button type="button" className="secondary" disabled={busy} onClick={onExitCuraPreview}>Exit Cura preview</button>
+          {!curaPreviewMode.queueAvailable && <button type="button" className="secondary" disabled={busy} onClick={onExitCuraPreview}>Exit preview</button>}
         </p>}
         {curaPreviewMode && flushSettings && <div className="slicerActionStatus" role="status">
           This plate has a directional flushing matrix from another engine. Cura can’t use it.
           <button type="button" className="secondary" disabled={!canEdit || busy}
-            onClick={()=>onFlushSettingsChange?.(null)}>Clear directional flushing for Cura</button>
+            onClick={()=>onFlushSettingsChange?.(null)}>Clear directional flushing</button>
         </div>}
         {curaDual && <p className="slicerActionStatus">
           Cura doesn’t use the shared standby offset or preheat schedule. Its ooze shield prints an extra shell, so it isn’t used in their place.
@@ -3320,12 +3323,12 @@ export default function SlicerPrepareWorkspace({
         {curaDual && curaPreviewMode.towerWidth && <label className="slicerActionStatus">
           <input type="checkbox" checked={curaPreviewMode.towerEnabled} disabled={busy || !canEdit}
             onChange={event => onCuraTowerToggle?.(event.target.checked)} />
-          Prime tower (Cura preview){curaColourActive
+          Prime tower{curaColourActive
             ? (!curaPreviewMode.colourTower && " · turn off for colour paint")
             : !curaBothToolsUsed && " · requires both tools"}
         </label>}
         {curaDual && curaPreviewMode.towerEnabled && curaPreviewMode.towerPosition && <fieldset className="slicerActionStatus">
-          <legend>Cura prime tower</legend>
+          <legend>Prime tower</legend>
           {[0, 1].map(tool => {
             const options = curaPreviewMode.towerPosition.tools?.[tool] || {};
             return <div key={tool}>
@@ -3397,7 +3400,7 @@ export default function SlicerPrepareWorkspace({
         {!curaPreviewMode && !curaProjectPending &&
           <button type="button" disabled={!plateReady || !profilesReady} onClick={onSaveDraft}>Save draft</button>}
         {curaProjectPending && onResumeCuraDraft &&
-          <button type="button" disabled={busy || !canEdit} onClick={onResumeCuraDraft}>Reuse saved Cura profiles</button>}
+          <button type="button" disabled={busy || !canEdit} onClick={onResumeCuraDraft}>Reuse saved profiles</button>}
           <button type="button" disabled={busy || ((curaPreviewMode || curaProjectPending)
             ? !projectHasModels || !canEdit : !plateReady || !profilesReady)}
             onClick={onExportProject}
@@ -3407,16 +3410,16 @@ export default function SlicerPrepareWorkspace({
         {curaPreviewMode?.queueAvailable && <button type="button"
           disabled={busy || !activePlateReady || conflictsBlockSlice || objects.length > 12
             || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)}
-          onClick={onSaveDraft} title="Save only this plate without starting Cura.">Save active Cura draft</button>}
+          onClick={onSaveDraft} title="Save only this plate without slicing.">Save draft</button>}
         {curaPreviewMode?.batchAvailable && plates.filter(plate => plate.objects.length).length > 1 && (
           <button type="button" disabled={busy} onClick={onSaveCuraPlates}
-            title="Save separate drafts, one per plate. This does not export a project.">Save all Cura plates as drafts</button>
+            title="Save separate drafts, one per plate. This does not export a project.">Save all plates as drafts</button>
         )}
         <div className="slicerSliceSplit">
           <button type="button" className="primary"
             disabled={curaProjectPending || (curaPreviewMode ? curaPreviewMode.nozzleBlocked || curaPreviewMode.objectOverridesBlocked || !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)
               : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending)}
-            onClick={onSlice}>{curaPreviewMode && !curaPreviewMode.queueAvailable ? "Slice Cura preview" : "Slice"}</button>
+            onClick={onSlice}>Slice</button>
           {!curaProjectPending && (!curaPreviewMode || curaPreviewMode.batchAvailable) && <button type="button" aria-label="More slicing options"
             aria-haspopup="menu" aria-expanded={sliceMenuOpen}
             disabled={curaPreviewMode ? busy || !projectHasModels : !plateReady || !profilesReady || !workerConfigured}

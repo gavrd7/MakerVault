@@ -1720,7 +1720,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       throw new Error("Turn off the prime tower to preview Cura colour paint. That combination isn't qualified yet.");
     }
     if (flushSettings) {
-      throw new Error("Clear directional flushing for Cura before slicing. Native prime-tower controls are separate.");
+      throw new Error("Clear directional flushing before slicing. Native prime-tower controls are separate.");
     }
     if (plateObjects.some(item => Number(item.z_mm || 0) !== 0 || item.paint_asset_id ||
           item.modifier_volumes?.some(volume => volume.coordinate_space !== "world" ||
@@ -1955,7 +1955,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         await exportCuraProject(namedProject || projectName);
         return;
       }
-      setError("Choose the signed Cura version and profiles, then use Save active Cura draft or Slice.");
+      setError("Choose the signed engine version and profiles, then use Save draft or Slice.");
       return;
     }
     const exportingProject=mode==="project"||mode==="export-project";

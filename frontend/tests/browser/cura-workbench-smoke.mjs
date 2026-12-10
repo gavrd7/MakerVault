@@ -142,6 +142,8 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     await change.waitFor({state:"hidden"});
   };
   await configure();
+  await page.getByRole("button", {name: "Change profiles", exact: true}).first().waitFor();
+  assert.equal(await page.getByRole("button", {name: "Change Cura profiles", exact: true}).count(), 0);
   if (!live) {
     const tab = page.getByRole("tab", {name:"Printer & Filament"});
     if (await tab.isVisible()) await tab.click();
@@ -252,7 +254,7 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
       await project.getByRole("button", {name: /^Plate 2/}).waitFor();
       await configure();
     } else {
-      await page.getByRole("button", {name: "Save all Cura plates as drafts"}).click();
+      await page.getByRole("button", {name: "Save all plates as drafts"}).click();
       await dialog.getByText("2 Cura plates saved as separate private drafts. Nothing was sliced.").waitFor();
       await dialog.getByRole("button", {name: "Close"}).click();
     }
@@ -271,19 +273,19 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     await page.route("**/slicer/jobs/", route => route.fulfill({
       status: 200, body: "<html>Response unavailable</html>", contentType: "text/html",
     }), {times: 1});
-    await page.getByRole("button", {name: "Save active Cura draft", exact: true}).click();
+    await page.getByRole("button", {name: "Save draft", exact: true}).click();
     await page.getByRole("alert").filter({hasText: "could not confirm the Cura draft save"}).first().waitFor();
     const draftDialog = page.getByRole("dialog", {name: "Saved slicing drafts"});
     await draftDialog.getByRole("button", {name: "Close"}).click();
   }
-  await page.getByRole("button", {name: "Save active Cura draft", exact: true}).click();
+  await page.getByRole("button", {name: "Save draft", exact: true}).click();
   await page.getByRole("heading", {name: "Saved slicing drafts", exact: true}).waitFor();
   await page.getByRole("dialog", {name: "Saved slicing drafts"}).getByText(/Active Cura plate saved as a private draft/).waitFor();
   const saved = page.locator(".slicerSavedJobRow").filter({hasText: "Workbench plate:"}).first();
   await saved.getByText("Configuration saved; not sliced", {exact: true}).waitFor();
   await saved.getByRole("button", {name: "Edit draft", exact: true}).click();
   await page.getByText(/Cura plate loaded/).first().waitFor();
-  const resume = page.getByRole("button", {name: "Reuse saved Cura profiles", exact: true});
+  const resume = page.getByRole("button", {name: "Reuse saved profiles", exact: true});
   if (!live) {
     // A reinstall under the same version must not replace the draft receipt.
     await page.route("**/cura-preview/placement/", route => route.fulfill({json: {

@@ -749,6 +749,49 @@ class CuraJobTests(TestCase):
     def test_real_signed_queue_and_library_over_authenticated_loopback_http(self):
         self.native_roundtrip(SELECTION)
 
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_real_signed_queue_accepts_stl_above_interactive_preview_limit(self):
+        from struct import pack
+        from scripts.check_cura_brush_preview import _cube
+
+        def midpoint(a, b):
+            return tuple((x + y) / 2 for x, y in zip(a, b))
+
+        # Closed, flat 20 mm block, split into 196,608 real facets. This crosses
+        # the old source and triangle caps without duplicate/degenerate facets.
+        def facets(triangle, depth):
+            a, b, c = triangle
+            if not depth:
+                yield triangle
+                return
+            ab, bc, ca = midpoint(a, b), midpoint(b, c), midpoint(c, a)
+            for child in ((a, ab, ca), (ab, b, bc), (ca, bc, c), (ab, bc, ca)):
+                yield from facets(child, depth - 1)
+
+        vertices = _cube()
+        count = len(vertices) * 4**7
+        raw = bytearray(b"MakerVault dense cube".ljust(80, b"\x00") + pack("<I", count))
+        for triangle in vertices:
+            for a, b, c in facets(triangle, 7):
+                raw.extend(pack("<12fH", 0, 0, 0, *a, *b, *c, 0))
+        self.raw = bytes(raw)
+        self.assertGreater(len(self.raw), 8 * 1024 * 1024)
+        model = self.item(self.make_asset(self.owner, "dense-plate.stl"), 0)
+        with native_transport(SELECTION) as (receipt, _plate, native_output):
+            preview = self.client.post("/api/printing/slicer/cura-preview/", dict(
+                SELECTION, plate_objects=[model]), content_type="application/json")
+            self.assertEqual(preview.status_code, 422, preview.content[:400])
+            self.assertIn(b"8 MiB", preview.content)
+            job_id = self.create_and_start(plate_objects=[model], source_receipt=receipt)
+            result = process_queued_job(job_id)
+            self.assertEqual(result["status"], "completed", result)
+            asset = self.assert_library_roundtrip(job_id)
+            self.assertEqual(asset.metadata["cura_source_receipt"], receipt)
+            self.assertIn(b";MESH:input", native_output[-1])
+            with asset.file.open("rb") as saved:
+                self.assertIn(b";MESH:input", saved.read())
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
     @tag("signed_cura_nozzle_plate_controls")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_signed_nozzle_plate_controls_preview_and_private_reopen(self):

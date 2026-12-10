@@ -582,7 +582,10 @@ In the editor use **Change profiles**, select the imported profiles and click
 **Done**. The bed switches to the signed printer dimensions. Use normal **Slice**
 for a queue-qualified configuration and reopen the output in the private Library.
 Engine Installations only manages engines. Do not transmit the result to a printer
-as part of this check. Prepared-only preview does not create a SliceJob.
+as part of this check. Prepared-only preview does not create a SliceJob. Normal queued slicing applies
+the same live geometry and worker transfer budgets as other MakerVault engines;
+the 8 MiB diagnostic preview cap is not applied to ordinary queued geometry.
+Paint sidecars retain their separately validated format limits.
 
 The prepared lane sends up to 12 owned STL instances with distinct geometry.
 MakerVault bakes each model's current XY placement, rotation (including

@@ -274,7 +274,7 @@ def cura_offline_command(binary, workdir, resource_root, *,
                          settings=None, extra_models=(), extruder_count=1,
                          parent_hashes=None, extruder_settings=None,
                          loader_mode=None, library_hashes=None,
-                         mesh_settings=None, _preserve_placement=False, _first_tool=0, _infill_region_density=None):
+                         mesh_settings=None, _preserve_placement=False, _first_tool=0, _infill_region_density=None, _queued_job=False):
     """Prepare a single-model fixture command; does not execute anything.
 
     The expected hashes must originate from the installed, reviewed worker
@@ -290,7 +290,9 @@ def cura_offline_command(binary, workdir, resource_root, *,
         raise WorkerError("CuraEngine executable digest mismatch.")
     if not workdir.is_absolute() or workdir.is_symlink() or not workdir.is_dir():
         raise WorkerError("Cura offline scratch directory is invalid.")
-    model = _regular_file(workdir, "input.stl", MAX_MODEL_BYTES)
+    from .resource_budget import model_input_budget
+    model_limit = model_input_budget() if _queued_job else MAX_MODEL_BYTES
+    model = _regular_file(workdir, "input.stl", model_limit)
     try:
         validate_stl(model.read_bytes())
     except StlValidationError:
@@ -310,7 +312,7 @@ def cura_offline_command(binary, workdir, resource_root, *,
                 or not 0 <= entry[1] < extruder_count):
             raise WorkerError("Invalid Cura offline mesh assignment.")
         seen.add(entry[0])
-        candidate = _regular_file(workdir, entry[0], MAX_MODEL_BYTES)
+        candidate = _regular_file(workdir, entry[0], model_limit)
         try:
             validate_stl(candidate.read_bytes())
         except StlValidationError:
@@ -467,7 +469,7 @@ def run_cura_offline(binary, workdir, resource_root, *,
                      loader_mode=None, library_hashes=None,
                      mesh_settings=None, _preserve_placement=False, _first_tool=0,
                      _infill_region_density=None, timeout_seconds=DEFAULT_TIMEOUT_SECONDS,
-                     _runtime_lease_fd=None):
+                     _runtime_lease_fd=None, _queued_job=False):
     """Run only a manually provisioned, pinned CuraEngine offline fixture.
 
     The normal MakerVault authenticated service deliberately does not expose
@@ -482,7 +484,7 @@ def run_cura_offline(binary, workdir, resource_root, *,
         parent_hashes=parent_hashes, extruder_settings=extruder_settings,
         loader_mode=loader_mode, library_hashes=library_hashes,
         mesh_settings=mesh_settings, _preserve_placement=_preserve_placement, _first_tool=_first_tool,
-        _infill_region_density=_infill_region_density,
+        _infill_region_density=_infill_region_density, _queued_job=_queued_job,
     )
     scratch = Path(workdir)
     # Cura's native machine definitions inherit from definitions/, while
@@ -522,7 +524,8 @@ def run_cura_offline(binary, workdir, resource_root, *,
             raise WorkerError("CuraEngine offline slice timed out.") from None
         if proc.returncode != 0:
             raise WorkerError("CuraEngine offline slice failed.")
-        output = _regular_file(scratch, "output.gcode", MAX_GCODE_BYTES)
+        from .resource_budget import gcode_output_budget
+        output = _regular_file(scratch, "output.gcode", gcode_output_budget() if _queued_job else MAX_GCODE_BYTES)
         audit = audit_cura_offline_gcode(output)
         return {
             "status": "completed",

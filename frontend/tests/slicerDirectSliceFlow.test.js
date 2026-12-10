@@ -178,8 +178,17 @@ test("the Cura preview branch uses the active prepared plate without creating a 
   assert.match(scoped, /negative_cutter_limit/);
   assert.doesNotMatch(scoped.slice(scoped.indexOf('const result = await apiFetch("/api/printing/slicer/cura-preview/"')), /onOpenGcode|output_asset/);
   assert.match(source, /const displayedPlate = curaRecipe \? \{\s*\.\.\.curaRecipe\.bed/);
-  assert.match(prepare, /curaPreviewMode && !curaPreviewMode.queueAvailable \? "Slice Cura preview" : "Slice"/);
+  assert.match(prepare, /onClick=\{onSlice\}>Slice</);
   assert.match(prepare, /\(!curaPreviewMode \|\| curaPreviewMode.batchAvailable\) && sliceMenuOpen/);
+});
+
+test("Cura keeps shared Workbench action names and describes preview-only slices separately", () => {
+  const prepare = fs.readFileSync(path.join(root, "src/components/SlicerPrepareWorkspace.jsx"), "utf8");
+  assert.match(prepare, /<SlicerUiIcon name="others" \/> Change profiles/);
+  assert.match(prepare, /onClick=\{onSaveDraft\}[^>]*>Save draft</);
+  assert.match(prepare, /Save all plates as drafts/);
+  assert.match(prepare, /curaPreviewMode.queueAvailable\s*\? " Slices are saved to your private G-code Library\."\s*:\s*" Slice opens a temporary preview without saving G-code\."/);
+  assert.doesNotMatch(prepare, /Change Cura profiles|Save active Cura draft|Slice Cura preview/);
 });
 
 test("Cura requires an explicit tool for each model and both tools for a prime tower or standby", () => {
@@ -290,10 +299,10 @@ test("Cura validates and prepares every plate for one batch request", () => {
 });
 
 test("Cura explains and explicitly clears inherited directional flushing rather than translating it", () => {
-  assert.match(source, /if \(flushSettings\) \{\s*throw new Error\("Clear directional flushing for Cura/);
+  assert.match(source, /if \(flushSettings\) \{\s*throw new Error\("Clear directional flushing/);
   const workspace = fs.readFileSync(new URL("../src/components/SlicerPrepareWorkspace.jsx", import.meta.url), "utf8");
   assert.match(workspace, /curaPreviewMode && flushSettings/);
-  assert.match(workspace, /onFlushSettingsChange\?\.\(null\)\}>Clear directional flushing for Cura/);
+  assert.match(workspace, /onFlushSettingsChange\?\.\(null\)\}>Clear directional flushing</);
   assert.match(workspace, /activeEngine === "cura" \? <p>Cura uses native per-tool purge minimum/);
 });
 

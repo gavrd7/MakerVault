@@ -54,7 +54,7 @@ test("Cura uses the shared tower editor but keeps production placement untouched
   const workspace=readFileSync(new URL("../src/components/SlicerPrepareWorkspace.jsx",import.meta.url),"utf8");
   const workbench=readFileSync(new URL("../src/components/SlicerWorkbench.jsx",import.meta.url),"utf8");
   assert.match(workspace,/curaDual && curaPreviewMode.towerWidth/);
-  assert.match(workspace,/Prime tower \(Cura preview\)/);
+  assert.match(workspace,/Prime tower\{curaColourActive/);
   assert.match(workspace,/curaPreviewMode.towerEnabled && !primeTower/);
   assert.match(workbench,/curaTower\?\.enabled \? \{prime_tower: curaTower.position\}/);
   assert.match(workbench,/setCuraTowers\(restored\.tower \? \{\[activePlateId\]: \{enabled: true, position: restored\.tower\}\} : \{\}\)/);

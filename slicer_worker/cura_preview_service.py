@@ -9,7 +9,7 @@ from pathlib import Path
 import tempfile
 
 from backend.core.slicer_cura_preview_contract import (
-    MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_REQUEST_BYTES,
+    CURA_JOB_HEADER, CURA_JOB_WIRE_OVERHEAD, MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_REQUEST_BYTES,
     BRUSH_PLACED_SCOPE, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES, MAX_CURA_ROUNDED_CUTTER_FACES, MAX_CURA_INFILL_MODIFIER_FACES,
     OBJECT_WALL_SCOPE, NOZZLE_OBJECT_WALL_SCOPE, NOZZLE_OBJECT_INFILL_SCOPE, NOZZLE_OBJECT_SUPPORT_SCOPE, NOZZLE_OBJECT_FUZZY_SCOPE, validate_object_support, validate_object_fuzzy, validate_object_shells, validate_object_infill, validate_object_walls,
@@ -32,7 +32,7 @@ from .cura_qualified_runner import CuraAdaptiveProfileError, run_qualified_cura_
 from .engine_registry import ENGINE_STORE
 from .resource_budget import gcode_output_budget, model_input_budget
 from .runner import WorkerError
-from .stl_validation import validate_stl
+from .stl_validation import stl_triangle_budget, validate_stl
 
 _INFILL_SCOPES = {scope: mode for mode, scope in INFILL_BRUSH_SCOPES.items()}
 _NOZZLE_BRUSH_MODES = {scope: mode for mode, scope in NOZZLE_BRUSH_SCOPES.items()}
@@ -251,7 +251,7 @@ def _decode_brush_pair(paint, remaining):
     return tuple(pair), remaining
 
 
-def _slice(selection, receipt, stl):
+def _slice(selection, receipt, stl, *, queued=False):
     # This is a staging-only preview, not an admission path for massive or
     # remote-world CAD coordinates. Refuse them before launching the engine.
     placed = isinstance(stl, tuple)
@@ -287,6 +287,8 @@ def _slice(selection, receipt, stl):
     if dual:
         choices = {0: selection["material"], 1: selection["material_2"]}
         materials = {tool: choices[tool] for tool in set(selection["tools"])}
+    if queued and not placed:
+        raise WorkerError("A queued slice requires a prepared plate.")
     if not placed:
         validate_stl(stl, max_triangles=100_000, max_coordinate_mm=1000)
     with tempfile.TemporaryDirectory(prefix="makervault-cura-preview-") as tmp:
@@ -296,7 +298,8 @@ def _slice(selection, receipt, stl):
         report = run_qualified_cura_offline(
             ENGINE_STORE / "cura-versions", selection["version"], workdir,
             machine_id=selection["machine"], quality_path=selection["quality"],
-            material_paths=materials, timeout_seconds=45,
+            material_paths=materials, timeout_seconds=300 if queued else 45,
+            **({"_queued_face_limit": stl_triangle_budget()} if queued and not brush and not model_brushes else {}),
             **({"extruder_count": 2, "_placed_tools": tuple(selection["tools"]), "prime_tower": False}
                if dual else {}),
             _preview_receipt=receipt,
@@ -324,7 +327,9 @@ def _slice(selection, receipt, stl):
         path = workdir / "output.gcode"
         if path.is_symlink() or not path.is_file():
             raise WorkerError("Cura preview output is unavailable.")
-        limit = min(MAX_GCODE_BYTES, gcode_output_budget())
+        limit = gcode_output_budget()
+        if not queued:
+            limit = min(MAX_GCODE_BYTES, limit)
         with path.open("rb") as stream:
             gcode = stream.read(limit + 1)
         if len(gcode) > limit:
@@ -396,8 +401,16 @@ def serve_cura_preview(handler, slot):
         length = int(handler.headers.get("Content-Length", "0"))
     except ValueError:
         length = 0
-    model_limit = min(MAX_MODEL_BYTES, model_input_budget())
-    request_limit = min(MAX_REQUEST_BYTES, 4 * ((model_limit + 2) // 3) + 4096)
+    mode = handler.headers.get(CURA_JOB_HEADER, "")
+    if mode not in ("", "1"):
+        return handler._json(400, {"error": "Invalid Cura request mode."})
+    queued = mode == "1"
+    model_limit = model_input_budget()
+    if queued:
+        request_limit = 4 * ((model_limit + 2) // 3) + CURA_JOB_WIRE_OVERHEAD
+    else:
+        model_limit = min(MAX_MODEL_BYTES, model_limit)
+        request_limit = min(MAX_REQUEST_BYTES, 4 * ((model_limit + 2) // 3) + 4096)
     if not 0 < length <= request_limit:
         return handler._json(413, {"error": "Invalid or oversized Cura preview request."})
     if not slot.acquire(blocking=False):
@@ -408,7 +421,9 @@ def serve_cura_preview(handler, slot):
         if len(raw) != length:
             raise ValueError("Incomplete Cura preview request.")
         selection, receipt, stl = _decode(raw, model_limit)
-        return handler._json(200, _slice(selection, receipt, stl))
+        if queued and any(key in selection for key in ("_brush", "_two_brushes", "_multi_brushes", "_colour_pair")) and length > MAX_REQUEST_BYTES:
+            return handler._json(413, {"error": "Painted geometry exceeds its sidecar limit."})
+        return handler._json(200, _slice(selection, receipt, stl, **({"queued": True} if queued else {})))
     except CuraPlateProcessProfileError:
         return handler._json(422, {"reason": "cura-plate-process-profile"})
     except CuraExteriorSurfaceProfileError:

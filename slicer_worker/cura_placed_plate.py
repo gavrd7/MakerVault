@@ -362,12 +362,12 @@ def signed_cura_plate(runtime, version, machine, *, receipt=None):
 
 
 def native_placed_stl(plate, raw, *, remaining_faces=_MAX_FACES, xy_bounds=None,
-                      xyz_bounds=None, nonprinting=False):
+                      xyz_bounds=None, nonprinting=False, face_limit=_MAX_FACES):
     """Validate each baked object separately, then convert corner to Cura XY."""
     if not isinstance(raw, bytes) or len(raw) < 84:
         raise WorkerError("Cura needs prepared binary STL geometry.")
     faces = struct.unpack_from("<I", raw, 80)[0]
-    if not 0 < faces <= min(remaining_faces, _MAX_FACES) or len(raw) != 84 + faces * _FACET.size:
+    if not 0 < faces <= min(remaining_faces, face_limit) or len(raw) != 84 + faces * _FACET.size:
         raise WorkerError("The Cura preview plate exceeded its triangle budget.")
     result = bytearray(raw[:84])
     lower = [math.inf] * 3

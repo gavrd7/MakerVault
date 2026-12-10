@@ -13,7 +13,7 @@ from django.views.decorators.http import require_POST
 
 from .models import FileAsset
 from .slicer_cura_preview_contract import (
-    MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_RESPONSE_BYTES,
+    CURA_JOB_HEADER, CURA_JOB_WIRE_OVERHEAD, MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PLATE_MODELS, MAX_RESPONSE_BYTES,
     BRUSH_PLACED_SCOPE, COLOUR_INFILL_UNQUALIFIED, COLOUR_PLACED_SCOPE, COLOUR_PAIR_PLACED_SCOPE, CUTTER_PLACED_SCOPE, DUAL_PLACED_SCOPE, INFILL_PLACED_SCOPE,
     CURA_INFILL_MODIFIER_SHAPES, CURA_NEGATIVE_CUTTER_SHAPES, MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, NOZZLE_PLACED_SCOPE, NOZZLE_BRUSH_SCOPES, PLACED_SCOPE,
     OBJECT_WALL_SCOPE, NOZZLE_OBJECT_WALL_SCOPE, NOZZLE_OBJECT_INFILL_SCOPE, NOZZLE_OBJECT_SUPPORT_SCOPE, NOZZLE_OBJECT_FUZZY_SCOPE,
@@ -169,7 +169,7 @@ def _approved_plate(identity):
     return receipt, bed
 
 
-def _prepared_models(user, items, bed, *, dual=False, object_walls=None, object_infill=None, object_support=None, object_fuzzy=None, object_shells=None):
+def _prepared_models(user, items, bed, *, queued=False, dual=False, object_walls=None, object_infill=None, object_support=None, object_fuzzy=None, object_shells=None):
     from .slicer_api import _draft_plate_settings, _uuid
     from .slicer_mesh import inspect_stl
     from .slicer_placed_stl import build_placed_stl
@@ -213,19 +213,28 @@ def _prepared_models(user, items, bed, *, dual=False, object_walls=None, object_
     if len(assets) != len(set(ids)):
         raise ValueError("All models must be your own saved STL files.")
     checked = _draft_plate_settings(user, assets[ids[0]], {"plate_objects": items})["plate_objects"]
-    originals, sources, source_remaining, triangles = {}, [], MAX_MODEL_BYTES, 0
+    if queued:
+        from .slicer_resource_budget import input_model_budget, plate_triangle_budget, source_input_budget
+        model_budget = input_model_budget()
+        source_limit = source_input_budget(upper_cap=model_budget) if model_budget else 0
+        face_limit = min(plate_triangle_budget(), max(0, model_budget - 84 * len(items)) // 50)
+    else:
+        source_limit, face_limit = MAX_MODEL_BYTES, 100_000
+    originals, sources, source_remaining, triangles = {}, [], source_limit, 0
     for row, asset_id in zip(checked, ids):
         if asset_id not in originals:
             asset = assets[asset_id]
             if not asset.file or not 0 < asset.file.size <= source_remaining:
-                raise ValueError("The Cura preview plate exceeds its 8 MiB source limit.")
+                raise ValueError("The active plate exceeds the current slicing memory budget." if queued
+                                 else "The Cura preview plate exceeds its 8 MiB source limit.")
             raw = _read_owned_file(asset, user.id, source_remaining, "Cura preview STL")
             source_remaining -= len(raw)
             originals[asset_id] = (raw, inspect_stl(raw)["triangles"])
         raw, count = originals[asset_id]
         triangles += count
-        if triangles > 100_000:
-            raise ValueError("The Cura preview plate exceeds 100,000 triangles.")
+        if triangles > face_limit:
+            raise ValueError("The active plate exceeds the current slicing geometry budget." if queued
+                             else "The Cura preview plate exceeds 100,000 triangles.")
         # Geometry has no settings channel. Accepted per-model overrides
         # go separately to Cura, in exactly this same order.
         if fields:
@@ -612,8 +621,17 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
         if not 0 < len(uv) <= MAX_CURA_BRUSH_UV or not 0 < len(png) <= MAX_CURA_BRUSH_PNG:
             raise ValueError("The Cura brush preview exceeds its sidecar budget.")
         extra += (uv, png)
-    if placed and (not 1 <= len(raw) <= MAX_PLATE_MODELS or sum(map(len, (*raw, *extra))) > MAX_MODEL_BYTES):
-        raise ValueError("The prepared Cura preview exceeds its geometry budget.")
+    model_budget, output_budget, response_budget = MAX_MODEL_BYTES, MAX_GCODE_BYTES, MAX_RESPONSE_BYTES
+    if _return_gcode:
+        if not placed:
+            raise ValueError("A queued slice requires a prepared plate.")
+        from .slicer_resource_budget import gcode_transport_budget, input_model_budget
+        if brush is None:
+            model_budget = input_model_budget()
+        output_budget = gcode_transport_budget()
+        response_budget = 4 * ((output_budget + 2) // 3) + CURA_JOB_WIRE_OVERHEAD
+    if placed and (not 1 <= len(raw) <= MAX_PLATE_MODELS or sum(map(len, (*raw, *extra))) > model_budget):
+        raise ValueError("The prepared plate exceeds the current slicing geometry budget.")
     files = ({"models": [base64.b64encode(item).decode("ascii") for item in raw]}
              if placed else {"model": base64.b64encode(raw).decode("ascii")})
     if cutters:
@@ -645,11 +663,14 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     if model_adhesion is not None:
         payload["model_adhesion"] = model_adhesion
     with _session() as session, session.post(
-            url + PREVIEW_PATH, json=payload, headers={"Authorization": "Bearer " + token},
-            timeout=(3, 85), allow_redirects=False, stream=True) as response:
+            url + PREVIEW_PATH, json=payload, headers={
+                "Authorization": "Bearer " + token, **({CURA_JOB_HEADER: "1"} if _return_gcode else {}),
+            }, timeout=(3, 360 if _return_gcode else 85), allow_redirects=False, stream=True) as response:
+        if _return_gcode and response.status_code == 413:
+            raise ValueError("The active plate exceeds the slicer worker’s current input budget.")
         if response.status_code not in (200, 422):
             raise ValueError("The worker could not build this Cura preview.")
-        response_limit = MAX_RESPONSE_BYTES if response.status_code == 200 else 4096
+        response_limit = response_budget if response.status_code == 200 else 4096
         result = bytearray()
         for chunk in response.iter_content(65536):
             if len(result) + len(chunk) > response_limit:
@@ -701,7 +722,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             or data.get("receipt") != receipt
             or any(data.get(key) != value for key, value in selection.items())
             or not isinstance(data.get("gcode"), str)
-            or len(data["gcode"]) > 4 * ((MAX_GCODE_BYTES + 2) // 3)):
+            or len(data["gcode"]) > 4 * ((output_budget + 2) // 3)):
         raise ValueError("Invalid Cura preview result.")
     if nozzle and preview_nozzle_provenance(selection, data.get("nozzle")) != expected_nozzle:
         raise ValueError("The Cura worker returned a different signed nozzle recipe.")
@@ -721,7 +742,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     if model_adhesion is not None and data.get("model_adhesion") != model_adhesion:
         raise ValueError("The Cura worker did not confirm the requested model adhesion.")
     gcode = base64.b64decode(data["gcode"], validate=True)
-    if (not 0 < len(gcode) <= MAX_GCODE_BYTES or b"\0" in gcode
+    if (not 0 < len(gcode) <= output_budget or b"\0" in gcode
             or hashlib.sha256(gcode).hexdigest() != data.get("gcode_sha256")):
         raise ValueError("Cura preview output integrity check failed.")
     preview = generated_preview(gcode.decode("utf-8", errors="strict"))
@@ -746,7 +767,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
         if len(raw) > 1:
             walls = data.get("nozzle_model_wall_moves")
             if (not isinstance(walls, list) or len(walls) != len(raw) or any(
-                    type(count) is not int or not 3 <= count <= MAX_GCODE_BYTES for count in walls)):
+                    type(count) is not int or not 3 <= count <= output_budget for count in walls)):
                 raise ValueError("Cura did not confirm wall deposition on every prepared nozzle model.")
             preview["cura_nozzle_model_wall_moves"] = walls
     if cutters:
@@ -767,7 +788,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     if multi_brush:
         counts = data.get("painted_model_wall_moves")
         if not isinstance(counts, list) or len(counts) != len(raw) or any(
-                type(count) is not int or not 3 <= count <= MAX_GCODE_BYTES for count in counts):
+                type(count) is not int or not 3 <= count <= output_budget for count in counts):
             raise ValueError("Cura did not confirm wall deposition on every model of the painted plate.")
         preview["cura_painted_model_wall_moves"] = counts
     if colour_pair:
@@ -775,9 +796,9 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
         expects_t1 = brush[4] if len(brush) > 4 else tuple(uv is not None for uv, _ in pairs)
         if (not isinstance(per_model, list) or len(per_model) != len(raw)
                 or any(not isinstance(row, list) or len(row) != 2
-                       or type(row[0]) is not int or not 3 <= row[0] <= MAX_GCODE_BYTES
+                       or type(row[0]) is not int or not 3 <= row[0] <= output_budget
                        or type(row[1]) is not int
-                       or not (3 <= row[1] <= MAX_GCODE_BYTES if t1 else row[1] == 0)
+                       or not (3 <= row[1] <= output_budget if t1 else row[1] == 0)
                        for row, t1 in zip(per_model, expects_t1, strict=True))
                 or [sum(row) for row in per_model] != counts
                 or [sum(row[t] for row in per_model) for t in (0, 1)] != data.get("painted_tool_wall_moves")):
@@ -786,7 +807,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     if colour:
         counts = data.get("painted_tool_wall_moves")
         if not isinstance(counts, list) or len(counts) != 2 or any(
-                type(count) is not int or not 3 <= count <= MAX_GCODE_BYTES for count in counts):
+                type(count) is not int or not 3 <= count <= output_budget for count in counts):
             raise ValueError("Cura preview did not verify model deposition on both tools.")
         _normalize_cura_tool_offsets(preview, data.get("placed_tool_offsets"))
         preview["cura_painted_tool_walls"] = counts
@@ -795,7 +816,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     if "prime_tower" in selection:
         counts = data.get("prime_tower_evidence")
         if (not isinstance(counts, list) or len(counts) != 2 or any(
-                type(count) is not int or not 3 <= count <= MAX_GCODE_BYTES for count in counts)):
+                type(count) is not int or not 3 <= count <= output_budget for count in counts)):
             raise ValueError("Cura preview lacks verified prime tower deposition.")
         preview["cura_prime_tower_evidence"] = counts
     if _return_gcode:

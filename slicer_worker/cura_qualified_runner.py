@@ -70,7 +70,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                                _placed_models=None, _placed_tools=None,
                                _tool_standby=None, _placed_tower=None, _placed_cutters=(), _placed_infill=None, _placed_brush=None, _placed_colour=False,
                                _expected_infill_brush=None, _expected_cutter_brush=None, _placed_model_brushes=None,
-                               _expanded_model_brushes=False, _object_walls=None, _object_infill=None, _object_support=None, _object_fuzzy=None, _object_shells=None, _runtime_lease_fd=None):
+                               _expanded_model_brushes=False, _object_walls=None, _object_infill=None, _object_support=None, _object_fuzzy=None, _object_shells=None, _runtime_lease_fd=None, _queued_face_limit=None):
     """Slice a candidate fixture only when the store passes source admission.
 
     The version is selected by exact installed identity, not a binary path,
@@ -399,11 +399,12 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
             mesh_settings = {}
         bounds, model_xyz = [], []
         scratch = Path(scratch_root)
-        remaining = 100_000
+        face_limit = _queued_face_limit if _queued_face_limit is not None and _placed_brush is None and not model_brushes else 100_000
+        remaining = face_limit
         trailing = []
         for index, raw in enumerate(_placed_models):
             transformed, faces = native_placed_stl(
-                plate, raw, remaining_faces=remaining, xy_bounds=bounds if dual or model_brushes or _prepared_nozzle is True else None,
+                plate, raw, remaining_faces=remaining, face_limit=face_limit, xy_bounds=bounds if dual or model_brushes or _prepared_nozzle is True else None,
                 xyz_bounds=model_xyz if has_volumes else None,
             )
             remaining -= faces
@@ -564,7 +565,8 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
         fuzzy_skin=fuzzy_skin, adaptive_layers=adaptive_layers,
         adaptive_variation=adaptive_variation, adhesion=adhesion,
         prime_tower=prime_tower, prime_tower_xy=prime_tower_xy,
-        timeout_seconds=timeout_seconds, _runtime_lease_fd=_runtime_lease_fd, **bound_options,
+        timeout_seconds=timeout_seconds, _runtime_lease_fd=_runtime_lease_fd,
+        **({"_queued_job": True} if _queued_face_limit is not None else {}), **bound_options,
     )
     # Re-admit the exact runtime after slicing: fail if any source resource,
     # executable, library, provenance or independent qualification changed.

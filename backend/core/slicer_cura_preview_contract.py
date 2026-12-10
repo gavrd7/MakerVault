@@ -9,6 +9,10 @@ MAX_ARTWORK_SOURCE_BASE64 = 4 * ((MAX_ARTWORK_SOURCE_BYTES + 2) // 3)
 MAX_ARTWORK_REPLY = MAX_ARTWORK_SOURCE_BASE64 + 4096
 MAX_ARTWORK_PNG_BYTES = 512 * 1024
 
+# Keep interactive preview bounded. Authenticated queue processing uses the
+# same live input/output budgets as the other native engines.
+CURA_JOB_HEADER = "X-MakerVault-Cura-Job"
+CURA_JOB_WIRE_OVERHEAD = 64 * 1024
 MAX_MODEL_BYTES = 8 * 1024 * 1024
 MAX_GCODE_BYTES = 4 * 1024 * 1024
 MAX_PLATE_MODELS = 12

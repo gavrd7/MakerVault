@@ -257,7 +257,7 @@ def create_cura_draft(user, data):
     if painted:
         models, brush = _prepared_brush(user, rows, bed, intent, colour=colour, _seam_auto_supports=nozzle is not None)
     else:
-        models = _prepared_models(user, rows, bed, dual=dual, **process_settings)
+        models = _prepared_models(user, rows, bed, queued=True, dual=dual, **process_settings)
     volumes, modifiers = _prepare_job_volumes(
         data["plate_volumes"], rows, bed, brush_mode=intent["mode"] if intent is not None else None,
         automatic=intent["auto_supports"] if intent is not None else False,
@@ -554,7 +554,7 @@ def execute_cura_job(job):
         modifiers["brush"] = brush
     else:
         process_settings = {key: private[key] for key in ("object_walls", "object_infill", "object_support", "object_fuzzy", "object_shells") if key in private}
-        models = _prepared_models(job.owner, rows, bed, dual=dual, **process_settings)
+        models = _prepared_models(job.owner, rows, bed, queued=True, dual=dual, **process_settings)
         modifiers.update(process_settings)
     if _model_digests(models) != private["prepared_sha256"]:
         raise ValueError("A Cura source model changed; create a new slice.")
