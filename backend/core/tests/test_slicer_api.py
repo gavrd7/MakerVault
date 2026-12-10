@@ -65,6 +65,38 @@ class SliceJobApiTests(TestCase):
         # The temporary source remains private for any live unsaved editor session.
         self.assertNotIn(str(asset.pk), str(self.client.get("/api/files/").json()))
 
+    def test_large_ascii_stl_is_admitted_by_live_budget_not_32_mib(self):
+        from unittest.mock import patch
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        # Low geometric complexity can still have a large ASCII representation.
+        # Use ordinary bounded lines, not a huge facet count or parser shortcut.
+        blank = (b" " * 2047 + b"\n") * (16 * 1024 + 1)
+        stl = (b"solid large\n" + blank +
+               b"facet normal 0 0 1\nouter loop\nvertex 0 0 0\n"
+               b"vertex 10 0 0\nvertex 0 10 1\nendloop\nendfacet\nendsolid large\n")
+        self.assertGreater(len(stl), 32 * 1024 * 1024)
+        self.client.force_login(self.owner)
+        url = "/api/printing/slicer/meshes/temporary/"
+        with patch("core.slicer_resource_budget.resource_snapshot",
+                   return_value={"available_bytes": 1024 * 1024 * 1024}):
+            uploaded = self.client.post(url, {
+                "file": SimpleUploadedFile("Large.stl", stl, content_type="model/stl"),
+            })
+            self.assertEqual(uploaded.status_code, 201, uploaded.content)
+            asset = FileAsset.objects.get(pk=uploaded.json()["asset_id"])
+            self.assertEqual(asset.metadata["size_bytes"], len(stl))
+            self.assertTrue(asset.metadata["slicer_temporary"])
+            saved = self.post({**self.payload, "input_asset_id": str(asset.pk)})
+            self.assertEqual(saved.status_code, 201, saved.content)
+        with patch("core.slicer_resource_budget.resource_snapshot",
+                   return_value={"available_bytes": 512 * 1024 * 1024}):
+            rejected = self.client.post(url, {
+                "file": SimpleUploadedFile("TooLargeForHeadroom.stl", stl, content_type="model/stl"),
+            })
+            self.assertEqual(rejected.status_code, 400, rejected.content)
+            self.assertIn("available preparation memory", rejected.json()["error"])
+
     def test_multi_material_painted_plate_keeps_offline_flag_and_flush_settings(self):
         """One painted model using two filaments must not become a single-material job."""
         from core.slicer_api import _draft_plate_settings
