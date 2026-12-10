@@ -18,7 +18,7 @@ import threading
 from collections import deque
 
 from .resource_budget import model_input_budget, gcode_output_budget
-from .stl_validation import StlValidationError, validate_stl
+from .stl_validation import STL_CAPACITY_REASON, StlCapacityError, StlValidationError, validate_stl
 from .three_mf_validation import validate_worker_3mf
 from .headless_env import slicing_environment
 from .anycubic_display_runtime import (
@@ -348,6 +348,8 @@ def orca_command(binary: Path, workdir: Path, *,
     if not is_project:
         try:
             validate_stl(model.read_bytes())
+        except StlCapacityError as exc:
+            raise WorkerError(STL_CAPACITY_REASON) from exc
         except StlValidationError as exc:
             raise WorkerError("Input STL failed structural validation.") from exc
     profiles = [

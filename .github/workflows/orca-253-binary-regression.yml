@@ -81,6 +81,12 @@ jobs:
             --printer /tmp/mv-orca-253-k2/printer.json \
             --filament /tmp/mv-orca-253-k2/filament.json \
             --process /tmp/mv-orca-253-k2/process.json
+      - name: Slice the exact-size dense STL regression on Orca 2.5.3 with the K2 profile
+        run: |
+          python3 scripts/probe_orca_253_candidate.py \
+            --printer /tmp/mv-orca-253-k2/printer.json \
+            --filament /tmp/mv-orca-253-k2/filament.json \
+            --process /tmp/mv-orca-253-k2/process.json --dense-stl
       - name: Require distinct-colour K2 changeovers and native prime tower
         run: |
           python3 scripts/probe_orca_253_candidate.py \

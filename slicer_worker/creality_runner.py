@@ -17,7 +17,8 @@ from .runner import (
     DEFAULT_TIMEOUT_SECONDS, MAX_NATIVE_SLICE_TIMEOUT_SECONDS, MAX_GCODE_BYTES, MAX_MODEL_BYTES,
     MAX_PROFILE_BYTES, WorkerError, _regular_file, _output_path,
 )
-from .stl_validation import StlValidationError, validate_stl
+from .stl_validation import (MAX_STL_TRIANGLES, STL_CAPACITY_REASON, StlCapacityError,
+                             StlValidationError, validate_stl)
 from .three_mf_validation import validate_worker_3mf
 from .headless_env import slicing_environment
 from .orca_runner import NETWORK_KEYS, SCRIPT_KEYS
@@ -165,7 +166,9 @@ def creality_command(binary: Path, workdir: Path):
         validate_worker_3mf(model.read_bytes())
     else:
         try:
-            validate_stl(model.read_bytes(), max_triangles=1_500_000 if placed.exists() else 500_000)
+            validate_stl(model.read_bytes(), max_triangles=1_500_000 if placed.exists() else MAX_STL_TRIANGLES)
+        except StlCapacityError as exc:
+            raise WorkerError(STL_CAPACITY_REASON) from exc
         except StlValidationError as exc:
             raise WorkerError("Input STL failed structural validation.") from exc
     profiles = [

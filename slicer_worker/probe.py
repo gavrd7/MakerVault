@@ -38,6 +38,36 @@ GCODE_EXTRUSION = re.compile(
 )
 
 
+def fixture_dense_stl():
+    """Closed 20 mm cube tessellated to the staging regression's 671,544 facets."""
+    steps = (200, 234, 279)
+    count = 4 * (steps[0]*steps[1] + steps[1]*steps[2] + steps[2]*steps[0])
+    data = bytearray(84 + 50 * count)
+    data[:80] = b"MakerVault dense exact-size STL fixture".ljust(80, b" ")
+    struct.pack_into("<I", data, 80, count)
+    pack = struct.Struct("<12fH").pack_into
+    offset = 84
+    for axis in range(3):
+        u, v = (axis + 1) % 3, (axis + 2) % 3
+        for side in (0, 1):
+            normal = [0.0, 0.0, 0.0]
+            normal[axis] = 1.0 if side else -1.0
+            for i in range(steps[u]):
+                for j in range(steps[v]):
+                    points = []
+                    for du, dv in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                        point = [0.0, 0.0, 0.0]
+                        point[axis] = 20.0 * side
+                        point[u] = 20.0 * (i + du) / steps[u]
+                        point[v] = 20.0 * (j + dv) / steps[v]
+                        points.append(point)
+                    faces = ((0, 1, 2), (0, 2, 3)) if side else ((0, 2, 1), (0, 3, 2))
+                    for a, b, c in faces:
+                        pack(data, offset, *normal, *points[a], *points[b], *points[c], 0)
+                        offset += 50
+    return bytes(data)
+
+
 def fixture_stl():
     """Minimal non-planar binary tetrahedron with four triangle facets."""
     points = (
@@ -228,13 +258,15 @@ def _verify_two_native_object_effects(path, *, reverse=False):
             "left_moves": moves[0], "right_moves": moves[1]}
 
 
-def run_probe(*, engine, version, binary, printer, filament, process, timeout=120, model=None, expected_objects=1, expected_islands=1, experimental_all_plates=False, experimental_no_arrange=False, verify_object_effects=False, reverse_object_effects=False, second_filament=None, audit_changeovers=False, bambu_core_3mf=False):
+def run_probe(*, engine, version, binary, printer, filament, process, timeout=120, model=None, expected_objects=1, expected_islands=1, experimental_all_plates=False, experimental_no_arrange=False, verify_object_effects=False, reverse_object_effects=False, second_filament=None, audit_changeovers=False, bambu_core_3mf=False, dense_stl=False):
     """Run the *real* worker adapter with the *real* binary and report evidence.
 
     No mock success, no automatic deployment and no stored G-code artifact.
     """
     if engine not in ENGINES:
         raise WorkerError("Only approved candidate engine identifiers are supported by this probe.")
+    if dense_stl and (model is not None or bambu_core_3mf):
+        raise WorkerError("Dense STL is a standalone generated fixture.")
     if bambu_core_3mf and (engine != "bambustudio" or model is not None):
         raise WorkerError("Fixed Bambu 3MF fixture is only for Bambu with no external model.")
     if engine == "bambustudio" and (not isinstance(version, str) or not re.fullmatch(r"(?:[0-9]{2}\.){3}[0-9]{2}", version) or expected_objects != 1
@@ -284,7 +316,7 @@ def run_probe(*, engine, version, binary, printer, filament, process, timeout=12
     with tempfile.TemporaryDirectory(prefix="makervault-engine-probe-") as tmp:
         root = Path(tmp)
         (root / ("input.3mf" if model_bytes is not None else "input.stl")).write_bytes(
-            model_bytes if model_bytes is not None else fixture_stl())
+            model_bytes if model_bytes is not None else fixture_dense_stl() if dense_stl else fixture_stl())
         for name, data in inputs.items():
             (root / name).write_bytes(data)
         if (experimental_all_plates or experimental_no_arrange) and (engine != "orcaslicer" or model is None):
@@ -315,6 +347,7 @@ def run_probe(*, engine, version, binary, printer, filament, process, timeout=12
         "binary_sha256": binary_sha256,
         "fixture": ("makervault-bambu-core-3mf-v1" if bambu_core_3mf
                     else "makervault-two-object-3mf-v1" if model_bytes is not None
+                    else "makervault-dense-binary-stl-v1" if dense_stl
                     else "makervault-tetrahedron-binary-v1"),
         "object_count": expected_objects,
         "expected_geometry_islands": expected_islands,
@@ -336,6 +369,7 @@ def main(argv=None):
     parser.add_argument("--process", required=True)
     parser.add_argument("--timeout", type=int, default=120)
     parser.add_argument("--model", help="Optional real two-model MakerVault core 3MF fixture")
+    parser.add_argument("--dense-stl", action="store_true", help="Run the generated dense STL fixture")
     parser.add_argument("--bambu-core-3mf", action="store_true",
                         help="Generate fixed one-object Bambu 3MF offline fixture")
     parser.add_argument("--second-filament", help="Second ordered native filament preset (offline only)")
