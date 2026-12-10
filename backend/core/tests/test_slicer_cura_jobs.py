@@ -17,6 +17,7 @@ from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, tag
 
+from core.slicer_cura_preview_api import CuraQueuedGcode
 from core.models import CuraRuntimeGate, FileAsset, Printer, PrinterGcodeSubmission, SliceJob
 from core.printer_gcode_submission import GcodeSubmissionError, submit
 from core.slicer_execution import process_queued_job
@@ -259,6 +260,8 @@ class CuraJobTests(TestCase):
         result = self.client.get(preview_url)
         self.assertEqual(result.status_code, 200, result.content)
         self.assertIn("slicer_preview", json.dumps(result.json()))
+        if asset.metadata.get("cura_material_estimates", {}).get("filament_g") == 12.34:
+            self.assertEqual(result.json()["analysis"]["slicer_preview"]["filament_g"], 12.34)
         self.client.force_login(self.other)
         self.assertEqual(self.client.get(JOBS + job_id + "/").status_code, 404)
         self.assertEqual(self.client.get(preview_url).status_code, 404)
@@ -266,7 +269,7 @@ class CuraJobTests(TestCase):
         return asset
 
     @patch("core.slicer_cura_preview_api._approved_plate", return_value=(RECEIPT, BED))
-    @patch("core.slicer_cura_preview_api._preview_on_worker", return_value=GCODE)
+    @patch("core.slicer_cura_preview_api._preview_on_worker", return_value=CuraQueuedGcode(GCODE, None, {"filament_g": 12.34}))
     @patch("core.tasks.warm_gcode_preview_task.delay")
     def test_normal_queue_private_library_preview_and_no_printer_submission(self, warm, worker, plate):
         job_id = self.create_and_start()
@@ -5178,6 +5181,9 @@ class CuraJobTests(TestCase):
             generated = saved.read()
             self.assertIn(b";MESH:input", generated)
             self.assertIn(b";MESH:model_1", generated)
+        stats = self.client.get(f"/api/files/{asset.pk}/gcode/inspect/").json()["analysis"]["slicer_preview"]
+        for key in ("estimated_time_seconds", "filament_mm", "filament_cm3", "filament_g"):
+            self.assertGreater(stats[key], 0, key)
         if dual:
             self.assertEqual(generated, native_output[0])
             if tower:

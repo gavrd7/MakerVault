@@ -41,7 +41,7 @@ COPY docker/licenses/orca-dependency-notices/ /opt/makervault-slicer/licenses/or
 COPY docker/licenses/orca-blosc-1.17.0-LICENSE /opt/makervault-slicer/licenses/orca-blosc-1.17.0-LICENSE
 COPY --chown=10001:10001 slicer_worker/ /opt/makervault-slicer/slicer_worker/
 # Share only the pure Cura resource parsers, not Django or app credentials.
-COPY backend/core/slicer_cura_definitions.py backend/core/slicer_cura_resources.py backend/core/slicer_cura_material_settings.py backend/core/slicer_cura_settings_preview.py backend/core/slicer_cura_preview_contract.py /opt/makervault-slicer/backend/core/
+COPY backend/core/slicer_cura_definitions.py backend/core/slicer_cura_resources.py backend/core/slicer_cura_material_settings.py backend/core/slicer_cura_settings_preview.py backend/core/slicer_cura_preview_contract.py backend/core/slicer_cura_gcode_metadata.py /opt/makervault-slicer/backend/core/
 RUN python3 -m compileall -q /opt/makervault-slicer/slicer_worker && \
     test -f /opt/engines/manifest.json && \
     test -x /opt/engines/squashfs-root/AppRun && \

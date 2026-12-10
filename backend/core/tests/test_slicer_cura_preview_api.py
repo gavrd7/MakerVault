@@ -529,7 +529,7 @@ class CuraPreviewResultTests(SimpleTestCase):
             with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "different signed nozzle recipe"):
                 _preview_on_worker(recipe, "a" * 64, (STL,), expected_nozzle=nozzle, _return_gcode=True)
         response.iter_content.return_value = [json.dumps(dict(data, nozzle=nozzle)).encode()]
-        self.assertEqual(_preview_on_worker(recipe, "a" * 64, (STL,), expected_nozzle=nozzle, _return_gcode=True), raw)
+        self.assertEqual(_preview_on_worker(recipe, "a" * 64, (STL,), expected_nozzle=nozzle, _return_gcode=True).raw, raw)
         self.assertNotIn("expected_nozzle", connection.post.call_args.kwargs["json"])
 
     @patch("core.slicer_cura_preview_api.approved_worker_image")

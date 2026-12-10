@@ -1060,7 +1060,9 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
         if "material_bed_temperature" in values:
             beds.add(_profile_number(values["material_bed_temperature"], 0, 150))
         sources["materials"][tool] = {"resource": material_path, "sha256": index[material_path],
-                                       "exact_machine_match": material.exact_machine_match}
+                                       "exact_machine_match": material.exact_machine_match,
+                                       "diameter_mm": physical_diameter,
+                                       "density_g_cm3": material.generic_values.get("material_density")}
     if variant_path is not None or variant_quality_path is not None:
         global_settings, nozzle_settings, nozzle_source = _bind_nozzle_witness(
             resources, index, version, machine_id, trains, definitions, quality_path, quality,

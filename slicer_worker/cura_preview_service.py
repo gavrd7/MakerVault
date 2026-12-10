@@ -343,6 +343,10 @@ def _slice(selection, receipt, stl, *, queued=False):
             nozzle_provenance = {"nozzle": source}
             if len(stl) > 1:
                 nozzle_provenance["nozzle_model_wall_moves"] = report["nozzle_model_wall_moves"]
+        from backend.core.slicer_cura_gcode_metadata import native_cura_material_estimates
+        material_estimates = native_cura_material_estimates(
+            gcode, report.get("profile_sources", {}).get("materials", {}),
+        )
         return {
             "scope": (SUPPORT_CUTTER_WIRE_SCOPES[cutter_brush][bool(nozzle)] if cutter_brush in SUPPORT_CUTTER_WIRE_SCOPES
                       else NOZZLE_OBJECT_FUZZY_SCOPE if object_fuzzy is not None
@@ -380,6 +384,7 @@ def _slice(selection, receipt, stl, *, queued=False):
             **({"model_adhesion": report["nozzle_brush_adhesion"]} if nozzle_brush_adhesion is not None else {}),
             **nozzle_provenance, **selection, "receipt": receipt,
             **({"tool_standby": report["tool_standby"]} if "tool_standby" in selection else {}),
+            "material_estimates": material_estimates,
             "gcode_sha256": hashlib.sha256(gcode).hexdigest(),
             "gcode": base64.b64encode(gcode).decode("ascii"),
         }

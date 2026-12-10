@@ -5,6 +5,7 @@ import json
 import os
 import math
 import uuid
+from dataclasses import dataclass
 
 import requests
 from django.contrib.auth.decorators import login_required
@@ -28,7 +29,15 @@ from .slicer_cura_preview_contract import (
 from .slicer_engine_installer_client import installer_request
 from .slicer_execution import _read_owned_file, approved_worker_image
 from .slicer_preview import generated_preview
+from .slicer_cura_gcode_metadata import validated_cura_material_estimates
 from .slicer_worker_client import _session, worker_settings
+
+
+@dataclass(frozen=True)
+class CuraQueuedGcode:
+    raw: bytes
+    offsets: list | None
+    material_estimates: dict
 
 
 def _approved_receipt(version):
@@ -746,6 +755,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             or hashlib.sha256(gcode).hexdigest() != data.get("gcode_sha256")):
         raise ValueError("Cura preview output integrity check failed.")
     preview = generated_preview(gcode.decode("utf-8", errors="strict"))
+    material_estimates = validated_cura_material_estimates(data.get("material_estimates"))
+    preview.update({key: value for key, value in material_estimates.items() if preview[key] is None})
     if "tool_standby" in selection:
         preview["cura_tool_standby"] = preview_tool_standby(data["tool_standby"])
     if object_shells is not None:
@@ -822,7 +833,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
     if _return_gcode:
         if not preview["segment_count"]:
             raise ValueError("Cura returned no printable paths.")
-        return (gcode, data["placed_tool_offsets"]) if dual or colour else gcode
+        return CuraQueuedGcode(gcode, data["placed_tool_offsets"] if dual or colour else None, material_estimates)
     return preview
 
 

@@ -487,6 +487,12 @@ def inspect_asset(asset):
         else:
             from .slicer_preview import generated_preview
             report["slicer_preview"] = generated_preview(text)
+    if (asset.metadata or {}).get("cura_offline_native") is True and "slicer_preview" in report:
+        from .slicer_cura_gcode_metadata import validated_cura_material_estimates
+        stats = report["slicer_preview"]
+        for key, value in validated_cura_material_estimates(asset.metadata.get("cura_material_estimates")).items():
+            if stats.get(key) is None:
+                stats[key] = value
     preview = sample[:MAX_PREVIEW_BYTES].decode("utf-8", errors="replace")
     if len(sample) > MAX_PREVIEW_BYTES:
         preview = preview.rsplit("\n", 1)[0]

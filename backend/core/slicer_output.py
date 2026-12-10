@@ -86,7 +86,7 @@ def generated_slice_name(job):
 
 def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fallback=True,
                           cura_visualisation=None, cura_nozzle=None, cura_plate_controls=None, cura_model_adhesion=None,
-                          cura_tool_standby=None,
+                          cura_tool_standby=None, cura_material_estimates=None,
                           cura_object_walls=None, cura_object_infill=None, cura_object_support=None, cura_object_fuzzy=None, cura_object_shells=None):
     """Called by the approved worker dispatcher after a verified slice result.
 
@@ -211,6 +211,7 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                     "source_review": report.get("target_review", {}),
                     **({"cura_offline_native": True, "printer_submission_verified": False,
                         "cura_recipe": selection, "cura_source_receipt": provenance["receipt"],
+                        **({"cura_material_estimates": cura_material_estimates} if cura_material_estimates else {}),
                         **({"cura_nozzle": cura_nozzle} if cura_nozzle is not None else {}),
                         **({"cura_tool_standby": cura_tool_standby} if cura_tool_standby is not None else {}),
                         **({"cura_native_gcode_sha256": hashlib.sha256(original_raw).hexdigest()}
