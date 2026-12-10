@@ -131,7 +131,7 @@ def prepare_cura_brush_model(item, source, *, bed_width, bed_depth,
     clipped = native_combined_paint_triangles(
         triangles, paints.get("support_paint"), paints.get("seam_paint"),
         colour=colour, colour_tool_indices=colour_tool_indices, clipping_budget=_MAX_CLIP_VERTEX_PASSES,
-        omit_empty_faces=empty_faces,
+        omit_empty_faces=empty_faces, union_support_patches=True,
     )
     if not 1 <= len(clipped) <= face_budget:
         raise CuraPaintError("Cura brush tessellation exceeds the preview triangle budget.")

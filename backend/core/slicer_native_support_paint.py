@@ -207,11 +207,11 @@ PAINT_CHANNELS = (
 
 def native_combined_paint_triangles(triangles, support=None, seam=None, fuzzy=None, *,
                                     colour=None, colour_tool_indices=None, clipping_budget=None,
-                                    omit_empty_faces=()):
+                                    omit_empty_faces=(), union_support_patches=False):
     """Split each *original* STL facet once into disjoint cells carrying all
     native paint attributes. Overlap between different painting modes is legal;
-    overlap within one mode is rejected. No channel may silently disappear.
-    This path is intended only for offline Orca 2.5 testing.
+    overlap within one mode is rejected unless the caller opts into unioning
+    identical support instructions. Contradictory instructions still fail.
     """
     paints = (support, seam, fuzzy)
     active = [(kind, attribute, paint) for (kind, _field, attribute), paint
@@ -285,9 +285,9 @@ def native_combined_paint_triangles(triangles, support=None, seam=None, fuzzy=No
         cells = [(source, {})]
         for kind, attribute, _paint in active:
             patches = channel_faces[attribute].get(index, ())
-            # Paints within the same channel must not overlap, even though
-            # overlap across *different* channels is intentionally supported.
+            merge_support = union_support_patches and kind == "support"
             previous_patches = []
+            support_by_slot = ([], []) if merge_support else None
             for slot, polygon in patches:
                 cutter = [tuple(float(v) for v in point) for point in polygon]
                 if _dot(_normal(cutter[:3]), unit) < 0:
@@ -300,13 +300,20 @@ def native_combined_paint_triangles(triangles, support=None, seam=None, fuzzy=No
                             _minus(pt, source[i])), unit) >= -0.0001
                             for i in range(3)):
                         raise ValueError(kind + " patch lies outside its source face.")
-                for prev in previous_patches:
+                conflicts = support_by_slot[1 - slot] if merge_support else previous_patches
+                for prev in conflicts:
                     _outside, intersection = _pieces(prev, cutter, unit, charge_clip)
                     if intersection and _area(intersection, unit) > 1e-6:
                         raise ValueError("Overlapping " + kind + " patches must be resolved in the editor.")
-                previous_patches.append(cutter)
+                (support_by_slot[slot] if merge_support else previous_patches).append(cutter)
                 next_cells = []
                 for cell, attributes in cells:
+                    if merge_support and attributes.get(attribute) == ("4" if slot == 0 else "8"):
+                        # Already in the union, including any other channel tags.
+                        if charge_clip is not None:
+                            charge_clip(1)
+                        next_cells.append((cell, attributes))
+                        continue
                     outside, inside = _pieces(cell, cutter, unit, charge_clip)
                     next_cells.extend((part, attributes) for part in outside)
                     if inside:

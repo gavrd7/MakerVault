@@ -72,6 +72,27 @@ class CuraBrushRegionsTests(TestCase):
         self.assertAlmostEqual(total_area, 64)
         self.assertAlmostEqual(painted_area, 8)
 
+    def test_support_strokes_with_the_same_instruction_cover_their_union(self):
+        paint = self.paint()
+        patches = paint["regions"][0]["patches"]
+        patches.append({"face": 0, "polygon": [[-1., -2., 0.], [1., -2., 0.], [-1., 0., 0.]]})
+        result = self.prepare(support_paint=paint)
+        triangles = list(_triangles(result.stl))
+        uv = struct.iter_unpack("<6f", result.uv[4:])
+        with Image.open(BytesIO(result.png)) as image:
+            painted = sum(
+                _area(face, (0, 0, 1))
+                for face, xy in zip(triangles, uv, strict=True)
+                if image.getpixel((int(sum(xy[::2]) / 3 * image.width),
+                                   int(sum(xy[1::2]) / 3 * image.height)))[2] == 32
+            )
+        self.assertAlmostEqual(painted, 14)  # Union 3.5 mm², then 200% linear scale.
+        self.assertAlmostEqual(sum(_area(face, (0, 0, 1)) for face in triangles), 64)
+
+        paint["regions"].append({"slot": 1, "patches": [patches.pop()]})
+        with self.assertRaisesRegex(ValueError, "Overlapping support"):
+            self.prepare(support_paint=paint)
+
     def test_large_ascii_source_keeps_the_same_bounded_mesh_and_sidecars(self):
         binary = self.prepare(support_paint=self.paint())
         # STL allows extra whitespace. Growing only the source representation
@@ -116,17 +137,19 @@ class CuraBrushRegionsTests(TestCase):
                 self.prepare(support_paint=self.paint())
             inspect.assert_not_called()
 
-    def test_stale_outside_and_over_complex_patches_fail_closed(self):
+    def test_stale_and_outside_patches_fail_closed(self):
         with self.assertRaisesRegex(ValueError, "fingerprint"):
             self.prepare(support_paint={**self.paint(), "signature": "2:1111"})
         outside = self.paint()
         outside["regions"][0]["patches"][0]["polygon"][0][2] = 0.25
         with self.assertRaisesRegex(ValueError, "coplanar"):
             self.prepare(seam_paint=outside)
-        complex_paint = self.paint()
-        complex_paint["regions"][0]["patches"] *= 65
-        with self.assertRaisesRegex(ValueError, "Overlapping support patches"):
-            self.prepare(support_paint=complex_paint)
+
+    def test_repeated_identical_support_does_not_add_geometry(self):
+        single = self.prepare(support_paint=self.paint())
+        repeated = self.paint()
+        repeated["regions"][0]["patches"] *= 65
+        self.assertEqual(self.prepare(support_paint=repeated), single)
 
     def test_many_small_disjoint_regions_on_one_face_preserve_paint(self):
         paint = self.paint()

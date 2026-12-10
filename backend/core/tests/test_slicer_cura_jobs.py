@@ -964,11 +964,21 @@ class CuraJobTests(TestCase):
         local = [[(x - 10, y - 32.5, z) for x, y, z in tri]
                  for tri in _triangles(self.raw, inspected_format="binary")]
         asset = self.make_asset(self.owner, "dense-painted-overhang.stl")
+        first = 1 + 12 * n * n
+        patches = [
+            {"face": i, "polygon": [list(p) for p in local[i]]}
+            for i in range(first, 1 + 14 * n * n)
+        ]
+        # Repeat part of a stroke on already-painted facets, as can happen
+        # in a saved dense mask. The enclosed overlap must not add geometry.
+        for i in range(first, first + 24):
+            a, b, c = local[i]
+            patches.append({"face": i, "polygon": [
+                list(a), [(x + y) / 2 for x, y in zip(a, b)],
+                [(x + y) / 2 for x, y in zip(a, c)],
+            ]})
         painted = store_paint(self.owner, asset.pk, {"support_paint": {
-            "version": 2, "signature": _fingerprint(local), "regions": [{"slot": 0, "patches": [
-                {"face": i, "polygon": [list(p) for p in local[i]]}
-                for i in range(1 + 12 * n * n, 1 + 14 * n * n)
-            ]}],
+            "version": 2, "signature": _fingerprint(local), "regions": [{"slot": 0, "patches": patches}],
         }})
         del local
         recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL,
