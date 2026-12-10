@@ -42,6 +42,36 @@ def _unique_json_object(pairs):
     return result
 
 
+# Anycubic profiles come from the exact verified installed package, not a
+# public Git tag. The authenticated installer catalogue is its install source.
+_ANYCUBIC = "anycubicslicernext"
+_ANYCUBIC_VERSION = re.compile(r"[0-9]+(?:\.[0-9]+){3}")
+_RELEASE_DIGEST = re.compile(r"[a-f0-9]{64}")
+
+
+def _anycubic_release_identity(version, digest):
+    return (isinstance(version, str) and len(version) <= 80
+            and _ANYCUBIC_VERSION.fullmatch(version) is not None
+            and isinstance(digest, str) and _RELEASE_DIGEST.fullmatch(digest) is not None)
+
+
+def _approved_anycubic_release(row):
+    if (not isinstance(row, dict) or row.get("engine") != _ANYCUBIC
+            or not _anycubic_release_identity(row.get("version"), row.get("bundle_sha256"))
+            or row.get("architecture") != "linux/amd64"):
+        return False
+    return (row.get("source") == "official-anycubic-apt"
+            or (row.get("source") == "community-anycubic-appimage"
+                and row.get("distribution_reviewed") is True
+                and row.get("runtime_approved") is False))
+
+
+def _release_has_profile_source(row):
+    if row.get("engine") == _ANYCUBIC:
+        return _approved_anycubic_release(row)
+    return _catalogue_available(row["engine"], row["version"])
+
+
 ACTIVE = ("queued", "downloading", "verifying", "staged", "activating")
 
 
@@ -173,7 +203,7 @@ def engine_operations(request):
         releases = [row for row in releases if isinstance(row, dict)
                     and isinstance(row.get("engine"), str)
                     and isinstance(row.get("version"), str)
-                    and _catalogue_available(row["engine"], row["version"])] if isinstance(releases, list) else []
+                    and _release_has_profile_source(row)] if isinstance(releases, list) else []
         return JsonResponse({
             "approved_releases": releases,
             "installed_versions": installed if isinstance(installed, dict) else {},
@@ -198,7 +228,7 @@ def engine_operations(request):
             "cura_preview_slice_allowed": bool(request.user.is_superuser and
                 os.environ.get("MAKERVAULT_CURA_PREVIEW_SLICING") == "1"),
             "rollback_available": bool(connected and rollback_available),
-            "installation_note": "Downloads and integrity checks run automatically. New installations and updates require a matching reviewed official profile catalogue.",
+            "installation_note": "Downloads and integrity checks run automatically. New installations and updates require a matching reviewed profile source.",
         })
 
     if len(request.body) > 2048:
@@ -264,8 +294,22 @@ def engine_operations(request):
         return JsonResponse({"error": "Unsupported slicing engine."}, status=400)
     if not enabled:
         return JsonResponse({"error": "Engine installer is not configured."}, status=503)
-    if not cura_preview and action in {"install", "update"} and not _catalogue_available(engine, version):
-        return JsonResponse({"error": "This engine release has no matching reviewed official profile catalogue yet."}, status=409)
+    if not cura_preview and action in {"install", "update"}:
+        if engine == _ANYCUBIC:
+            if not _anycubic_release_identity(version, digest):
+                return JsonResponse({"error": "Invalid Anycubic release selection."}, status=400)
+            try:
+                catalogue = installer_request("GET", "/catalog")
+                candidates = catalogue.get("releases") if isinstance(catalogue, dict) else None
+            except EngineInstallerUnavailable:
+                candidates = None
+            if not isinstance(candidates, list):
+                return JsonResponse({"error": "The installer release catalogue is unavailable."}, status=503)
+            if not any(_approved_anycubic_release(row) and row["version"] == version
+                       and row["bundle_sha256"] == digest for row in candidates):
+                return JsonResponse({"error": "This Anycubic release is no longer in the installer catalogue. Refresh and choose an approved release."}, status=409)
+        elif not _catalogue_available(engine, version):
+            return JsonResponse({"error": "This engine release has no matching reviewed official profile catalogue yet."}, status=409)
     if SliceJob.objects.filter(status__in=("queued", "running")).exists():
         return JsonResponse({"error": "Please finish active slicing jobs first."}, status=409)
 
