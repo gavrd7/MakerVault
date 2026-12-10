@@ -171,6 +171,7 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
   if (objectWalls !== null) {
     const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
     if (await settings.isVisible()) await settings.click();
+    await page.getByRole("group", {name: "Setting scope"}).getByRole("button", {name: "Object", exact: true}).click();
     await selectCuraSettingsGroup(page, "Strength");
     const count = page.getByRole("combobox", {name: /^Wall loops ·/}).last();
     await count.selectOption(String(objectWalls));
@@ -196,6 +197,7 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
   if (plateControls) {
     const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
     if (await settings.isVisible()) await settings.click();
+    await page.getByRole("group", {name: "Setting scope"}).getByRole("button", {name: "Global", exact: true}).click();
     if ("adaptive_layers" in plateControls) {
       await selectCuraSettingsGroup(page, "Quality");
       await page.getByLabel("Automatic adaptive layers").setChecked(plateControls.adaptive_layers);
@@ -330,6 +332,7 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
   if (objectWalls !== null) {
     const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
     if (await settings.isVisible()) await settings.click();
+    await page.getByRole("group", {name: "Setting scope"}).getByRole("button", {name: "Object", exact: true}).click();
     await selectCuraSettingsGroup(page, "Strength");
     const count = page.getByRole("combobox", {name: /^Wall loops ·/}).last();
     assert.equal(await count.inputValue(), String(objectWalls));
@@ -353,6 +356,7 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
   if (plateControls) {
     const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
     if (await settings.isVisible()) await settings.click();
+    await page.getByRole("group", {name: "Setting scope"}).getByRole("button", {name: "Global", exact: true}).click();
     await selectCuraSettingsGroup(page, "Supports");
     assert.equal(await page.getByLabel("Model adhesion").inputValue(), plateControls.adhesion);
     for (const [key, name] of [["top_surface_pattern", "Top surface pattern"], ["bottom_surface_pattern", "Bottom surface pattern"]]) {
@@ -632,6 +636,11 @@ async function exercise(browser, origin, viewport, mobile) {
     await page.getByText("Saved signed Cura profiles restored. Review the plate before slicing.", {exact: true}).waitFor();
     const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
     if (await settings.isVisible()) await settings.click();
+    await page.getByRole("button", {name: "Expand settings", exact: true}).click();
+    const expanded = page.getByRole("dialog", {name: "Expanded print settings"});
+    await expanded.getByRole("group", {name: "Setting scope"}).getByRole("button", {name: "Global", exact: true}).waitFor();
+    await expanded.getByRole("button", {name: "Close expanded settings", exact: true}).click();
+    await expanded.waitFor({state: "hidden"});
     await selectCuraSettingsGroup(page, "Strength");
     const strength = page.getByRole("region", {name: "Strength native process controls"});
     assert.equal(await strength.getByRole("spinbutton", {name: "Plate wall loops", exact: true}).isDisabled(), true);

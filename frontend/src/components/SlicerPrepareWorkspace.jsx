@@ -1673,6 +1673,21 @@ export default function SlicerPrepareWorkspace({
     return () => observer.disconnect();
   }, []);
 
+  const settingsScopeNavigation = (
+    <div className="slicerPrepareScopes" role="group" aria-label="Setting scope">
+          <button type="button" className={scope === "global" ? "selected" : ""}
+            aria-pressed={scope === "global"} onClick={() => setScope("global")}>Global</button>
+          <button type="button" className={scope === "objects" ? "selected" : ""}
+            aria-pressed={scope === "objects"} onClick={() => setScope("objects")}>Object</button>
+        </div>
+  );
+  const expandSettingsAction = (
+    <button className="slicerExpandSettingsAction" type="button"
+            aria-haspopup="dialog" aria-expanded={settingsExpanded}
+            onClick={() => setSettingsExpanded(current => !current)}>
+            {settingsExpanded ? "Close expanded settings" : "Expand settings"}
+          </button>
+  );
   const settingsCategories = (
     <nav aria-label="Process settings groups">
           {GROUPS.map(([name, icon]) => <button key={name} type="button"
@@ -1681,9 +1696,9 @@ export default function SlicerPrepareWorkspace({
         </nav>
   );
   const settingsPanel = curaPreviewMode ? (
-    <aside id="slicer-prepare-settings" className="slicerPrepareSettings" aria-label="Signed Cura profiles">
+    <aside id="slicer-prepare-settings" className={"slicerPrepareSettings" + (settingsExpanded ? " slicerPrepareSettingsExpanded" : "")} aria-label="Signed Cura profiles">
       <div className="slicerSettingsPanelHeader"><div><h4>Print settings</h4>
-        <small>Selected profiles are read-only here.</small></div></div>
+        <small>Settings change only this draft. The original profile is unchanged.</small></div></div>
       <div className="slicerProcessQuickSelect">
         <strong>Quality</strong><span>{curaPreviewMode.qualityLabel}</span>
         {curaPreviewMode.nozzle && <><strong>Signed nozzle</strong><span>{curaPreviewMode.nozzle.diameter_mm} mm</span></>}
@@ -1695,10 +1710,13 @@ export default function SlicerPrepareWorkspace({
         {curaDual && <><strong>T1 material</strong><span>{curaPreviewMode.material2Label}</span></>}
         <small>Edits for other slicer engines do not apply here.</small>
       </div>
+      {settingsScopeNavigation}
       {settingsCategories}
       <h4>{group}</h4>
+      <div className="slicerSettingsSearchRow">{expandSettingsAction}</div>
       <section aria-label={group + " native process controls"} className="slicerNativeSettingsFields">
       <div className="slicerNativeSettingSection">
+        {!editingObject && <>
         {group === "Supports" && <>
         {curaColourActive && curaPreviewMode.brushModes?.includes("support") && <small>
           For colour and support together, use the same material profile on T0 and T1. Supports use T0. {(objects.length > 1
@@ -1853,7 +1871,10 @@ export default function SlicerPrepareWorkspace({
           <small>Cura chooses one geometry-driven layer schedule for the whole plate. This does not use per-model layer bands.</small>
           {curaPreviewMode.adaptiveBlocked && <small>Turn off adaptive layers to use this plate configuration.</small>}
         </>}
-        {((group === "Strength" && (curaPreviewMode.objectWallAvailable || objects.some(object =>
+        </>}
+        {editingObject && !["Strength", "Supports", "Others"].includes(group) &&
+          <p>No object settings in this category for the selected engine.</p>}
+        {editingObject && ((group === "Strength" && (curaPreviewMode.objectWallAvailable || objects.some(object =>
           object.process_overrides?.wall_loops != null || object.process_overrides?.sparse_infill_density != null ||
           object.process_overrides?.top_shell_layers != null || object.process_overrides?.bottom_shell_layers != null))) ||
           (group === "Supports" && (curaPreviewMode.objectSupportAvailable || objects.some(object => object.process_overrides?.enable_support != null))) ||
@@ -1969,12 +1990,7 @@ export default function SlicerPrepareWorkspace({
             ? Object.keys(processOverrides).length + " unsaved setting change(s) from " + (selectedProfiles?.process || "selected profile")
             : "Showing the selected native process preset without overrides."}</small>
         </div>
-        <div className="slicerPrepareScopes" role="group" aria-label="Setting scope">
-          <button type="button" className={scope === "global" ? "selected" : ""}
-            aria-pressed={scope === "global"} onClick={() => setScope("global")}>Global</button>
-          <button type="button" className={scope === "objects" ? "selected" : ""}
-            aria-pressed={scope === "objects"} onClick={() => setScope("objects")}>Object</button>
-        </div>
+        {settingsScopeNavigation}
         {settingsCategories}
         <h4>{settingsSearch.trim() ? "Search results" : group}</h4>
         <div className="slicerSettingsSearchRow">
@@ -1992,11 +2008,7 @@ export default function SlicerPrepareWorkspace({
               <option value="expert">Expert</option>
             </select>
           </label>
-          <button className="slicerExpandSettingsAction" type="button"
-            aria-haspopup="dialog" aria-expanded={settingsExpanded}
-            onClick={() => setSettingsExpanded(current => !current)}>
-            {settingsExpanded ? "Close expanded settings" : "Expand settings"}
-          </button>
+          {expandSettingsAction}
         </div>
         {editingObject && <div className="slicerObjectSettingsInfo">
           <label htmlFor="slicer-object-settings-instance">Selected object</label>
@@ -3211,7 +3223,7 @@ export default function SlicerPrepareWorkspace({
           onMeasureFinish={() => setMeasurementVisible(false)}
           onExitToolMode={() => setToolMode("select")} />}
       </div>
-      {settingsExpanded && !curaPreviewMode ? createPortal(
+      {settingsExpanded && !curaProjectPending ? createPortal(
         <div className="slicerSettingsModalBackdrop" role="presentation"
           onMouseDown={event => {
             if (event.target === event.currentTarget) setSettingsExpanded(false);
