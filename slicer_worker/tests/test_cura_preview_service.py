@@ -209,31 +209,6 @@ class CuraPreviewTransportTests(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 preview._decode(json.dumps(dict(request, **changes)).encode(), preview.MAX_MODEL_BYTES)
 
-    def test_qualified_cutter_atlas_cannot_cross_polarity_scopes(self):
-        from backend.core.slicer_cura_brush_regions import prepare_cura_brush_model
-        from backend.core.slicer_cura_negative import cura_cutter_stls
-        from scripts.check_cura_brush_preview import POSITION, _brush, _cantilever, _stl
-        from slicer_worker.cura_brush_sidecars import validate_support_cutter
-
-        faces = _cantilever()
-        cutter, = cura_cutter_stls([{
-            "kind": "negative", "shape": "box", "coordinate_space": "world",
-            "x_mm": POSITION["x_mm"] - 7, "y_mm": POSITION["y_mm"], "z_mm": 4,
-            "width_mm": 3, "depth_mm": 8, "height_mm": 6, "settings": {},
-            "rotation_xyz_deg": [0, 0, 0], "scale_xyz_percent": [100, 100, 100],
-        }], (235, 235))
-        for slot, matching, mismatched in ((0, "auto_enforcer", "auto_blocker"),
-                                           (1, "auto_blocker", "auto_enforcer")):
-            with self.subTest(slot=slot):
-                result = prepare_cura_brush_model(
-                    {**POSITION, "support_paint": _brush(faces, {slot: (12, 13)})},
-                    _stl(faces), bed_width=235, bed_depth=235, tool_count=1, base_tool=0,
-                )
-                pair = (result.stl, result.uv, result.png, cutter)
-                self.assertEqual(validate_support_cutter(*pair, automatic=True), matching)
-                with self.assertRaisesRegex(ValueError, "does not match the saved cutter scope"):
-                    validate_support_cutter(*pair, automatic=True, expected_mode=mismatched)
-
     def test_explicit_nozzle_manual_support_cutter_binds_both_variant_resources(self):
         request = {key: value for key, value in WIRE.items() if key != "model"}
         request.update(scope=preview.NOZZLE_SUPPORT_CUTTER_SCOPE, models=[WIRE["model"]],

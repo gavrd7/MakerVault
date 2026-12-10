@@ -3,7 +3,7 @@ import struct
 import unittest
 import zlib
 
-from slicer_worker.cura_brush_sidecars import validate_cura_brush_pair
+from slicer_worker.cura_brush_sidecars import validate_cura_brush_pair, validate_support_cutter
 from slicer_worker.runner import WorkerError
 
 
@@ -27,6 +27,31 @@ class CuraBrushSidecarTests(unittest.TestCase):
     def test_validates_exact_dimensions_and_single_mode(self):
         self.assertEqual(validate_cura_brush_pair(self.raw, self.uv, _png()), "seam")
         self.assertEqual(validate_cura_brush_pair(self.raw, self.uv, _png(mapping=b'{"support":[5,6]}')), "support")
+
+    def test_qualified_cutter_atlas_cannot_cross_polarity_scopes(self):
+        # The stand-alone worker intentionally has no Pillow or Django. Use
+        # canonical binary STL, UV and PNG bytes, not the app's atlas encoder.
+        def binary_stl(triangles):
+            return bytes(80) + struct.pack("<I", len(triangles)) + b"".join(
+                struct.pack("<12fH", 0, 0, 0, *(value for point in face for value in point), 0)
+                for face in triangles
+            )
+
+        model = binary_stl([((0, 0, 0), (1, 0, 0), (0, 1, 0))])
+        corners = ((10, 0, 0), (11, 0, 0), (11, 1, 0), (10, 1, 0),
+                   (10, 0, 1), (11, 0, 1), (11, 1, 1), (10, 1, 1))
+        faces = ((0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7),
+                 (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5),
+                 (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7))
+        cutter = binary_stl([tuple(corners[i] for i in face) for face in faces])
+        for value, matching, mismatched in ((32, "auto_enforcer", "auto_blocker"),
+                                            (64, "auto_blocker", "auto_enforcer")):
+            with self.subTest(value=value):
+                atlas = _png(mapping=b'{"support":[5,6]}', pixels=(b"\0" + bytes((0, 0, value)) * 4) * 4)
+                pair = (model, self.uv, atlas, cutter)
+                self.assertEqual(validate_support_cutter(*pair, automatic=True, expected_mode=matching), matching)
+                with self.assertRaisesRegex(ValueError, "does not match the saved cutter scope"):
+                    validate_support_cutter(*pair, automatic=True, expected_mode=mismatched)
 
     def test_colour_restricts_filtered_atlas_to_t0_and_t1(self):
         header = b'{"extruder":[0,4]}'
