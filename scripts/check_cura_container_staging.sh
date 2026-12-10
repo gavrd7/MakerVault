@@ -32,10 +32,26 @@ browser_cases=(
   desktop-archive:test_desktop_project_archive
   mobile-mixed-seam:test_mobile_mixed_painted_and_plain_plate
 )
-if [[ ${1-} == --list-browser-scenarios ]]; then
+if (( $# < 1 || $# > 2 )); then
+  echo "Usage: $0 {qualified-cura-versions-directory|--list-browser-scenarios} [all|1|2]" >&2
+  exit 2
+fi
+shard=${2-all}
+mid=$(( (${#browser_cases[@]} + 1) / 2 ))
+queue_tests=(core.tests.test_cura_container_staging)
+case "$shard" in
+  all) ;;
+  1) browser_cases=("${browser_cases[@]:0:mid}") ;;
+  2) browser_cases=("${browser_cases[@]:mid}"); queue_tests=() ;;
+  *) echo "Unknown Cura browser shard: $shard" >&2; exit 2 ;;
+esac
+test "${#browser_cases[@]}" -gt 0
+if [[ $1 == --list-browser-scenarios ]]; then
   printf '%s\n' "${browser_cases[@]%%:*}"
   exit 0
 fi
+printf 'Cura browser shard: %s (%d scenarios, %d dedicated queue suites)\n' \
+  "$shard" "${#browser_cases[@]}" "${#queue_tests[@]}"
 browser_tests=()
 for case_spec in "${browser_cases[@]}"; do
   browser_tests+=("core.tests.test_slicer_cura_browser.CuraLiveBrowserTests.${case_spec#*:}")
@@ -146,7 +162,7 @@ docker run -d --name "$app" --network "$network" --user 911:911 --entrypoint pyt
   -e MAKERVAULT_SLICER_INSTALLER_URL=http://makervault-slicer:8091 -e MAKERVAULT_SLICER_INSTALLER_TOKEN \
   -e MAKERVAULT_CURA_PREVIEW_SLICING=1 -e MAKERVAULT_CURA_OFFLINE_JOBS=1 \
   -e MAKERVAULT_CURA_CONTAINER_ACCEPTANCE=1 -e MAKERVAULT_CURA_CONTAINER_RECEIPT="$receipt" \
-  "$prefix-app:ci" /app/backend/manage.py test core.tests.test_cura_container_staging \
+  "$prefix-app:ci" /app/backend/manage.py test "${queue_tests[@]}" \
     "${browser_tests[@]}" --noinput -v 2 >/dev/null
 
 # Browser joins only the app's network namespace, so Vite and the Django

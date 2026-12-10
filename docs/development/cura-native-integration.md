@@ -1275,10 +1275,14 @@ No upload or printer start is part of this check.
 
 ### Matched container queue and browser qualification
 
-The signed qualification workflow also runs
-`bash scripts/check_cura_container_staging.sh /absolute/cura-versions`
-with the already verified 5.14.0 candidate. Use a disposable Docker
-runner from the repository checkout. The script builds both candidate
+The signed qualification workflow runs matched-container tests in two
+independent lanes, separate from the native CLI witnesses. The first
+lane runs the dedicated queue check; the two lanes together run the full
+desktop and mobile browser list. Each lane builds its own images and
+stages the same signed 5.14.0 version. Run the entire test locally with
+`bash scripts/check_cura_container_staging.sh /absolute/cura-versions`,
+or pass `1` or `2` as the second argument for one shard. Use a disposable
+Docker runner from the repository checkout. The script builds both candidate
 images from that checkout and pins the app to the actual local worker
 image ID. It starts a fresh internal network, PostgreSQL, Redis and the
 production combined slicer with distinct worker and installer UIDs. The
