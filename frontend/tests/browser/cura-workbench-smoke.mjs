@@ -67,6 +67,20 @@ const engine = {key: "cura", label: "UltiMaker Cura", available: false,
   cura_installed_versions: [version], cura_selected_version: version};
 const approved = {version, status: "baseline_qualified", candidate_only: true, source_receipt_sha256: receipt};
 
+async function selectCuraSettingsGroup(page, name) {
+  await page.getByRole("navigation", {name: "Process settings groups"})
+    .getByRole("button", {name, exact: true}).click();
+  await page.getByRole("region", {name: name + " native process controls"}).waitFor();
+}
+
+function curaInputGroup(key) {
+  if (["wall_loops", "sparse_infill_density", "top_shell_layers", "bottom_shell_layers"].includes(key)) return "Strength";
+  if (key.startsWith("support_")) return "Supports";
+  if (key.startsWith("skirt_") || key.startsWith("brim_")) return "Others";
+  if (key.endsWith("_speed")) return "Speed";
+  return "Quality";
+}
+
 async function editSolidPlate(page) {
   const tools = page.getByRole("toolbar", {name: "Model editing tools"});
   const selectModel = (index, pattern) => page.getByRole("button", {name: new RegExp(`^${index}\\. .* ${pattern}`)});
@@ -157,6 +171,7 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
   if (objectWalls !== null) {
     const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
     if (await settings.isVisible()) await settings.click();
+    await selectCuraSettingsGroup(page, "Strength");
     const count = page.getByRole("combobox", {name: /^Wall loops ·/}).last();
     await count.selectOption(String(objectWalls));
     for (const [key, label] of [["top_shell_layers", /^Top shell layers ·/], ["bottom_shell_layers", /^Bottom shell layers ·/]]) {
@@ -168,9 +183,11 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
       await density.blur();
     }
     if (objectSupport !== null) {
+      await selectCuraSettingsGroup(page, "Supports");
       await page.getByRole("combobox", {name: /^Automatic supports ·/}).last().selectOption(objectSupport);
     }
     if (objectFuzzy !== null) {
+      await selectCuraSettingsGroup(page, "Others");
       await page.getByRole("combobox", {name: /^Fuzzy skin ·/}).last().selectOption(objectFuzzy);
     }
     const build = page.getByRole("tab", {name: "Build", exact: true});
@@ -180,45 +197,55 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
     if (await settings.isVisible()) await settings.click();
     if ("adaptive_layers" in plateControls) {
+      await selectCuraSettingsGroup(page, "Quality");
       await page.getByLabel("Automatic adaptive layers").setChecked(plateControls.adaptive_layers);
     }
     if ("support_structure" in plateControls) {
+      await selectCuraSettingsGroup(page, "Supports");
       await page.getByLabel("Support structure").selectOption(plateControls.support_structure);
     }
     for (const [key, name] of [["top_surface_pattern", "Top surface pattern"], ["bottom_surface_pattern", "Bottom surface pattern"]]) {
       if (key in plateControls) {
+        await selectCuraSettingsGroup(page, "Quality");
         const selector = page.getByRole("combobox", {name, exact: true});
         if (key === "bottom_surface_pattern") assert.equal(await selector.locator('option[value="monotonic_lines"]').count(), 0);
         await selector.selectOption(plateControls[key]);
       }
     }
     if ("sparse_infill_pattern" in plateControls) {
+      await selectCuraSettingsGroup(page, "Strength");
       await page.getByRole("combobox", {name: "Sparse infill pattern", exact: true}).selectOption(plateControls.sparse_infill_pattern);
     }
     if ("seam_position" in plateControls) {
+      await selectCuraSettingsGroup(page, "Quality");
       const seam = page.getByRole("combobox", {name: "Seam position", exact: true});
       assert.equal(await seam.locator('option[value="aligned"]').isDisabled(), true);
       await seam.selectOption(plateControls.seam_position);
     }
     if ("ironing_type" in plateControls) {
+      await selectCuraSettingsGroup(page, "Quality");
       const selector = page.getByRole("combobox", {name: "Ironing type"});
       assert.equal(await selector.locator('option[value="solid"]').isDisabled(), true);
       await selector.selectOption(plateControls.ironing_type);
     }
     if ("support_placement" in plateControls) {
+      await selectCuraSettingsGroup(page, "Supports");
       await page.getByLabel("Support placement").selectOption(plateControls.support_placement);
     }
+    await selectCuraSettingsGroup(page, "Supports");
     await page.getByLabel("Model adhesion").selectOption("skirt");
     if ("auto_supports" in plateControls) await page.getByLabel("Generate automatic supports").uncheck();
     await page.getByLabel("Model adhesion").selectOption(plateControls.adhesion);
     for (const [key, name] of CURA_PLATE_INPUTS) {
       if (key in plateControls) {
+        await selectCuraSettingsGroup(page, curaInputGroup(key));
         const input = page.getByRole("spinbutton", {name, exact: true});
         await input.fill(String(plateControls[key]));
         await input.blur();
       }
     }
     if ("auto_supports" in plateControls) {
+      await selectCuraSettingsGroup(page, "Supports");
       await page.getByLabel("Generate automatic supports").setChecked(plateControls.auto_supports);
     }
     const build = page.getByRole("tab", {name: "Build", exact: true});
@@ -303,6 +330,7 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
   if (objectWalls !== null) {
     const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
     if (await settings.isVisible()) await settings.click();
+    await selectCuraSettingsGroup(page, "Strength");
     const count = page.getByRole("combobox", {name: /^Wall loops ·/}).last();
     assert.equal(await count.inputValue(), String(objectWalls));
     for (const [key, label] of [["top_shell_layers", /^Top shell layers ·/], ["bottom_shell_layers", /^Bottom shell layers ·/]]) {
@@ -312,9 +340,11 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
       assert.equal(await page.getByRole("spinbutton", {name: /^Sparse infill % ·/}).last().inputValue(), String(objectInfill));
     }
     if (objectSupport !== null) {
+      await selectCuraSettingsGroup(page, "Supports");
       assert.equal(await page.getByRole("combobox", {name: /^Automatic supports ·/}).last().inputValue(), objectSupport);
     }
     if (objectFuzzy !== null) {
+      await selectCuraSettingsGroup(page, "Others");
       assert.equal(await page.getByRole("combobox", {name: /^Fuzzy skin ·/}).last().inputValue(), objectFuzzy);
     }
     const build = page.getByRole("tab", {name: "Build", exact: true});
@@ -323,32 +353,46 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
   if (plateControls) {
     const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
     if (await settings.isVisible()) await settings.click();
+    await selectCuraSettingsGroup(page, "Supports");
     assert.equal(await page.getByLabel("Model adhesion").inputValue(), plateControls.adhesion);
     for (const [key, name] of [["top_surface_pattern", "Top surface pattern"], ["bottom_surface_pattern", "Bottom surface pattern"]]) {
-      if (key in plateControls) assert.equal(await page.getByRole("combobox", {name, exact: true}).inputValue(), plateControls[key]);
+      if (key in plateControls) {
+        await selectCuraSettingsGroup(page, "Quality");
+        assert.equal(await page.getByRole("combobox", {name, exact: true}).inputValue(), plateControls[key]);
+      }
     }
     for (const [key, name] of CURA_PLATE_INPUTS) {
-      if (key in plateControls) assert.equal(await page.getByRole("spinbutton", {name, exact: true}).inputValue(), String(plateControls[key]));
+      if (key in plateControls) {
+        await selectCuraSettingsGroup(page, curaInputGroup(key));
+        assert.equal(await page.getByRole("spinbutton", {name, exact: true}).inputValue(), String(plateControls[key]));
+      }
     }
     if ("sparse_infill_pattern" in plateControls) {
+      await selectCuraSettingsGroup(page, "Strength");
       assert.equal(await page.getByRole("combobox", {name: "Sparse infill pattern", exact: true}).inputValue(), plateControls.sparse_infill_pattern);
     }
     if ("seam_position" in plateControls) {
+      await selectCuraSettingsGroup(page, "Quality");
       assert.equal(await page.getByRole("combobox", {name: "Seam position", exact: true}).inputValue(), plateControls.seam_position);
     }
     if ("ironing_type" in plateControls) {
+      await selectCuraSettingsGroup(page, "Quality");
       assert.equal(await page.getByRole("combobox", {name: "Ironing type"}).inputValue(), plateControls.ironing_type);
     }
     if ("support_placement" in plateControls) {
+      await selectCuraSettingsGroup(page, "Supports");
       assert.equal(await page.getByLabel("Support placement").inputValue(), plateControls.support_placement);
     }
     if ("support_structure" in plateControls) {
+      await selectCuraSettingsGroup(page, "Supports");
       assert.equal(await page.getByLabel("Support structure").inputValue(), plateControls.support_structure);
     }
     if ("adaptive_layers" in plateControls) {
+      await selectCuraSettingsGroup(page, "Quality");
       assert.equal(await page.getByLabel("Automatic adaptive layers").isChecked(), plateControls.adaptive_layers);
     }
     if ("auto_supports" in plateControls) {
+      await selectCuraSettingsGroup(page, "Supports");
       assert.equal(await page.getByLabel("Generate automatic supports").isChecked(), plateControls.auto_supports);
     }
     const build = page.getByRole("tab", {name: "Build", exact: true});
@@ -588,6 +632,11 @@ async function exercise(browser, origin, viewport, mobile) {
     await page.getByText("Saved signed Cura profiles restored. Review the plate before slicing.", {exact: true}).waitFor();
     const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
     if (await settings.isVisible()) await settings.click();
+    await selectCuraSettingsGroup(page, "Strength");
+    const strength = page.getByRole("region", {name: "Strength native process controls"});
+    assert.equal(await strength.getByRole("spinbutton", {name: "Plate wall loops", exact: true}).isDisabled(), true);
+    assert.equal(await strength.getByRole("spinbutton", {name: "Plate sparse infill (%)", exact: true}).isDisabled(), true);
+    await selectCuraSettingsGroup(page, "Supports");
     const tree = page.getByLabel("Support structure");
     assert.equal(await tree.inputValue(), "tree");
     assert.equal(await tree.getByRole("option", {name: "Tree", exact: true}).isDisabled(), false);

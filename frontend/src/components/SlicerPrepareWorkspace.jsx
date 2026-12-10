@@ -63,6 +63,15 @@ const SECTION_ORDER = {
 const GROUPS = [["Quality", "quality"], ["Strength", "strength"], ["Speed", "speed"],
   ["Supports", "supports"], ["Multifilament", "multifilament"], ["Others", "others"]];
 
+// Group signed native controls under the same Workbench categories as other engines.
+function curaPlateSettingGroup(key) {
+  if (key.startsWith("support_")) return "Supports";
+  if (key.startsWith("skirt_") || key.startsWith("brim_")) return "Others";
+  if (key.endsWith("_speed")) return "Speed";
+  if (key === "wall_loops" || key === "sparse_infill_density" || key.endsWith("_shell_layers")) return "Strength";
+  return "Quality";
+}
+
 export default function SlicerPrepareWorkspace({
   objects, onChange, plateVolumes = [], onRemovePlateVolumes, files, plate, plateType = "default", plateLabel = "Plate 1",
   plates = [], activePlateId = "plate-1", onChoosePlate, onAddPlate, onRemovePlate, onMoveModelsToPlate,
@@ -1664,6 +1673,13 @@ export default function SlicerPrepareWorkspace({
     return () => observer.disconnect();
   }, []);
 
+  const settingsCategories = (
+    <nav aria-label="Process settings groups">
+          {GROUPS.map(([name, icon]) => <button key={name} type="button"
+            className={group === name ? "selected" : ""}
+            onClick={() => setGroup(name)}><SlicerUiIcon name={icon} size={16} /><span>{name}</span></button>)}
+        </nav>
+  );
   const settingsPanel = curaPreviewMode ? (
     <aside id="slicer-prepare-settings" className="slicerPrepareSettings" aria-label="Signed Cura profiles">
       <div className="slicerSettingsPanelHeader"><div><h4>Print settings</h4>
@@ -1678,6 +1694,12 @@ export default function SlicerPrepareWorkspace({
         <strong>{curaDual ? "T0 material" : "Material"}</strong><span>{curaPreviewMode.materialLabel}</span>
         {curaDual && <><strong>T1 material</strong><span>{curaPreviewMode.material2Label}</span></>}
         <small>Edits for other slicer engines do not apply here.</small>
+      </div>
+      {settingsCategories}
+      <h4>{group}</h4>
+      <section aria-label={group + " native process controls"} className="slicerNativeSettingsFields">
+      <div className="slicerNativeSettingSection">
+        {group === "Supports" && <>
         {curaColourActive && curaPreviewMode.brushModes?.includes("support") && <small>
           For colour and support together, use the same material profile on T0 and T1. Supports use T0. {(objects.length > 1
             ? curaPreviewMode.colourPairSupportTower : curaPreviewMode.colourSupportTower)
@@ -1719,96 +1741,6 @@ export default function SlicerPrepareWorkspace({
           </select>
           {curaPreviewMode.supportPlacementBlocked && <small>Choose Everywhere to use this plate configuration.</small>}
         </label>}
-        {Object.entries(CURA_PLATE_PROCESS).map(([key, {label, min, max, step, nozzleBound, adhesion, modelLanding}]) => {
-          const value = curaPreviewMode.process?.[key];
-          if ((!curaPreviewMode.adaptiveAvailable || (adhesion && adhesion !== curaPreviewMode.adhesion)) &&
-              value == null) return null;
-          const maximum = nozzleBound && curaPreviewMode.nozzle
-            ? Math.min(max, Number((.8 * curaPreviewMode.nozzle.diameter_mm).toFixed(5))) : max;
-          return <label key={key}>
-            {label}
-            <input key={value ?? "profile-default"} aria-label={label} type="number" min={min} max={maximum}
-              step={step} placeholder="Profile default" defaultValue={value ?? ""} disabled={busy || !canEdit}
-              onBlur={event => {
-                const raw = event.currentTarget.value;
-                const parsed = curaPlateProcess({[key]: Number(raw)})[key];
-                if (event.currentTarget.validity.badInput || (raw && (parsed == null || parsed > maximum || !curaPreviewMode.adaptiveAvailable))) {
-                  event.currentTarget.value = value ?? "";
-                } else {
-                  onCuraProcess?.(key, raw ? parsed : null);
-                }
-              }} />
-            {adhesion && adhesion !== curaPreviewMode.adhesion && <small>Applies only to {adhesion}.</small>}
-            {modelLanding && <small>Applies to supports that start on a model, not on the bed.</small>}
-            {["support_interface_top_layers", "support_interface_bottom_layers"].includes(key) &&
-              <small>Uses Cura's nominal layer height. Zero disables only this interface.</small>}
-            {!curaPreviewMode.adaptiveAvailable && <small>Clear this value to use Profile default on this plate.</small>}
-          </label>;
-        })}
-        {Object.entries(CURA_EXTERIOR_SURFACES).map(([surface, {label, options}]) =>
-          (curaPreviewMode.adaptiveAvailable || curaPreviewMode.exterior?.[surface]) && <label key={surface}>
-            {label}
-            <select aria-label={label} value={curaPreviewMode.exterior?.[surface] || ""} disabled={busy || !canEdit}
-              onChange={event => onCuraExterior?.(surface, event.target.value)}>
-              <option value="">Profile default</option>
-              {Object.entries(options).map(([value, name]) =>
-                <option key={value} value={value} disabled={!curaPreviewMode.adaptiveAvailable}>{name}</option>)}
-            </select>
-            {!curaPreviewMode.adaptiveAvailable && <small>Choose Profile default to use this Cura configuration.</small>}
-          </label>)}
-        {(curaPreviewMode.adaptiveAvailable || curaPreviewMode.sparseInfillPatternBlocked) && <label>
-          Sparse infill pattern
-          <select aria-label="Sparse infill pattern" value={curaPreviewMode.sparseInfillPattern} disabled={busy || !canEdit}
-            onChange={event => onCuraSparseInfillPattern?.(event.target.value)}>
-            <option value="">Profile default</option>
-            {Object.entries(CURA_SPARSE_INFILL_PATTERNS).map(([value, label]) =>
-              <option key={value} value={value} disabled={!curaPreviewMode.adaptiveAvailable}>{label}</option>)}
-          </select>
-          {curaPreviewMode.sparseInfillPatternBlocked && <small>Choose Profile default to use this Cura configuration.</small>}
-        </label>}
-        {(curaPreviewMode.adaptiveAvailable || curaPreviewMode.seamPositionBlocked) && <label>
-          Seam position
-          <select aria-label="Seam position" value={curaPreviewMode.seamPosition} disabled={busy || !canEdit}
-            onChange={event => onCuraSeamPosition?.(event.target.value)}>
-            <option value="">Profile default</option>
-            <option value="nearest" disabled={!curaPreviewMode.adaptiveAvailable}>Nearest</option>
-            <option value="rear" disabled={!curaPreviewMode.adaptiveAvailable}>Rear (relative to each model)</option>
-            <option value="random" disabled={!curaPreviewMode.adaptiveAvailable}>Random</option>
-            <option value="aligned" disabled>Aligned (not available for Cura)</option>
-          </select>
-          {curaPreviewMode.seamPositionBlocked && <small>Choose Profile default to use this Cura configuration.</small>}
-        </label>}
-        {(curaPreviewMode.adaptiveAvailable || curaPreviewMode.ironingBlocked) && <label>
-          Ironing type
-          <select value={curaPreviewMode.ironingType} disabled={busy || !canEdit}
-            onChange={event => onCuraIroning?.(event.target.value)}>
-            <option value="no ironing">No ironing</option>
-            <option value="top" disabled={!curaPreviewMode.adaptiveAvailable}>All top surfaces</option>
-            <option value="topmost" disabled={!curaPreviewMode.adaptiveAvailable}>Topmost surface only</option>
-            <option value="solid" disabled>All solid layers (not available in Cura)</option>
-          </select>
-          {curaPreviewMode.ironingBlocked && <small>Turn off ironing to use this plate configuration.</small>}
-        </label>}
-        {(curaPreviewMode.spiralAvailable || curaPreviewMode.spiralVase) && <>
-          <label>
-            <input type="checkbox" checked={curaPreviewMode.spiralVase}
-              disabled={busy || !canEdit || (!curaPreviewMode.spiralAvailable && !curaPreviewMode.spiralVase)}
-              onChange={event => onCuraSpiralVase?.(event.target.checked)} />
-            Spiral vase
-          </label>
-          <small>Prints a solid bottom and one rising outer wall, with no top or infill. Use one continuous contour per layer.</small>
-          {curaPreviewMode.spiralBlocked && <small>Clear the conflicting edits or turn Spiral vase off.</small>}
-        </>}
-        {(curaPreviewMode.adaptiveAvailable || curaPreviewMode.adaptiveLayers) && <>
-          <label>
-            <input type="checkbox" checked={curaPreviewMode.adaptiveLayers}
-              disabled={busy || !canEdit || (!curaPreviewMode.adaptiveAvailable && !curaPreviewMode.adaptiveLayers)}
-              onChange={event => onCuraAdaptiveLayers?.(event.target.checked)} />
-            Automatic adaptive layers
-          </label>
-          <small>Cura chooses one geometry-driven layer schedule for the whole plate. This does not use per-model layer bands.</small>
-          {curaPreviewMode.adaptiveBlocked && <small>Turn off adaptive layers to use this plate configuration.</small>}
-        </>}
         {curaPreviewMode.nozzle && (curaPreviewMode.nozzleAdhesionAvailable || curaPreviewMode.adhesion !== "skirt") && <label>
           Model adhesion
           <select value={curaPreviewMode.adhesion} disabled={busy || !canEdit}
@@ -1822,13 +1754,113 @@ export default function SlicerPrepareWorkspace({
           {curaPreviewMode.adhesion === "raft" && !curaPreviewMode.raftAvailable &&
             <small>Choose another adhesion style to use this Cura plate configuration.</small>}
         </label>}
-        {(curaPreviewMode.objectWallAvailable || curaPreviewMode.objectSupportAvailable || objects.some(object =>
+        </>}
+        {group === "Strength" && !curaPreviewMode.adaptiveAvailable &&
+          <p>Wall loops and sparse infill overrides are available on qualified plain plates. You can clear a saved override here without changing the original profile.</p>}
+        {group === "Multifilament" && <p>{curaDual
+          ? "Use the assigned filaments and prime tower controls on the plate."
+          : "The selected profile uses one tool."}</p>}
+        {Object.entries(CURA_PLATE_PROCESS).map(([key, {label, min, max, step, nozzleBound, adhesion, modelLanding}]) => {
+          if (curaPlateSettingGroup(key) !== group) return null;
+          const value = curaPreviewMode.process?.[key];
+          const showUnavailable = key === "wall_loops" || key === "sparse_infill_density";
+          if ((!curaPreviewMode.adaptiveAvailable || (adhesion && adhesion !== curaPreviewMode.adhesion)) &&
+              value == null && !showUnavailable) return null;
+          const maximum = nozzleBound && curaPreviewMode.nozzle
+            ? Math.min(max, Number((.8 * curaPreviewMode.nozzle.diameter_mm).toFixed(5))) : max;
+          return <label key={key}>
+            {label}
+            <input key={value ?? "profile-default"} aria-label={label} type="number" min={min} max={maximum}
+              step={step} placeholder="Profile default" defaultValue={value ?? ""}
+              disabled={busy || !canEdit || (!curaPreviewMode.adaptiveAvailable && value == null)}
+              onBlur={event => {
+                const raw = event.currentTarget.value;
+                const parsed = curaPlateProcess({[key]: Number(raw)})[key];
+                if (event.currentTarget.validity.badInput || (raw && (parsed == null || parsed > maximum || !curaPreviewMode.adaptiveAvailable))) {
+                  event.currentTarget.value = value ?? "";
+                } else {
+                  onCuraProcess?.(key, raw ? parsed : null);
+                }
+              }} />
+            {adhesion && adhesion !== curaPreviewMode.adhesion && <small>Applies only to {adhesion}.</small>}
+            {modelLanding && <small>Applies to supports that start on a model, not on the bed.</small>}
+            {["support_interface_top_layers", "support_interface_bottom_layers"].includes(key) &&
+              <small>Uses Cura's nominal layer height. Zero disables only this interface.</small>}
+            {!curaPreviewMode.adaptiveAvailable && value != null && <small>Clear this value to use Profile default on this plate.</small>}
+          </label>;
+        })}
+        {group === "Quality" && Object.entries(CURA_EXTERIOR_SURFACES).map(([surface, {label, options}]) =>
+          (curaPreviewMode.adaptiveAvailable || curaPreviewMode.exterior?.[surface]) && <label key={surface}>
+            {label}
+            <select aria-label={label} value={curaPreviewMode.exterior?.[surface] || ""} disabled={busy || !canEdit}
+              onChange={event => onCuraExterior?.(surface, event.target.value)}>
+              <option value="">Profile default</option>
+              {Object.entries(options).map(([value, name]) =>
+                <option key={value} value={value} disabled={!curaPreviewMode.adaptiveAvailable}>{name}</option>)}
+            </select>
+            {!curaPreviewMode.adaptiveAvailable && <small>Choose Profile default to use this Cura configuration.</small>}
+          </label>)}
+        {group === "Strength" && (curaPreviewMode.adaptiveAvailable || curaPreviewMode.sparseInfillPatternBlocked) && <label>
+          Sparse infill pattern
+          <select aria-label="Sparse infill pattern" value={curaPreviewMode.sparseInfillPattern} disabled={busy || !canEdit}
+            onChange={event => onCuraSparseInfillPattern?.(event.target.value)}>
+            <option value="">Profile default</option>
+            {Object.entries(CURA_SPARSE_INFILL_PATTERNS).map(([value, label]) =>
+              <option key={value} value={value} disabled={!curaPreviewMode.adaptiveAvailable}>{label}</option>)}
+          </select>
+          {curaPreviewMode.sparseInfillPatternBlocked && <small>Choose Profile default to use this Cura configuration.</small>}
+        </label>}
+        {group === "Quality" && (curaPreviewMode.adaptiveAvailable || curaPreviewMode.seamPositionBlocked) && <label>
+          Seam position
+          <select aria-label="Seam position" value={curaPreviewMode.seamPosition} disabled={busy || !canEdit}
+            onChange={event => onCuraSeamPosition?.(event.target.value)}>
+            <option value="">Profile default</option>
+            <option value="nearest" disabled={!curaPreviewMode.adaptiveAvailable}>Nearest</option>
+            <option value="rear" disabled={!curaPreviewMode.adaptiveAvailable}>Rear (relative to each model)</option>
+            <option value="random" disabled={!curaPreviewMode.adaptiveAvailable}>Random</option>
+            <option value="aligned" disabled>Aligned (not available for Cura)</option>
+          </select>
+          {curaPreviewMode.seamPositionBlocked && <small>Choose Profile default to use this Cura configuration.</small>}
+        </label>}
+        {group === "Quality" && (curaPreviewMode.adaptiveAvailable || curaPreviewMode.ironingBlocked) && <label>
+          Ironing type
+          <select value={curaPreviewMode.ironingType} disabled={busy || !canEdit}
+            onChange={event => onCuraIroning?.(event.target.value)}>
+            <option value="no ironing">No ironing</option>
+            <option value="top" disabled={!curaPreviewMode.adaptiveAvailable}>All top surfaces</option>
+            <option value="topmost" disabled={!curaPreviewMode.adaptiveAvailable}>Topmost surface only</option>
+            <option value="solid" disabled>All solid layers (not available in Cura)</option>
+          </select>
+          {curaPreviewMode.ironingBlocked && <small>Turn off ironing to use this plate configuration.</small>}
+        </label>}
+        {group === "Others" && (curaPreviewMode.spiralAvailable || curaPreviewMode.spiralVase) && <>
+          <label>
+            <input type="checkbox" checked={curaPreviewMode.spiralVase}
+              disabled={busy || !canEdit || (!curaPreviewMode.spiralAvailable && !curaPreviewMode.spiralVase)}
+              onChange={event => onCuraSpiralVase?.(event.target.checked)} />
+            Spiral vase
+          </label>
+          <small>Prints a solid bottom and one rising outer wall, with no top or infill. Use one continuous contour per layer.</small>
+          {curaPreviewMode.spiralBlocked && <small>Clear the conflicting edits or turn Spiral vase off.</small>}
+        </>}
+        {group === "Quality" && (curaPreviewMode.adaptiveAvailable || curaPreviewMode.adaptiveLayers) && <>
+          <label>
+            <input type="checkbox" checked={curaPreviewMode.adaptiveLayers}
+              disabled={busy || !canEdit || (!curaPreviewMode.adaptiveAvailable && !curaPreviewMode.adaptiveLayers)}
+              onChange={event => onCuraAdaptiveLayers?.(event.target.checked)} />
+            Automatic adaptive layers
+          </label>
+          <small>Cura chooses one geometry-driven layer schedule for the whole plate. This does not use per-model layer bands.</small>
+          {curaPreviewMode.adaptiveBlocked && <small>Turn off adaptive layers to use this plate configuration.</small>}
+        </>}
+        {((group === "Strength" && (curaPreviewMode.objectWallAvailable || objects.some(object =>
           object.process_overrides?.wall_loops != null || object.process_overrides?.sparse_infill_density != null ||
-            object.process_overrides?.enable_support != null || object.process_overrides?.fuzzy_skin != null ||
-            object.process_overrides?.top_shell_layers != null || object.process_overrides?.bottom_shell_layers != null)) &&
+          object.process_overrides?.top_shell_layers != null || object.process_overrides?.bottom_shell_layers != null))) ||
+          (group === "Supports" && (curaPreviewMode.objectSupportAvailable || objects.some(object => object.process_overrides?.enable_support != null))) ||
+          (group === "Others" && (curaPreviewMode.objectSupportAvailable || objects.some(object => object.process_overrides?.fuzzy_skin != null)))) &&
           <fieldset className="slicerObjectSettingsInfo">
             <legend>Whole-object settings</legend>
-            {objects.map(item => <div key={item.instance_id}><label>
+            {objects.map(item => <div key={item.instance_id}>{group === "Strength" && <><label>
               <span>Wall loops · {itemName(item)}</span>
               <select aria-label={"Wall loops · " + itemName(item)}
                 value={item.process_overrides?.wall_loops ?? ""} disabled={!canEdit || busy}
@@ -1876,7 +1908,8 @@ export default function SlicerPrepareWorkspace({
                     disabled={!curaPreviewMode.objectInfillAvailable}>{count}</option>)}
                 </select>
               </label>)}
-            {(curaPreviewMode.objectSupportAvailable || item.process_overrides?.enable_support != null) && <label>
+            </>}
+            {group === "Supports" && (curaPreviewMode.objectSupportAvailable || item.process_overrides?.enable_support != null) && <label>
               <span>Automatic supports · {itemName(item)}</span>
               <select aria-label={"Automatic supports · " + itemName(item)}
                 value={item.process_overrides?.enable_support ?? ""} disabled={!canEdit || busy}
@@ -1886,7 +1919,7 @@ export default function SlicerPrepareWorkspace({
                 <option value="0" disabled={!curaPreviewMode.objectSupportAvailable}>Off</option>
               </select>
             </label>}
-            {(curaPreviewMode.objectSupportAvailable || item.process_overrides?.fuzzy_skin != null) && <label>
+            {group === "Others" && (curaPreviewMode.objectSupportAvailable || item.process_overrides?.fuzzy_skin != null) && <label>
               <span>Fuzzy skin · {itemName(item)}</span>
               <select aria-label={"Fuzzy skin · " + itemName(item)}
                 value={item.process_overrides?.fuzzy_skin ?? ""} disabled={!canEdit || busy}
@@ -1896,10 +1929,11 @@ export default function SlicerPrepareWorkspace({
                 <option value="external" disabled={!curaPreviewMode.objectSupportAvailable}>External walls</option>
               </select>
             </label>}</div>)}
-            <small>Fuzzy skin textures the whole model exterior. Cura does not support the selective brush.</small>
-            <small>Applies to the entire model, not a modifier region. Object infill needs a signed nozzle.</small>
+            {group === "Others" && <small>Fuzzy skin textures the whole model exterior. Cura does not support the selective brush.</small>}
+            <small>Applies to the entire model, not a modifier region.</small>
           </fieldset>}
       </div>
+      </section>
     </aside>
   ) : (
       <aside id="slicer-prepare-settings" className={"slicerPrepareSettings" + (settingsExpanded ? " slicerPrepareSettingsExpanded" : "")}
@@ -1941,11 +1975,7 @@ export default function SlicerPrepareWorkspace({
           <button type="button" className={scope === "objects" ? "selected" : ""}
             aria-pressed={scope === "objects"} onClick={() => setScope("objects")}>Object</button>
         </div>
-        <nav aria-label="Process settings groups">
-          {GROUPS.map(([name, icon]) => <button key={name} type="button"
-            className={group === name ? "selected" : ""}
-            onClick={() => setGroup(name)}><SlicerUiIcon name={icon} size={16} /><span>{name}</span></button>)}
-        </nav>
+        {settingsCategories}
         <h4>{settingsSearch.trim() ? "Search results" : group}</h4>
         <div className="slicerSettingsSearchRow">
           <label className="slicerSettingsSearchLabel">
