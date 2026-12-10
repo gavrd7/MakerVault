@@ -10,6 +10,8 @@ import re
 
 from PIL import Image
 
+from .slicer_cura_gcode_metadata import CuraGcodeHeader
+
 THUMBNAIL = re.compile(rb"(?im)^;\s*(?:thumbnail(?:_[A-Z]+)?|png|jpg)\s+begin\b")
 FILAMENT_COLOURS = re.compile(r"^;\s*filament_colou?r\s*[:=]\s*(.+)$", re.I)
 NUMBER = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)"
@@ -17,6 +19,7 @@ AXIS = re.compile(r"([XYZE])\s*(" + NUMBER + r")", re.I)
 TOOL = re.compile(r"^T(\d{1,3})\s*(?:;.*)?$", re.I)
 HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 FEATURE = re.compile(r"^;\s*TYPE:\s*(.+)$", re.I)
+CURA_LAYER = re.compile(r"^;\s*LAYER:\s*-?\d+$", re.I)
 NON_MODEL_FEATURES = frozenset({"custom", "skirt/brim", "wipe tower", "prime tower"})
 MAX_LINES = 1_000_000
 MAX_SEGMENTS = 180_000
@@ -44,16 +47,22 @@ def _paths(gcode):
     tagged_objects = "EXCLUDE_OBJECT_START" in gcode
     in_object = False
     feature = None
+    cura_header = CuraGcodeHeader()
+    cura_layer = False
     segments = []
     observed = 0
     stride = 1
     for number, raw in enumerate(gcode.splitlines()):
         if number >= MAX_LINES:
             break
+        if cura_header.active:
+            cura_header.feed(raw)
         line = raw.strip()
         if not line:
             continue
         if line.startswith(";"):
+            if cura_header.cura and not cura_layer and CURA_LAYER.fullmatch(line):
+                cura_layer = True
             feature_match = FEATURE.match(line)
             if feature_match:
                 feature = feature_match.group(1).strip().lower()
@@ -101,6 +110,10 @@ def _paths(gcode):
                         all(abs(value) <= 10000 for value in (x, y, z, nx, ny, nz)) and
                         ("X" in params or "Y" in params) and
                         (not tagged_objects or in_object) and
+                        # The printer still runs the profile's start script,
+                        # but untyped Cura extrusion before its first native
+                        # layer is not part of the thumbnail.
+                        (not cura_header.cura or cura_layer) and
                         feature not in NON_MODEL_FEATURES and
                         abs(nx - x) + abs(ny - y) > 0.001):
                     observed += 1
