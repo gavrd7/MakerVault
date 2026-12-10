@@ -1095,6 +1095,20 @@ targets are zero on all three; the report tracks explicit tool addresses
 and tool changes, so a T0 command alone is not evidence that T1 was shut off.
 The Enders emit motor release after deposition; the S5 fixture does not.
 
+The report now also records the last explicit heater target at the first
+deposition of each tool (and of the bed at the first deposition of the job).
+An earlier positive wait does not carry over after a changed target, even
+if a subsequent non-blocking command restores the original value. The
+report does not infer physical temperatures from these commands.
+
+The exact signed K1 Max fixture illustrates why this matters. It declares
+`Marlin` and has positive heater waits, but then commands both targets to
+zero before invoking `START_PRINT`, and invokes `END_PRINT` after deposition.
+There is no direct homing command or executable object-cancellation command
+in that file. The slicer cannot establish what the printer's macros do.
+This is a native software witness for **K1 Max only** and is not evidence
+for a K1, K2, or live printer submission.
+
 Treat these as findings for the exact signed profile/output, not
 a conclusion that the hardware, firmware or any adapter can (or cannot)
 run every Cura file. The native CuraEngine header uses

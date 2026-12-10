@@ -91,9 +91,49 @@ class CuraFirmwareFactsTests(unittest.TestCase):
         result = self.lifecycle(b"G28\nM109 R195\nM190 R55\nM104 S0\nM140 S0\nG1 X1 Y1 E1\nM107\n")
         self.assertEqual(result["hotend_wait_targets_before_deposition_c"], {0: [195.0]})
         self.assertEqual(result["bed_wait_targets_before_deposition_c"], [55.0])
+        self.assertEqual(result["hotend_state_at_first_deposition_by_tool"], {
+            0: {"commanded_target_c": 0, "waited_for_current_target": False},
+        })
+        self.assertEqual(result["bed_state_at_first_deposition"], {
+            "commanded_target_c": 0, "waited_for_current_target": False,
+        })
         self.assertEqual(result["last_commanded_hotend_targets_c"], {0: 0.0})
         self.assertEqual(result["hotend_off_after_deposition_tools"], [])
         self.assertFalse(result["bed_off_after_deposition"])
+
+    def test_wait_is_bound_to_current_target_and_each_tools_deposition(self):
+        result = self.lifecycle(
+            b"M109 S200\nM104 S200\nM109 T1 S150\nM104 T1 S180\n"
+            b"M190 S60\nM140 S65\nM140 S60\nG1 X1 Y1 E1\n"
+            b"M109 T1 R180\nT1\nG1 X2 Y1 E2\n"
+        )
+        self.assertEqual(result["hotend_wait_targets_before_deposition_c"], {0: [200], 1: [150]})
+        self.assertEqual(result["hotend_state_at_first_deposition_by_tool"], {
+            0: {"commanded_target_c": 200, "waited_for_current_target": True},
+            1: {"commanded_target_c": 180, "waited_for_current_target": True},
+        })
+        self.assertEqual(result["bed_state_at_first_deposition"], {
+            "commanded_target_c": 60, "waited_for_current_target": False,
+        })
+
+    def test_does_not_fill_in_missing_heat_commands(self):
+        result = self.lifecycle(b"G1 X1 Y1 E1\n")
+        missing = {"commanded_target_c": None, "waited_for_current_target": False}
+        self.assertEqual(result["hotend_state_at_first_deposition_by_tool"], {0: missing})
+        self.assertEqual(result["bed_state_at_first_deposition"], missing)
+
+    def test_firmware_macros_are_not_assumed_to_home_or_heat(self):
+        result = self.lifecycle(
+            b"M190 S60\nM109 S195\nM140 S0\nM104 S0\n; PRINT_START\n"
+            b"START_PRINT EXTRUDER_TEMP=195 BED_TEMP=60\nG1 X1 Y1 E1\n"
+            b"END_PRINT\n; PRINT_END\n"
+        )
+        self.assertEqual(result["firmware_macros_before_deposition"], ["START_PRINT"])
+        self.assertEqual(result["firmware_macros_after_deposition"], ["END_PRINT"])
+        self.assertEqual(result["startup_before_deposition"], [])
+        self.assertEqual(result["hotend_state_at_first_deposition_by_tool"], {
+            0: {"commanded_target_c": 0, "waited_for_current_target": False},
+        })
 
     def test_a_tool_can_finish_and_shut_down_while_another_keeps_depositing(self):
         result = self.lifecycle(

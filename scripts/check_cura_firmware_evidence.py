@@ -53,6 +53,7 @@ _TOOL_IDENTITIES = re.compile(rb"^;EXTRUDER_TRAIN\.([01])\.(NOZZLE\.NAME|MATERIA
 
 _TOOL_SELECT = re.compile(rb"T([0-9]{1,2})$")
 _HEATER_PARAMETER = re.compile(rb"([SRT])([-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))$")
+_START_END_MACROS = {b"START_PRINT", b"PRINT_START", b"END_PRINT", b"PRINT_END"}
 
 
 def _heater_target(parameters, command):
@@ -85,14 +86,37 @@ def _firmware_lifecycle(lines, deposition_by_tool):
     waits_by_tool, waits_for_bed = {}, set()
     post_print_hotend_off = {}
     heat_by_tool, heat_for_bed = {}, None
+    waited_targets, waited_bed_target = {}, None
+    first_deposition_heat = {}
+    tool_starts = {span[0]: tool for tool, span in deposition_by_tool.items()}
+    if len(tool_starts) != len(deposition_by_tool):
+        raise ValueError("Multiple Cura tools cannot first deposit on the same line.")
+    first_deposition_bed = None
+    startup_macros, shutdown_macros = [], []
     final_fan_off = False
     motor_release = False
     post_print_bed_off = False
     for number, line in enumerate(lines, 1):
+        if number == first:
+            first_deposition_bed = {
+                "commanded_target_c": heat_for_bed,
+                "waited_for_current_target": waited_bed_target is not None,
+            }
+        if number in tool_starts:
+            tool = tool_starts[number]
+            first_deposition_heat[tool] = {
+                "commanded_target_c": heat_by_tool.get(tool),
+                "waited_for_current_target": tool in waited_targets,
+            }
         fields = line.split(b";", 1)[0].strip().upper().split()
         if not fields:
             continue
         command = fields[0]
+        if command in _START_END_MACROS:
+            if number < first:
+                startup_macros.append(command.decode("ascii"))
+            elif number > last:
+                shutdown_macros.append(command.decode("ascii"))
         if select := _TOOL_SELECT.fullmatch(command):
             active = int(select[1])
         if command in (b"G28", b"G280") and number < first:
@@ -102,12 +126,20 @@ def _firmware_lifecycle(lines, deposition_by_tool):
             before_print = number < first and target > 0
             if command in (b"M104", b"M109"):
                 tool = active if tool is None else tool
+                if command == b"M109" and target > 0:
+                    waited_targets[tool] = target
+                elif waited_targets.get(tool) != target:
+                    waited_targets.pop(tool, None)
                 heat_by_tool[tool] = target
                 if before_print and command == b"M109":
                     waits_by_tool.setdefault(tool, set()).add(target)
                 if tool in deposition_by_tool and number > deposition_by_tool[tool][1] and target == 0:
                     post_print_hotend_off.setdefault(tool, number)
             else:
+                if command == b"M190" and target > 0:
+                    waited_bed_target = target
+                elif waited_bed_target != target:
+                    waited_bed_target = None
                 heat_for_bed = target
                 if before_print and command == b"M190":
                     waits_for_bed.add(target)
@@ -122,10 +154,14 @@ def _firmware_lifecycle(lines, deposition_by_tool):
         "first_xy_deposition_line": first, "last_xy_deposition_line": last,
         "xy_deposition_lines_by_tool": dict(sorted(deposition_by_tool.items())),
         "startup_before_deposition": sorted(home_before_print),
+        "firmware_macros_before_deposition": startup_macros,
+        "firmware_macros_after_deposition": shutdown_macros,
         "positive_hotend_wait_tools_before_deposition": sorted(waits_by_tool),
         "positive_bed_wait_before_deposition": bool(waits_for_bed),
         "hotend_wait_targets_before_deposition_c": {tool: sorted(values) for tool, values in sorted(waits_by_tool.items())},
         "bed_wait_targets_before_deposition_c": sorted(waits_for_bed),
+        "hotend_state_at_first_deposition_by_tool": dict(sorted(first_deposition_heat.items())),
+        "bed_state_at_first_deposition": first_deposition_bed,
         "hotend_off_after_deposition_tools": sorted(post_print_hotend_off),
         "first_hotend_off_after_deposition_lines_by_tool": dict(sorted(post_print_hotend_off.items())),
         "last_commanded_hotend_targets_c": dict(sorted(heat_by_tool.items())),
@@ -266,9 +302,27 @@ def check(store):
             assert lifecycle["bed_wait_targets_before_deposition_c"] == ([] if bed is None else [bed]), lifecycle
             assert lifecycle["motor_release_after_deposition"] is motor_release, lifecycle
             additional.append(result)
+        # Keep macro-driven firmware separate from fixtures that home directly.
+        # The Marlin header does not tell us what firmware executes these macros.
+        machine = "creality_k1max"
+        quality = "quality/creality/base/base_global_super.inst.cfg"
+        material = "materials/eryone_pla.xml.fdm_material"
+        plate = signed_cura_plate(runtime, VERSION, machine, receipt=receipt)
+        macro_fixture = _slice(machine, plate, receipt, quality, material)
+        lifecycle = macro_fixture["lifecycle"]
+        assert (macro_fixture["flavour"], macro_fixture["target"]) == ("Marlin", "Creality K1 Max")
+        assert not macro_fixture["firmware_cancellation_commands"]
+        assert lifecycle["startup_before_deposition"] == []
+        assert lifecycle["firmware_macros_before_deposition"] == ["START_PRINT"]
+        assert lifecycle["firmware_macros_after_deposition"] == ["END_PRINT"]
+        zero = {"commanded_target_c": 0.0, "waited_for_current_target": False}
+        assert lifecycle["bed_state_at_first_deposition"] == zero
+        assert lifecycle["hotend_state_at_first_deposition_by_tool"] == {0: zero}
+        macro_fixture.update(machine=machine, quality_resource=quality, quality_sha256=index[quality],
+                             material_resource=material, material_sha256=index[material])
     return {"engine_version": VERSION, "source_receipt_sha256": receipt,
             "scope": "signed-software-fixture-only", "printer_submission_verified": False,
-            "profiles": evidence, "cross_vendor_fixtures": additional}
+            "profiles": evidence, "cross_vendor_fixtures": additional, "macro_firmware_fixture": macro_fixture}
 
 
 if __name__ == "__main__":
