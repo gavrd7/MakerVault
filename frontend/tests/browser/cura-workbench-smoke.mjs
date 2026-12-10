@@ -382,6 +382,10 @@ async function exercise(browser, origin, viewport, mobile) {
     const surprises = [];
     let queued = false;
     let drafts = 0;
+    let removalEnabled = false;
+    let oldInstalled = true;
+    const oldVersion = "5.13.0";
+    const removals = [];
     const imported = new Map();
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", async route => {
@@ -398,10 +402,22 @@ async function exercise(browser, origin, viewport, mobile) {
       if (p === "/api/printing/" && method === "GET") return json({printers: [{id: "printer", slots: []}]});
       if (p === "/api/printing/slicer/engines/") return json({engines: [engine], worker_configured: true, can_verify_profiles: true});
       if (p === "/api/printing/slicer/profiles/") return json({profiles: [...imported.values()]});
-      if (p === "/api/printing/slicer/engines/operations/") return json({
-        cura_preview_selected_version: version, cura_preview_slice_allowed: true,
-        cura_preview_versions: [approved], host_updater_connected: true,
-      });
+      if (p === "/api/printing/slicer/engines/operations/") {
+        if (method === "POST") {
+          removals.push(request.postDataJSON());
+          assert.deepEqual(removals.at(-1), {
+            engine: "cura", action: "remove", version: oldVersion, release_sha256: "0".repeat(64),
+          });
+          assert.ok(removalEnabled && oldInstalled);
+          oldInstalled = false;
+          return json({status: "removed"});
+        }
+        return json({
+          cura_preview_selected_version: version, cura_preview_slice_allowed: true,
+          cura_preview_versions: [approved, ...(oldInstalled ? [{...approved, version: oldVersion}] : [])],
+          cura_removal_enabled: removalEnabled, host_updater_connected: true, can_manage: true,
+        });
+      }
       if (p === "/api/printing/slicer/official-profiles/") {
         if (method === "POST") {
           const selected = request.postDataJSON();
@@ -470,6 +486,23 @@ async function exercise(browser, origin, viewport, mobile) {
     await engineVersion.waitFor();
     assert.equal(await engineVersion.inputValue(), `local:${version}`);
     assert.equal(await installations.getByLabel("Qualified candidate version").count(), 0);
+    const uninstall = installations.getByRole("button", {name: "Uninstall", exact: true});
+    assert.ok(await uninstall.isDisabled(), "uninstall is off in ordinary staging");
+    removalEnabled = true; // fixture state only; no real installer is connected.
+    await installations.getByRole("button", {name: "Refresh", exact: true}).click();
+    await engineVersion.selectOption(`local:${oldVersion}`);
+    page.once("dialog", dialog => dialog.dismiss());
+    await uninstall.click();
+    assert.equal(removals.length, 0, "cancelling removal should not make a request");
+    page.once("dialog", dialog => {
+      assert.match(dialog.message(), /Remove Cura 5\.13\.0/);
+      return dialog.accept();
+    });
+    await uninstall.click();
+    await installations.getByText(`Cura ${oldVersion}: removed`, {exact: true}).waitFor();
+    await engineVersion.getByRole("option", {name: /5\.13\.0/}).waitFor({state: "detached"});
+    assert.equal(removals.length, 1);
+    assert.equal(await engineVersion.inputValue(), `local:${version}`);
     await installations.getByRole("button", {name: "Close"}).click();
     await page.getByRole("complementary", {name: "Profile management"}).getByRole("button", {name: "Search official profiles"}).click();
     const signedSetup = page.getByRole("dialog", {name: "Search official profiles"});
