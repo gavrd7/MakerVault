@@ -70,6 +70,7 @@ export default function SlicerPrepareWorkspace({
   onPlateLabelChange, onPrimaryChange, onFilesUploaded,
   defaultColor, onManualColorChange, canEdit, busy, error, notice,
   onChangeProfiles, onOpenDevice, onSaveDraft, onSaveProject, onExportProject, onImportProject, onSlice, onSliceAll, onSaveCuraPlates, engine, printer,
+  printerCatalogueImage,
   selectedProfiles, workerConfigured, engineCapabilities = {}, printerId, nativeToolTopology = null,
   anycubicTowerFlushQualified = false, anycubicNativeTowerQualified = false, anycubicNative3mfQualified = false, anycubicExpandedMaterialsQualified = false, anycubicFullMaterialsQualified = false, anycubicIndependentSupportQualified = false,
   processOverrides = {}, onProcessOverridesChange, onSaveCustomProcessProfile,
@@ -82,6 +83,7 @@ export default function SlicerPrepareWorkspace({
   validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraTowerTool, onCuraStandbyTool, onCuraAutoSupports, onCuraSupportStructure, onCuraSupportPlacement, onCuraSparseInfillPattern, onCuraProcess, onCuraExterior, onCuraSeamPosition, onCuraIroning, onCuraAdaptiveLayers, onCuraSpiralVase, onCuraAdhesion, curaSwatchAssignments = {}, onCuraSwatchAssignment,
 }) {
   const editorRef = useRef(null);
+  const [failedPrinterCatalogueImage, setFailedPrinterCatalogueImage] = useState("");
   const [sceneHeight, setSceneHeight] = useState(0);
   const latest = useRef(objects);
   const undoRef = useRef([]);
@@ -2597,7 +2599,10 @@ export default function SlicerPrepareWorkspace({
         <section className="slicerPreparePrinter" aria-label="Selected printer configuration">
           <span className="slicerPreparePrinterCaption">Printer</span>
           <div className="slicerPreparePrinterIdentity">
-            {((printerDetails?.multi_material_installed && printerDetails?.catalogue?.image_multi_material)
+            {printerCatalogueImage?.url && printerCatalogueImage.url !== failedPrinterCatalogueImage ? (
+              <img src={printerCatalogueImage.url} alt={printerCatalogueImage.alt} loading="lazy" referrerPolicy="no-referrer"
+                onError={() => setFailedPrinterCatalogueImage(printerCatalogueImage.url)} />
+            ) : ((printerDetails?.multi_material_installed && printerDetails?.catalogue?.image_multi_material)
               || printerDetails?.catalogue?.image) ? (
               <img src={(printerDetails.multi_material_installed && printerDetails.catalogue.image_multi_material)
                 || printerDetails.catalogue.image}

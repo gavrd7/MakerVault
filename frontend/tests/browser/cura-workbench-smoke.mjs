@@ -142,6 +142,14 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     await change.waitFor({state:"hidden"});
   };
   await configure();
+  if (!live) {
+    const tab = page.getByRole("tab", {name:"Printer & Filament"});
+    if (await tab.isVisible()) await tab.click();
+    const card = page.getByRole("region", {name:"Selected printer configuration"});
+    await card.getByRole("img", {name:"Creality Ender-3", exact:true}).waitFor();
+    assert.equal(await card.getByRole("img", {name:"Creality K1", exact:true}).count(), 0);
+    if (await tab.isVisible()) await page.getByRole("tab", {name:"Build", exact:true}).click();
+  }
   if (solidEdits) await editSolidPlate(page);
   if (selectedNozzle !== null) await page.getByText(new RegExp(`signed ${selectedNozzle} mm nozzle`)).waitFor();
   if (objectWalls !== null) {

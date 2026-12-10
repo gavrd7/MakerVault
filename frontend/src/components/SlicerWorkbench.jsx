@@ -8,6 +8,7 @@ import GcodeViewerModal from "./GcodeViewerModal";
 import SlicerPlateEditor, { newPlateInstance } from "./SlicerPlateEditor";
 import { threeMfGeometryToStl } from "./slicer3mfGeometry";
 import SlicerPrepareWorkspace from "./SlicerPrepareWorkspace";
+import {curaCataloguePrinterImage} from "./slicerPrinterCatalogueImage.js";
 import {movePrintablesPreservingVolumes} from "./slicerPlateVolumeTransfers.js";
 import {canonicalPlate, hydratePlateObjects, updateCanonicalPlate} from "./slicerPlateVolumes.js";
 import {anycubicIndependentLayerSchedules} from "./slicerAnycubicLayers.js";
@@ -130,7 +131,7 @@ const initialForm = {
  * Safe preparation-only entry point. A verified slicing worker, real engine-native
  * profile IDs and isolated execution are required before enabling a Slice action.
  */
-export default function SlicerWorkbench({ files = [], printers = [], spools = [], canPrepare = false, canPrint = false, onBack, onOpenGcode, onFilesUploaded, onOpenDevice = null, initialDraftId = null }) {
+export default function SlicerWorkbench({ files = [], printers = [], printerCatalogueModels = [], spools = [], canPrepare = false, canPrint = false, onBack, onOpenGcode, onFilesUploaded, onOpenDevice = null, initialDraftId = null }) {
   const [form, setForm] = useState(initialForm);
   const [engines, setEngines] = useState([]);
   const curaEngine = engines.find(engine => engine.key === "cura");
@@ -821,6 +822,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     setNotice("Printer selection changed. Choose compatible native profiles for the new printer before saving or slicing.");
   };
   const selectedPrinter = printers.find(item => String(item.id) === form.printer_id);
+  const curaPrinterCover = useMemo(
+    () => curaCataloguePrinterImage(curaRecipe, printerCatalogueModels, selectedPrinter?.catalogue),
+    [curaRecipe?.machine, curaRecipe?.printerLabel, printerCatalogueModels, selectedPrinter?.catalogue],
+  );
   const selectedSpool = spools.find(item => String(item.id) === String(form.spool_id));
   const selectedSpoolHex = slicerSpoolHex(selectedSpool);
   const materialHint = spoolMaterial(selectedSpool);
@@ -2817,6 +2822,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       canEdit={canPrepare} busy={busy || loading} error={error} notice={notice}
       engine={curaRecipe ? "cura " + curaRecipe.version : form.engine + " " + form.engine_version}
       printer={curaRecipe?.printerLabel || selectedPrinter?.name}
+      printerCatalogueImage={curaPrinterCover}
       printerDetails={curaRecipe ? null : selectedPrinter} nozzleMm={curaRecipe ? (curaRecipe.nozzle?.diameter_mm ?? "0.40") : form.nozzle_mm} plateType={form.plate}
       printerId={form.printer_id}
       nativeToolTopology={nativePlate?.id === form.printer_profile_id ? nativePlate?.plate?.native_tool_topology : null}
