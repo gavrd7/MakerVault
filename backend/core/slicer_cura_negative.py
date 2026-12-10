@@ -48,7 +48,7 @@ def cura_infill_region(volumes, bed, *, shapes=CURA_INFILL_MODIFIER_SHAPES):
 
 
 def qualify_support_cutter(bed, models, brush, cutters, *, expected_mode=None):
-    from slicer_worker.cura_brush_sidecars import SUPPORT_CUTTER_CAPABILITIES, validate_support_cutter
+    from .slicer_cura_brush_sidecars import SUPPORT_CUTTER_CAPABILITIES, validate_support_cutter
 
     if len(models) != 1 or len(cutters) != 1:
         raise ValueError("Cura support paint needs one model and one negative box or cylinder.")

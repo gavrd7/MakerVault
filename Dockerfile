@@ -84,7 +84,9 @@ RUN groupadd --gid 911 makervault \
 
 COPY backend/ /app/backend/
 # Fail image builds on Python syntax errors instead of deploying a restart loop.
-RUN python -m compileall -q /app/backend
+RUN python -m compileall -q /app/backend \
+    && cd /app/backend \
+    && python -c "from core.slicer_cura_brush_sidecars import validate_manual_support_atlas, validate_support_cutter"
 COPY LICENSE THIRD_PARTY_NOTICES.md .env.example /app/
 COPY --from=frontend-builder /frontend/dist/ /app/backend/core/static/app/
 COPY docker/entrypoint.sh /usr/local/bin/makervault-entrypoint

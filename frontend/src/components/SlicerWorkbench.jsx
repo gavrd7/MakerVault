@@ -1844,7 +1844,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     if (!curaRecipe || !canPrepare || busy) return;
     setError("");
     setNotice(draftOnly ? "Saving the active Cura plate…" :
-      curaQueuedSlice ? "Preparing the active plate for Cura slicing…" : "Preparing the active plate for Cura preview…");
+      curaQueuedSlice ? "Preparing the active plate for slicing…" : "Preparing the active plate for Cura preview…");
     setBusy(true);
     try {
       const {draft, negativeVolumes, infillVolume, dual, colourBrush} =

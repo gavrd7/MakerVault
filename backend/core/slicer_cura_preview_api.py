@@ -562,7 +562,7 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             if (model_adhesion is not None or cutters or infill is not None or any(v is not None for v in
                     (object_walls, object_infill, object_support, object_fuzzy, object_shells))):
                 raise ValueError("Cura manual support paint does not mix with other plate edits.")
-            from slicer_worker.cura_brush_sidecars import validate_manual_support_atlas
+            from .slicer_cura_brush_sidecars import validate_manual_support_atlas
 
             try:
                 manual_support_scope = nozzle_manual_support_scope(

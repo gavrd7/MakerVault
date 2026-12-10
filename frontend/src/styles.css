@@ -4643,6 +4643,9 @@ a:focus-visible,
   padding-bottom:5px;color:var(--text,#e6edf3)}
 .slicerSettingModified{display:block;color:var(--accent,#2bbab1);font-size:.71rem;margin-top:3px}
 .slicerNativeSettingSection .slicerNativeSettingField{width:100%;box-sizing:border-box}
+.slicerStackedProcessFields label > :is(input:not([type="checkbox"]):not([type="radio"]), select){
+  margin-block-start:6px;
+}
 @media(max-width:440px){
   .slicerProcessQuickSelectRow{flex-wrap:wrap}
   .slicerProcessQuickSelectRow>select{flex:1 1 190px;width:auto}

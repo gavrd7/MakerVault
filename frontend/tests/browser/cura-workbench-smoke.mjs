@@ -647,6 +647,8 @@ async function exercise(browser, origin, viewport, mobile) {
     await lowered.waitFor();
     assert.equal(await lowered.getAttribute("placeholder"), "0.2");
     assert.equal(await lowered.isDisabled(), true);
+    assert.equal(await lowered.evaluate(field => getComputedStyle(field).marginBlockStart), "6px");
+    assert.equal(await page.getByText(/To test blockers against automatic supports/).count(), 0);
     await selectCuraSettingsGroup(page, "Strength");
     const strength = page.getByRole("region", {name: "Strength native process controls"});
     assert.equal(await strength.getByRole("spinbutton", {name: "Plate wall loops", exact: true}).isDisabled(), true);

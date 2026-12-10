@@ -267,7 +267,7 @@ def create_cura_draft(user, data):
     if painted:
         models, brush = _prepared_brush(user, rows, bed, intent, colour=colour, _seam_auto_supports=nozzle is not None)
         if manual_support_scope is not None:
-            from slicer_worker.cura_brush_sidecars import validate_manual_support_atlas
+            from .slicer_cura_brush_sidecars import validate_manual_support_atlas
             validate_manual_support_atlas(models[0], *brush[:2])
     else:
         models = _prepared_models(user, rows, bed, queued=True, dual=dual, **process_settings)

@@ -1715,7 +1715,7 @@ export default function SlicerPrepareWorkspace({
       <h4>{group}</h4>
       <div className="slicerSettingsSearchRow">{expandSettingsAction}</div>
       <section aria-label={group + " native process controls"} className="slicerNativeSettingsFields">
-      <div className="slicerNativeSettingSection">
+      <div className="slicerNativeSettingSection slicerStackedProcessFields">
         {!editingObject && <>
         {group === "Supports" && <>
         {curaColourActive && curaPreviewMode.brushModes?.includes("support") && <small>
@@ -2341,13 +2341,13 @@ export default function SlicerPrepareWorkspace({
           </label>
         </div>
       </div>}
-      <small style={{fontSize:11,opacity:.8}}>Left drag: paint · Right drag: rotate view · Wheel: zoom · Ctrl+Z / Ctrl+Y: undo / redo. {(isSupportPainting && engineCapabilities.support_paint?.status==="test_only") ||
+      <small style={{fontSize:11,opacity:.8}}>Left drag: paint · Right drag: rotate view · Wheel: zoom · Ctrl+Z / Ctrl+Y: undo / redo.{!curaPreviewMode && <> {(isSupportPainting && engineCapabilities.support_paint?.status==="test_only") ||
          (isSeamPainting && engineCapabilities.seam_paint?.status==="test_only") ||
          (isFuzzyPainting && engineCapabilities.fuzzy_skin_paint?.status==="test_only")
         ? activeEngine === "crealityprint"
           ? "Experimental Creality 7.3.x offline CFS painting requires one two-colour model; check generated toolpaths before printing."
           : "This painting can be sliced for offline Orca 2.5 testing; printer submission remains blocked."
-        : "Paint annotations are draft-only until native export is verified."}</small>
+        : "Paint annotations are draft-only until native export is verified."}</>}</small>
       {isSupportPainting && (paintSelected?.support_paint?.regions?.reduce((n,r)=>n+r.patches.length,0)||0)>10000 &&
         <small className="slicerActionStatus" role="status">
           This is a dense support mask. MakerVault will use lossless compression
@@ -3257,10 +3257,9 @@ export default function SlicerPrepareWorkspace({
               : "Seam painting is an experimental offline native test. For Creality 7.3.x use one upright, unscaled colour-painted CFS model with two assigned filaments. Verify extrusion starts follow painted enforcer/blocker regions; generated G-code is not print-approved."}
           </p>}
         {objects.some(item => (item.support_paint?.regions || []).length > 0) &&
-          engineCapabilities.support_paint?.status === "test_only" &&
+          !curaPreviewMode && engineCapabilities.support_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
-            {curaPreviewMode ? "Cura preview adds supports at painted enforcers. To test blockers against automatic supports, enable them in Print settings." :
-              activeEngine==="snapmakerorca"
+            {activeEngine==="snapmakerorca"
               ? "Use enforcers for manual supports. Adding a blocker selects automatic supports and excludes the marked ledge."
               : "Support painting is an experimental offline native test. Creality 7.3.x requires one upright, unscaled colour-painted CFS model and two assigned filaments. Enable supports in the process profile and inspect the generated supports; experimental G-code is not print-approved."}
           </p>}
