@@ -404,8 +404,17 @@ def _prepared_brush(user, items, bed, intent, *, colour=False, _allow_colour_onl
     row = items[0]
     asset = FileAsset.objects.filter(pk=_uuid(row.get("asset_id")), owner=user,
                                      category="mesh", name__iendswith=".stl").first()
-    if not asset or not asset.file or not 0 < asset.file.size <= MAX_MODEL_BYTES:
-        raise ValueError("Use your own saved STL for Cura brush preview.")
+    if not asset or not asset.file:
+        raise ValueError("Select an STL saved in your MakerVault Files for Cura support, seam or colour painting.")
+    try:
+        source_size = asset.file.size
+    except FileNotFoundError:
+        raise ValueError("MakerVault cannot find the saved STL. Add the original STL again before slicing.") from None
+    if not source_size:
+        raise ValueError("The saved STL is empty. Add the original STL again before slicing.")
+    if source_size > MAX_MODEL_BYTES:
+        raise ValueError(f"Cura painting accepts STL files up to {MAX_MODEL_BYTES // (1024 * 1024)} MiB. "
+                         "Use a smaller STL for painting, or slice the original on an unpainted plate.")
     row = expand_painted_item(user, row)
     if _allow_colour_only:
         # Classify the owned paint data, not a client-provided per-model mode.

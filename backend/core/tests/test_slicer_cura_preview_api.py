@@ -12,7 +12,7 @@ from django.core.files.base import ContentFile
 from django.test import SimpleTestCase, TestCase
 
 from core.models import FileAsset, SliceJob
-from core.slicer_cura_preview_api import _preview_on_worker
+from core.slicer_cura_preview_api import MAX_MODEL_BYTES, _prepared_brush, _preview_on_worker
 
 
 SELECTION = {
@@ -40,6 +40,26 @@ class CuraPreviewApiTests(TestCase):
         payload = dict(SELECTION, asset_id=str((asset or self.asset).pk))
         payload.update(changes)
         return self.client.post(self.endpoint, payload, content_type="application/json")
+
+    def test_painted_stl_errors_distinguish_size_and_missing_file_from_ownership(self):
+        bed = {"brush_modes": ["support"]}
+        brush = {"mode": "support", "auto_supports": False}
+        with patch.object(self.asset.file.storage, "size", return_value=MAX_MODEL_BYTES + 1) as size:
+            with self.assertRaisesMessage(ValueError, "STL saved in your MakerVault Files"):
+                _prepared_brush(self.admin, [{"asset_id": str(self.private.pk)}], bed, brush)
+            size.assert_not_called()
+            with self.assertRaisesMessage(ValueError, "Cura painting accepts STL files up to 8 MiB"):
+                _prepared_brush(self.admin, [{"asset_id": str(self.asset.pk)}], bed, brush)
+            size.assert_called_once()
+        for side_effect, message in (
+            (None, "The saved STL is empty"),
+            (FileNotFoundError, "MakerVault cannot find the saved STL"),
+        ):
+            with self.subTest(message=message), patch.object(
+                self.asset.file.storage, "size", return_value=0, side_effect=side_effect,
+            ):
+                with self.assertRaisesMessage(ValueError, message):
+                    _prepared_brush(self.admin, [{"asset_id": str(self.asset.pk)}], bed, brush)
 
     @patch("core.slicer_cura_preview_api.installer_request")
     def test_nozzle_listing_is_opt_in_bounded_and_checks_installer_identity(self, installer):
