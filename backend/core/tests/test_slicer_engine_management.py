@@ -236,6 +236,56 @@ class EngineManagementAPITests(TestCase):
                 validated_releases()
 
     @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
+    def test_anycubic_can_install_an_exact_reviewed_release_before_profiles_exist(self):
+        import uuid
+        community = {"engine": "anycubicslicernext", "version": "2.0.0.7",
+                     "bundle_sha256": "a" * 64, "architecture": "linux/amd64",
+                     "source": "community-anycubic-appimage", "provider": "MineTech13/anycubic-slicer-next",
+                     "distribution_reviewed": True, "runtime_approved": False}
+        official = {**community, "bundle_sha256": "b" * 64,
+                    "source": "official-anycubic-apt"}
+        unreviewed = {**community, "bundle_sha256": "c" * 64, "distribution_reviewed": False}
+        unknown_source = {**community, "bundle_sha256": "d" * 64, "source": "unknown-mirror"}
+        wrong_arch = {**community, "bundle_sha256": "e" * 64, "architecture": "linux/arm64"}
+        releases = [official, community, unreviewed, unknown_source, wrong_arch]
+        operation_id = str(uuid.uuid4())
+
+        def installer(method, path, payload=None):
+            if path == "/status":
+                return {"operations": []}
+            if path == "/catalog":
+                return {"releases": releases}
+            if path == "/install":
+                self.assertEqual(payload, {"engine": "anycubicslicernext", "version": "2.0.0.7",
+                                           "bundle_sha256": community["bundle_sha256"]})
+                return {"operation": {"id": operation_id, "engine": "anycubicslicernext",
+                                      "version": "2.0.0.7", "status": "queued"}}
+            raise AssertionError("Unexpected installer request")
+
+        self.client.force_login(self.user)
+        with patch("core.slicer_engine_management_api.installer_request", side_effect=installer) as request, \
+                patch("core.slicer_engine_management_api.resolve_official_release",
+                      side_effect=AssertionError("Anycubic must not resolve public git profiles")):
+            listing = self.client.get(self.endpoint).json()
+            self.assertEqual(listing["approved_releases"], [official, community])
+            payload = {"engine": "anycubicslicernext", "version": "2.0.0.7",
+                       "action": "install", "release_sha256": community["bundle_sha256"]}
+            for edit in ({"version": "2.0.0.8"}, {"release_sha256": "f" * 64},
+                         {"release_sha256": unreviewed["bundle_sha256"]},
+                         {"release_sha256": unknown_source["bundle_sha256"]},
+                         {"release_sha256": wrong_arch["bundle_sha256"]}):
+                for action in ("install", "update"):
+                    with self.subTest(edit=edit, action=action):
+                        rejected = self.client.post(self.endpoint, data={**payload, "action": action, **edit},
+                                                    content_type="application/json")
+                        self.assertEqual(rejected.status_code, 409)
+            self.assertFalse(any(call.args[1] == "/install" for call in request.call_args_list))
+            self.assertFalse(SlicerEngineOperation.objects.exists())
+            result = self.client.post(self.endpoint, data=payload, content_type="application/json")
+            self.assertEqual(result.status_code, 202, result.content)
+            self.assertEqual(result.json()["operation"]["id"], operation_id)
+
+    @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
     def test_download_requires_matching_catalogue_for_every_engine(self):
         from core.slicer_official_release_resolver import approved_catalogue_versions
         engines = ("orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca")
