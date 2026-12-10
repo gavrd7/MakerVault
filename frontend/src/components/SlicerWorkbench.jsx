@@ -2940,7 +2940,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         spiralVase, spiralAvailable, spiralBlocked, automaticSupportCutter: curaAutomaticSupportCutter,
         autoSupports: !!curaAutoSupports[activePlateId], adaptiveLayers: !!curaAdaptiveLayers[activePlateId],
         adaptiveAvailable, adaptiveBlocked, treeSupportAvailable, treeSupportBlocked, supportPlacementBlocked, ironingBlocked, seamPositionBlocked, sparseInfillPatternBlocked, exteriorBlocked, processBlocked,
-        exterior: curaExterior[activePlateId] || {}, process: curaProcess[activePlateId] || {},
+        exterior: curaExterior[activePlateId] || {}, processDefaults: curaRecipe.processDefaults, process: curaProcess[activePlateId] || {},
         sparseInfillPattern: curaSparseInfillPattern[activePlateId] || "", seamPosition: curaSeamPosition[activePlateId] || "", ironingType: curaIroning[activePlateId] || "no ironing", supportPlacement: curaSupportPlacement[activePlateId] || "everywhere", supportStructure: curaSupportStructure[activePlateId] || "normal", colourBrush: !!curaRecipe.bed.colour_brush,
         colourTower: !!curaRecipe.bed.colour_tower, multiModelColourLimit: curaRecipe.bed.multi_model_colour_limit || (curaRecipe.bed.colour_pair ? 2 : 0),
         multiModelColourTower: !!curaRecipe.bed.colour_pair_tower,

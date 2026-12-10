@@ -1,4 +1,4 @@
-import {curaPlateProcess, curaExteriorPatterns, exactSavedCuraNozzle, isCuraSparseInfillPattern, MAX_CURA_NOZZLE_MODELS} from "./slicerCuraNozzle.js";
+import {curaPlateProcess, curaExteriorPatterns, exactSavedCuraNozzle, isCuraSparseInfillPattern, MAX_CURA_NOZZLE_MODELS, curaDisplayProcessDefaults} from "./slicerCuraNozzle.js";
 import {curaToolStandby} from "./slicerCuraStandby.js";
 import {curaSwatchKey} from "./slicerCuraColour.js";
 
@@ -87,7 +87,9 @@ export function resumeCuraDraftRecipe(saved, result, {requireQueue = true} = {})
   const selection = saved?.selection;
   const {bed} = result || {};
   const variant = selection && ("variant_path" in selection || "variant_quality_path" in selection);
-  const nozzle = variant && exactSavedCuraNozzle(saved, result?.verifiedNozzleOptions || []);
+  const options = result?.verifiedNozzleOptions || [];
+  const nozzle = variant && exactSavedCuraNozzle(saved, options);
+  const processDefaults = nozzle ? curaDisplayProcessDefaults(options.find(row => row.nozzle === nozzle)?.process_defaults) : {};
   if (variant && !nozzle) {
     throw new Error("This draft needs its exact signed Cura nozzle profile. Your edits are intact.");
   }
@@ -101,7 +103,7 @@ export function resumeCuraDraftRecipe(saved, result, {requireQueue = true} = {})
     throw new Error("The exact signed Cura profiles for this draft are not available. Your edits are intact. Choose signed Cura profiles to continue.");
   }
   return {
-    ...selection, ...(nozzle ? {nozzle} : {}), bed, sourceReceipt: saved.receipt, printerLabel: selection.machine,
+    ...selection, ...(nozzle ? {nozzle, processDefaults} : {}), bed, sourceReceipt: saved.receipt, printerLabel: selection.machine,
     qualityLabel: selection.quality, materialLabel: selection.material,
     material2Label: selection.material_2 || null,
   };

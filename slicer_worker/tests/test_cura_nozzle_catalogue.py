@@ -21,6 +21,23 @@ class CuraNozzleMetadataTests(TestCase):
 
 @skipUnless(os.getenv("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
 class CuraSignedNozzleCatalogueTests(TestCase):
+    def test_signed_ender3_nozzle_lists_effective_numeric_defaults(self):
+        store = Path(os.environ["MAKERVAULT_CURA_TEST_STORE"]).resolve()
+        _, report = read_qualified_cura_version(store, "5.14.0")
+        reply = read_installed_cura_profiles(store.parent, {
+            "engine": "cura", "action": "nozzle-options", "version": "5.14.0",
+            "receipt": report["source_receipt_sha256"], "machine": "creality_ender3",
+            "quality": "quality/creality/base/base_global_standard.inst.cfg",
+            "material": "materials/generic_pla_175.xml.fdm_material",
+        })
+        by_size = {row["nozzle"]["diameter_mm"]: row["process_defaults"] for row in reply["options"]}
+        for diameter, angle in ((.4, 45), (.6, 56)):
+            defaults = by_size[diameter]
+            self.assertEqual(defaults["layer_height"], .2)
+            self.assertEqual(defaults["outer_wall_width_percent"], 100)
+            self.assertEqual(defaults["sparse_infill_density"], 20)
+            self.assertEqual(defaults["support_threshold_angle"], angle)
+
     def test_explicit_matches_are_not_filtered_by_the_native_witness_matrix(self):
         store = Path(os.environ["MAKERVAULT_CURA_TEST_STORE"]).resolve()
         version = "5.14.0"

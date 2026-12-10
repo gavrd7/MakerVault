@@ -34,6 +34,13 @@ export const CURA_PLATE_PROCESS = Object.freeze({
   brim_width: {label: "Brim width (mm)", min: .1, max: 30, step: "any", adhesion: "brim"},
 });
 
+export function curaDisplayProcessDefaults(values) {
+  return Object.fromEntries(Object.keys(CURA_PLATE_PROCESS).flatMap(key => {
+    const value = values?.[key];
+    return Number.isFinite(value) && value >= 0 && value <= 10000 ? [[key, value]] : [];
+  }));
+}
+
 export function curaPlateProcess(controls) {
   return Object.fromEntries(Object.entries(CURA_PLATE_PROCESS).flatMap(([key, {min, max, step}]) => {
     const value = controls?.[key];

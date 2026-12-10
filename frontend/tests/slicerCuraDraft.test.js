@@ -184,11 +184,15 @@ test("a signed nozzle draft resumes only after both resource digests are revalid
     variant_path: "variants/vendor/nozzle.inst.cfg", variant_quality_path: "quality/vendor/tool.inst.cfg"}};
   signed.nozzle = {resource: signed.selection.variant_path, tool_quality_resource: signed.selection.variant_quality_path,
     sha256: "b".repeat(64), tool_quality_sha256: "c".repeat(64), diameter_mm: .6};
-  const choice = {...signed.selection, nozzle: signed.nozzle};
+  const choice = {...signed.selection, nozzle: signed.nozzle,
+    process_defaults: {layer_height: .2, outer_wall_width_percent: 100, sparse_infill_density: 0, ignored: 7}};
   const placement = {engine: "cura", preview_only: true, version: selection.version,
     machine: selection.machine, source_receipt: receipt,
     bed: {tools: 1, size_mm: [235, 235], offline_queue_available: true}};
-  assert.deepEqual(resumeCuraDraftRecipe(signed, {...placement, verifiedNozzleOptions: [choice]}).nozzle, signed.nozzle);
+  const resumed = resumeCuraDraftRecipe(signed, {...placement, verifiedNozzleOptions: [choice]});
+  assert.deepEqual(resumed.nozzle, signed.nozzle);
+  assert.deepEqual(resumed.processDefaults, {layer_height: .2, outer_wall_width_percent: 100, sparse_infill_density: 0});
+  assert.equal(restoreCuraDraftOptions(signed, resumed, []).process, undefined);
   for (const changed of [{sha256: "d".repeat(64)}, {tool_quality_sha256: "d".repeat(64)}, {diameter_mm: .4}]) {
     assert.throws(() => resumeCuraDraftRecipe(signed, {
       ...placement, verifiedNozzleOptions: [{...choice, nozzle: {...signed.nozzle, ...changed}}],

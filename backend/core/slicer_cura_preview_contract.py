@@ -302,6 +302,14 @@ CURA_PLATE_PROCESS_FIELDS = (
 _CURA_PLATE_PROCESS_RANGES = CURA_PLATE_WIDTHS | CURA_PLATE_SPEEDS | CURA_PLATE_SUPPORT_ADHESION
 
 
+def checked_cura_process_defaults(values):
+    """Validate bounded display values; these are never plate overrides."""
+    if (not isinstance(values, dict) or not values.keys() <= set(CURA_PLATE_PROCESS_FIELDS)
+            or any(type(value) not in (int, float) or not 0 <= value <= 10000 for value in values.values())):
+        raise ValueError("Invalid Cura process defaults.")
+    return values
+
+
 def cura_plate_process_settings(controls):
     result = {}
     for key in CURA_PLATE_PROCESS_FIELDS:

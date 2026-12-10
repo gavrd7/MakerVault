@@ -23,7 +23,7 @@ from .slicer_cura_preview_contract import (
     PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, MULTI_MODEL_BRUSH_SCOPE,
     CURA_TOWER_FOOTPRINT_MM, dual_model_tools, infill_brush_qualified, preview_machine, preview_selection, preview_tower_position, preview_tool_standby,
     MAX_CURA_NOZZLE_MODELS, MAX_NOZZLE_OPTIONS, NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS,
-    NOZZLE_CONTROLS_SCOPE, NOZZLE_BRUSH_ADHESION_SCOPES, preview_nozzle_provenance, preview_nozzle_recipe, preview_nozzle_selection,
+    NOZZLE_CONTROLS_SCOPE, NOZZLE_BRUSH_ADHESION_SCOPES, checked_cura_process_defaults, preview_nozzle_provenance, preview_nozzle_recipe, preview_nozzle_selection,
     validate_nozzle_brush_intent, nozzle_manual_support_scope, validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
 )
 from .slicer_engine_installer_client import installer_request
@@ -923,8 +923,12 @@ def cura_preview_nozzle_options(request):
         for choice in choices + recognized:
             required = {"variant_path", "variant_quality_path", "nozzle"}
             if (not isinstance(choice, dict) or not required.issubset(choice)
-                    or choice.keys() - required - {"variant_name"}):
+                    or choice.keys() - required - {"variant_name", "process_defaults"}):
                 raise ValueError("Invalid installed Cura nozzle option.")
+            if "process_defaults" in choice:
+                if choice in recognized:
+                    raise ValueError("Unverified Cura nozzle has process defaults.")
+                checked_cura_process_defaults(choice["process_defaults"])
             if "variant_name" in choice and (not isinstance(choice["variant_name"], str)
                     or not 0 < len(choice["variant_name"]) <= 100 or not choice["variant_name"].isprintable()):
                 raise ValueError("Invalid installed Cura nozzle option.")

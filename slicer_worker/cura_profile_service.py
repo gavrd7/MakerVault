@@ -95,6 +95,47 @@ def _index_machine(runtime, manifest, machine_id, parsed, resolved):
     return result
 
 
+def _nozzle_process_defaults(binding):
+    """Display-only MakerVault values, sourced from the actual CLI binding."""
+    from backend.core.slicer_cura_preview_contract import checked_cura_process_defaults
+
+    tool = binding.tools[0]
+    values = {**binding.settings, **tool}
+    mapping = {
+        "layer_height": "layer_height", "initial_layer_print_height": "layer_height_0",
+        "wall_loops": "wall_line_count", "top_shell_layers": "top_layers",
+        "sparse_infill_density": "infill_sparse_density",
+        "outer_wall_speed": "speed_wall_0", "inner_wall_speed": "speed_wall_x",
+        "sparse_infill_speed": "speed_infill", "travel_speed": "speed_travel",
+        "initial_layer_speed": "speed_print_layer_0", "initial_layer_travel_speed": "speed_travel_layer_0",
+        "initial_layer_width_percent": "initial_layer_line_width_factor",
+        "support_threshold_angle": "support_angle", "support_top_z_distance": "support_top_distance",
+        "support_bottom_z_distance": "support_bottom_distance",
+        "skirt_loops": "skirt_line_count", "skirt_distance": "skirt_gap", "brim_width": "brim_width",
+    }
+    result = {field: values[key] for field, key in mapping.items() if key in values}
+    # MakerVault's single bottom count must not misrepresent two native counts.
+    if values.get("bottom_layers") == values.get("initial_bottom_layers") and "bottom_layers" in values:
+        result["bottom_shell_layers"] = values["bottom_layers"]
+    for field, key in {
+        "sparse_infill_width_percent": "infill_line_width", "outer_wall_width_percent": "wall_line_width_0",
+        "inner_wall_width_percent": "wall_line_width_x", "skin_width_percent": "skin_line_width",
+    }.items():
+        if key in tool:
+            result[field] = round(100 * tool[key] / tool["machine_nozzle_size"], 4)
+    height = values.get("layer_height")
+    for region, side in (("top", "roof"), ("bottom", "bottom")):
+        width, spacing = (tool.get(f"support_{side}_{k}") for k in ("line_width", "line_distance"))
+        if tool.get(f"support_{side}_pattern") == "grid" and width and spacing:
+            result[f"support_interface_{region}_density"] = round(200 * width / spacing, 4)
+        thickness = tool.get(f"support_{side}_height")
+        if height and thickness is not None:
+            layer_count = thickness / height
+            if abs(layer_count - round(layer_count)) < 1e-8:
+                result[f"support_interface_{region}_layers"] = round(layer_count)
+    return checked_cura_process_defaults(result)
+
+
 def _read_installed_nozzle_recipes(root, payload):
     from backend.core.slicer_cura_preview_contract import (
         MAX_NOZZLE_OPTIONS, NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS, SHA256,
@@ -128,10 +169,11 @@ def _read_installed_nozzle_recipes(root, payload):
             )
             return preview_nozzle_provenance(
                 {"variant_path": variant, "variant_quality_path": tool_quality}, binding.sources.get("nozzle"),
-            )
+            ), _nozzle_process_defaults(binding)
 
         if not listing:
-            return {**result, "nozzle": bind(recipe["variant_path"], recipe["variant_quality_path"])}
+            nozzle, _ = bind(recipe["variant_path"], recipe["variant_quality_path"])
+            return {**result, "nozzle": nozzle}
         from backend.core.slicer_cura_definitions import CuraDefinitionError
         try:
             catalogue = signed_nozzle_catalogue(runtime, version, recipe["machine"], recipe["quality"], recipe["material"])
@@ -142,11 +184,11 @@ def _read_installed_nozzle_recipes(root, payload):
         options, recognized = [], []
         for row in catalogue:
             try:
-                nozzle = bind(row["variant_path"], row["variant_quality_path"], catalogue)
+                nozzle, defaults = bind(row["variant_path"], row["variant_quality_path"], catalogue)
             except WorkerError:
                 recognized.append(row)
             else:
-                options.append({**row, "nozzle": nozzle})
+                options.append({**row, "nozzle": nozzle, "process_defaults": defaults})
         return {**result, "options": options, "catalogue_options": recognized}
 
 

@@ -1789,7 +1789,7 @@ export default function SlicerPrepareWorkspace({
           return <label key={key}>
             {label}
             <input key={value ?? "profile-default"} aria-label={label} type="number" min={min} max={maximum}
-              step={step} placeholder="Profile default" defaultValue={value ?? ""}
+              step={step} placeholder={String(curaPreviewMode.processDefaults?.[key] ?? "Profile default")} defaultValue={value ?? ""}
               disabled={busy || !canEdit || (!curaPreviewMode.adaptiveAvailable && value == null)}
               onBlur={event => {
                 const raw = event.currentTarget.value;

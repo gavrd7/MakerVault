@@ -69,6 +69,7 @@ class CuraPreviewApiTests(TestCase):
         option = {"variant_path": "variants/vendor/nozzle.inst.cfg", "variant_quality_path": "quality/tool.inst.cfg"}
         option["nozzle"] = {"resource": option["variant_path"], "sha256": "b" * 64, "diameter_mm": .6,
                             "tool_quality_resource": option["variant_quality_path"], "tool_quality_sha256": "c" * 64}
+        option["process_defaults"] = {"layer_height": .2, "outer_wall_width_percent": 100}
         good = {"engine": "cura", "status": "preview_only", "selection": recipe,
                 "source_receipt_sha256": "a" * 64, "options": [option]}
         installer.return_value = good
@@ -85,7 +86,9 @@ class CuraPreviewApiTests(TestCase):
             self.assertEqual(response["Cache-Control"], "no-store")
             self.assertEqual(response.json()["nozzle_options"], [option])
             for bad in ({"source_receipt_sha256": "d" * 64}, {"selection": {}}, {"options": [option] * 2},
-                        {"options": [dict(option, nozzle=dict(option["nozzle"], sha256=None))]}):
+                        {"options": [dict(option, nozzle=dict(option["nozzle"], sha256=None))]},
+                        {"options": [dict(option, process_defaults={"layer_height": "0.2"})]},
+                        {"options": [dict(option, process_defaults={"unknown": 1})]}):
                 installer.return_value = good | bad
                 self.assertEqual(self.client.post(url, payload, content_type="application/json").status_code, 422)
 
