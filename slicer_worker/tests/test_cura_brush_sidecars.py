@@ -3,7 +3,7 @@ import struct
 import unittest
 import zlib
 
-from slicer_worker.cura_brush_sidecars import validate_cura_brush_pair, validate_support_cutter
+from slicer_worker.cura_brush_sidecars import validate_cura_brush_pair, validate_manual_tree_atlas, validate_support_cutter
 from slicer_worker.runner import WorkerError
 
 
@@ -27,6 +27,18 @@ class CuraBrushSidecarTests(unittest.TestCase):
     def test_validates_exact_dimensions_and_single_mode(self):
         self.assertEqual(validate_cura_brush_pair(self.raw, self.uv, _png()), "seam")
         self.assertEqual(validate_cura_brush_pair(self.raw, self.uv, _png(mapping=b'{"support":[5,6]}')), "support")
+
+    def test_manual_tree_requires_canonical_enforcers(self):
+        for value in (0, 32, 64):
+            with self.subTest(value=value):
+                atlas = _png(mapping=b'{"support":[5,6]}', pixels=(b"\0" + bytes((0, 0, value)) * 4) * 4)
+                if value == 32:
+                    validate_manual_tree_atlas(self.raw, self.uv, atlas)
+                else:
+                    with self.assertRaisesRegex(ValueError, "manual support enforcers without blockers"):
+                        validate_manual_tree_atlas(self.raw, self.uv, atlas)
+        with self.assertRaisesRegex(ValueError, "manual support enforcers without blockers"):
+            validate_manual_tree_atlas(self.raw, self.uv, _png())
 
     def test_qualified_cutter_atlas_cannot_cross_polarity_scopes(self):
         # The stand-alone worker intentionally has no Pillow or Django. Use

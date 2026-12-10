@@ -15,7 +15,7 @@ from backend.core.slicer_cura_preview_contract import (
     OBJECT_WALL_SCOPE, NOZZLE_OBJECT_WALL_SCOPE, NOZZLE_OBJECT_INFILL_SCOPE, NOZZLE_OBJECT_SUPPORT_SCOPE, NOZZLE_OBJECT_FUZZY_SCOPE, validate_object_support, validate_object_fuzzy, validate_object_shells, validate_object_infill, validate_object_walls,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE, SUPPORT_CUTTER_PLACED_SCOPE, NOZZLE_SUPPORT_CUTTER_SCOPE, AUTO_BLOCKER_CUTTER_SCOPE, NOZZLE_AUTO_BLOCKER_CUTTER_SCOPE, SUPPORT_CUTTER_WIRE_SCOPES,
     MAX_CURA_NOZZLE_MODELS, NOZZLE_PLACED_SCOPE, NOZZLE_SEAM_SCOPE, NOZZLE_SUPPORT_SCOPE, NOZZLE_BRUSH_SCOPES, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256, TWO_MODEL_BRUSH_SCOPE, MULTI_MODEL_BRUSH_SCOPE,
-    NOZZLE_CONTROLS_SCOPE, NOZZLE_BRUSH_ADHESION_SCOPES, validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
+    NOZZLE_CONTROLS_SCOPE, NOZZLE_MANUAL_TREE_SCOPE, NOZZLE_BRUSH_ADHESION_SCOPES, validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
     dual_model_tools, preview_infill_density, preview_nozzle_provenance, preview_nozzle_selection, preview_selection, preview_tower_position, preview_tool_standby,
 )
 
@@ -62,7 +62,8 @@ def _decode(raw, model_limit):
     cutter_brush = next((mode for mode, scopes in SUPPORT_CUTTER_WIRE_SCOPES.items()
                          if scope in scopes), None)
     nozzle_support_cutter = cutter_brush is not None and scope == SUPPORT_CUTTER_WIRE_SCOPES[cutter_brush][1]
-    nozzle_brush = "support" if nozzle_support_cutter else _NOZZLE_BRUSH_ADHESION_MODES.get(scope, _NOZZLE_BRUSH_MODES.get(scope))
+    manual_tree = scope == NOZZLE_MANUAL_TREE_SCOPE
+    nozzle_brush = "support" if nozzle_support_cutter or manual_tree else _NOZZLE_BRUSH_ADHESION_MODES.get(scope, _NOZZLE_BRUSH_MODES.get(scope))
     object_fuzzy = scope == NOZZLE_OBJECT_FUZZY_SCOPE
     object_support = scope == NOZZLE_OBJECT_SUPPORT_SCOPE or (object_fuzzy and "object_support" in request)
     nozzle_controls = scope == NOZZLE_CONTROLS_SCOPE or ((object_fuzzy or object_support) and "plate_controls" in request)
@@ -101,7 +102,7 @@ def _decode(raw, model_limit):
         fields.add("object_infill")
     if object_walls:
         fields.add("object_walls")
-    if nozzle_controls:
+    if nozzle_controls or manual_tree:
         fields.add("plate_controls")
     if nozzle_brush_adhesion:
         fields.add("model_adhesion")
@@ -146,7 +147,7 @@ def _decode(raw, model_limit):
         selection["_object_infill"] = validate_object_infill(request["object_infill"], len(models))
     if object_walls:
         selection["_object_walls"] = validate_object_walls(request["object_walls"], len(models))
-    if nozzle_controls:
+    if nozzle_controls or manual_tree:
         selection["_nozzle_plate_controls"] = validate_nozzle_plate_controls(request["plate_controls"], len(models))
     if nozzle_brush_adhesion:
         selection["_nozzle_brush_adhesion"] = validate_nozzle_brush_adhesion(request["model_adhesion"])
@@ -351,6 +352,7 @@ def _slice(selection, receipt, stl, *, queued=False):
             "scope": (SUPPORT_CUTTER_WIRE_SCOPES[cutter_brush][bool(nozzle)] if cutter_brush in SUPPORT_CUTTER_WIRE_SCOPES
                       else NOZZLE_OBJECT_FUZZY_SCOPE if object_fuzzy is not None
                       else NOZZLE_OBJECT_SUPPORT_SCOPE if object_support is not None
+                      else NOZZLE_MANUAL_TREE_SCOPE if nozzle_controls is not None and nozzle_brush == "support"
                       else NOZZLE_CONTROLS_SCOPE if nozzle_controls is not None
                       else NOZZLE_OBJECT_INFILL_SCOPE if object_infill is not None
                       else (NOZZLE_OBJECT_WALL_SCOPE if nozzle else OBJECT_WALL_SCOPE) if object_walls is not None

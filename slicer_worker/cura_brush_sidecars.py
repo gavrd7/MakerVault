@@ -142,7 +142,7 @@ def validate_cura_brush_pair(model, uv, png, *, colour=False, require_single_sem
                         if value not in (0, 32, 64) or any(
                                 row[x:x + _TILE] != bytes([value]) * _TILE
                                 for row in decoded[y:y + _TILE]):
-                            raise WorkerError("Cura cutter requires a canonical single-polarity support atlas.")
+                            raise WorkerError("Cura needs a canonical support paint atlas.")
                         if value:
                             _support_faces.append((face, value))
                 return mode
@@ -151,6 +151,16 @@ def validate_cura_brush_pair(model, uv, png, *, colour=False, require_single_sem
             break
         cursor = end
     raise WorkerError("Cura brush PNG is not a supported MakerVault atlas for this preview.")
+
+
+def validate_manual_tree_atlas(model, uv, png):
+    faces = []
+    try:
+        validate_cura_brush_pair(model, uv, png, _support_faces=faces)
+    except WorkerError as exc:
+        raise ValueError("Cura tree paint needs manual support enforcers without blockers.") from exc
+    if {bit for _, bit in faces} != {32}:
+        raise ValueError("Cura tree paint needs manual support enforcers without blockers.")
 
 
 SUPPORT_CUTTER_CAPABILITIES = {

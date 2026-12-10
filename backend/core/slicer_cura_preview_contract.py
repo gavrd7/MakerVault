@@ -45,6 +45,7 @@ NOZZLE_BRUSH_ADHESION_SCOPES = {
     "support": "cura-nozzle-support-adhesion-preview-v1",
     "seam+support": "cura-nozzle-seam-support-adhesion-preview-v1",
 }
+NOZZLE_MANUAL_TREE_SCOPE = "cura-nozzle-manual-tree-support-preview-v1"
 NOZZLE_SUPPORT_SCOPE = "cura-nozzle-support-placed-preview-v1"
 NOZZLE_SEAM_SUPPORT_SCOPE = "cura-nozzle-seam-support-placed-preview-v1"
 NOZZLE_CONTROLS_SCOPE = "cura-nozzle-plate-controls-preview-v1"
@@ -351,6 +352,14 @@ def validate_nozzle_plate_controls(controls, model_count):
             or set(controls) != required | {"spiral_vase"}):
         raise ValueError("Cura Spiral vase needs one plain model, default skirt and no other plate overrides.")
     return {**controls, **cura_plate_process_settings(controls)}
+
+
+def validate_nozzle_manual_tree_controls(controls, model_count, *, mode, automatic):
+    checked = validate_nozzle_plate_controls(controls, model_count)
+    if (model_count != 1 or mode != "support" or automatic is not False
+            or checked != {"auto_supports": False, "adhesion": "none", "support_structure": "tree"}):
+        raise ValueError("Cura tree paint needs one model, manual support enforcers and no adhesion.")
+    return checked
 
 
 def preview_nozzle_provenance(selection, source):

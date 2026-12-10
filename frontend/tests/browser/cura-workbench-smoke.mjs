@@ -383,6 +383,18 @@ async function exercise(browser, origin, viewport, mobile) {
     let queued = false;
     let drafts = 0;
     let removalEnabled = false;
+    let manualTree = false;
+    const treeControls = {adhesion: "none", auto_supports: false, support_structure: "tree"};
+    const variantFields = {variant_path: "variants/ender3_04.inst.cfg",
+      variant_quality_path: "quality/creality/ender3_04.inst.cfg"};
+    const nozzle = {diameter_mm: .4, resource: variantFields.variant_path,
+      tool_quality_resource: variantFields.variant_quality_path,
+      sha256: "e".repeat(64), tool_quality_sha256: "f".repeat(64)};
+    const treeBrush = {mode: "support", auto_supports: false};
+    const treeJob = {...job, settings: {workflow: "interactive", plate_label: "Workbench plate",
+      plate_objects: [{...model, paint_asset_id: "paint"}], save_gcode_to_library: true,
+      cura_offline: {selection: {...selection, ...variantFields}, receipt, nozzle, brush: treeBrush,
+        plate_controls: treeControls}}};
     let oldInstalled = true;
     const oldVersion = "5.13.0";
     const removals = [];
@@ -445,7 +457,8 @@ async function exercise(browser, origin, viewport, mobile) {
       if (p === "/api/printing/slicer/official-cura-artwork/") return route.fulfill({status: 404, json: {}});
       if (p === "/api/printing/slicer/cura-preview/nozzles/" && method === "POST") {
         const {source_receipt, ...recipe} = request.postDataJSON();
-        return json({engine: "cura", preview_only: true, source_receipt, selection: recipe, nozzle_options: []});
+        return json({engine: "cura", preview_only: true, source_receipt, selection: recipe,
+          nozzle_options: manualTree ? [{...variantFields, nozzle}] : []});
       }
       if (p === "/api/printing/slicer/cura-preview/placement/" && method === "POST") {
         posts.push([p, request.postDataJSON()]);
@@ -453,8 +466,14 @@ async function exercise(browser, origin, viewport, mobile) {
           bed: {size_mm: [235, 235], height_mm: 250, center_origin: false, offline_queue_available: true,
             negative_cutter_limit: 2, infill_modifier: true, brush_modes: ["seam", "support"]}});
       }
+      if (p === "/api/printing/slicer/paint-assets/paint/" && manualTree) return json({
+        paint: {support_paint: {version: 2, signature: "fixture", regions: [{slot: 0,
+          patches: [{face: 0, polygon: [[0, 0, 0], [1, 0, 0], [0, 1, 0]]}]}]}},
+      });
+      if (p === "/api/printing/slicer/paint-assets/" && method === "POST" && manualTree) return json({asset_id: "paint"});
       if (p === "/api/printing/slicer/jobs/" && method === "POST") {
         posts.push([p, request.postDataJSON()]);
+        if (manualTree) return route.fulfill({status: 201, json: {job: {...treeJob, id: "tree-saved"}}});
         return route.fulfill({status: 201, json: {job: {...job, id: ++drafts === 1 ? "saved-plate" : "slice"}}});
       }
       if (p === "/api/printing/slicer/jobs/slice/start/" && method === "POST") {
@@ -464,7 +483,7 @@ async function exercise(browser, origin, viewport, mobile) {
       }
       if (p === "/api/printing/slicer/jobs/" && method === "GET") return json({jobs: queued
         ? [{...job, id: "slice", status: "completed", output_asset: output, output_asset_id: output.id, gcode_in_library: true}, job]
-        : [job]});
+        : [manualTree ? treeJob : job]});
       if (p === "/api/files/gcode/gcode/inspect/") return json(gcodeReport);
       if (p === "/api/files/gcode/gcode/layers/") return json({layers: []});
       if (p === "/api/files/gcode/gcode/layer/") return json({segments: gcodeReport.analysis.slicer_preview.segments});
@@ -559,9 +578,33 @@ async function exercise(browser, origin, viewport, mobile) {
     assert.deepEqual(posts[3][1], posts[1][1]);
     assert.equal(posts[1][1].plate_objects[0].rotation_deg, model.rotation_deg);
     assert.deepEqual(posts[1][1].plate_volumes.map(x => x.id), [cutter.id]);
+    console.log(`Passed ${mobile ? "mobile" : "desktop"} Cura draft → Slice → private Library`);
+    manualTree = true;
+    queued = false;
+    await page.goto(origin + "/tests/browser/cura-workbench.html");
+    await page.getByText(/Cura plate loaded/).waitFor();
+    await page.getByRole("button", {name: "Reuse saved profiles", exact: true}).click();
+    await page.getByText("Saved signed Cura profiles restored. Review the plate before slicing.", {exact: true}).waitFor();
+    const settings = page.getByRole("tab", {name: "Print Settings", exact: true});
+    if (await settings.isVisible()) await settings.click();
+    const tree = page.getByLabel("Support structure");
+    assert.equal(await tree.inputValue(), "tree");
+    assert.equal(await tree.getByRole("option", {name: "Tree", exact: true}).isDisabled(), false);
+    assert.equal(await page.getByLabel("Model adhesion").inputValue(), "none");
+    await page.getByLabel("Model adhesion").selectOption("brim");
+    assert.equal(await tree.getByRole("option", {name: "Tree", exact: true}).isDisabled(), true);
+    await page.getByLabel("Model adhesion").selectOption("none");
+    const build = page.getByRole("tab", {name: "Build", exact: true});
+    if (await build.isVisible()) await build.click();
+    await page.getByRole("button", {name: "Save draft", exact: true}).click();
+    await page.getByRole("dialog", {name: "Saved slicing drafts"}).getByText(/Active Cura plate saved as a private draft/).waitFor();
+    assert.deepEqual(posts.at(-1)[1].plate_controls, treeControls);
+    assert.deepEqual(posts.at(-1)[1].brush, treeBrush);
+    assert.equal(posts.at(-1)[1].model_adhesion, undefined);
+    assert.equal(posts.at(-1)[1].plate_objects[0].paint_asset_id, "paint");
     assert.deepEqual(surprises, []);
     assert.deepEqual(errors, []);
-    console.log(`Passed ${mobile ? "mobile" : "desktop"} Cura draft → Slice → private Library`);
+    console.log(`Passed ${mobile ? "mobile" : "desktop"} Cura manual tree paint draft controls`);
   } finally {
     await context.close();
   }

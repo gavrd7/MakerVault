@@ -1701,12 +1701,12 @@ export default function SlicerPrepareWorkspace({
             onChange={event => onCuraAutoSupports?.(event.target.checked)} />
           Generate automatic supports
         </label>}
-        {(curaPreviewMode.adaptiveAvailable || curaPreviewMode.supportStructure === "tree") && <label>
+        {(curaPreviewMode.treeSupportAvailable || curaPreviewMode.supportStructure === "tree") && <label>
           Support structure
           <select value={curaPreviewMode.supportStructure} disabled={busy || !canEdit}
             onChange={event => onCuraSupportStructure?.(event.target.value)}>
             <option value="normal">Normal</option>
-            <option value="tree" disabled={!curaPreviewMode.adaptiveAvailable}>Tree</option>
+            <option value="tree" disabled={!curaPreviewMode.treeSupportAvailable}>Tree</option>
           </select>
           {curaPreviewMode.treeSupportBlocked && <small>Choose Normal supports to use this plate configuration.</small>}
         </label>}

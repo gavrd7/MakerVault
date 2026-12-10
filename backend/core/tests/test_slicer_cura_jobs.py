@@ -919,6 +919,92 @@ class CuraJobTests(TestCase):
 
     @tag("signed_cura_nozzle_seam_adhesion")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_signed_manual_tree_paint_in_preview_queue_and_private_library(self):
+        from collections import Counter
+        from tempfile import TemporaryDirectory
+        from core.slicer_paint_assets import store_paint
+        from scripts.check_cura_brush_preview import _fingerprint
+        from scripts.check_cura_nozzle_variant import (
+            QUALITY, MATERIAL, STOCK_VARIANT, STOCK_VARIANT_QUALITY, VARIANT, VARIANT_QUALITY,
+        )
+        from scripts.check_cura_support_paint_tree_raft import _model_fixture, _partition
+        from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
+
+        self.raw, local = _model_fixture()
+        part = self.make_asset(self.owner, "manual-tree-paint.stl")
+
+        def paint(slot):
+            return {"version": 2, "signature": _fingerprint(local), "regions": [{
+                "slot": slot, "patches": [{"face": i, "polygon": [list(p) for p in local[i]]} for i in (12, 13)],
+            }]}
+
+        controls = {"adhesion": "none", "auto_supports": False, "support_structure": "tree"}
+        brush = {"mode": "support", "auto_supports": False}
+        recipe = dict(SELECTION, quality=QUALITY, material=MATERIAL)
+        item = dict(self.item(part, 0), y_mm=0)
+        annotated = dict(item, paint_asset_id=str(store_paint(self.owner, part.pk, {
+            "support_paint": paint(0),
+        }).pk))
+        blocker = dict(item, paint_asset_id=str(store_paint(self.owner, part.pk, {
+            "support_paint": paint(1),
+        }).pk))
+
+        def geometry(raw, split_y):
+            model, support = Counter(), Counter()
+
+            def observe(tool, start, end, z, feature, delta):
+                self.assertEqual(tool, 0)
+                key = (z, feature, *sorted((start, end)))
+                if feature in {b"WALL-OUTER", b"WALL-INNER", b"SKIN", b"FILL"}:
+                    model[key] += 1
+                if feature.startswith(b"SUPPORT"):
+                    support[key] += 1
+
+            with TemporaryDirectory() as tmp:
+                path = Path(tmp) / "output.gcode"
+                path.write_bytes(raw)
+                inspect_cura_gcode_tools(path, _observe_flow=observe)
+            return model, _partition(support, (), split_y)
+
+        with native_transport(recipe) as (receipt, plate, native_output):
+            for width, variant, tool_quality in ((.4, STOCK_VARIANT, STOCK_VARIANT_QUALITY),
+                                                  (.6, VARIANT, VARIANT_QUALITY)):
+                selection = dict(recipe, variant_path=variant, variant_quality_path=tool_quality)
+                params = dict(cura_selection=selection, source_receipt=receipt, plate_controls=controls)
+                for extra in ({"brush": {**brush, "auto_supports": True}, "plate_objects": [annotated]},
+                              {"brush": brush, "plate_objects": [blocker]}):
+                    rejected = self.client.post("/api/printing/slicer/cura-preview/", {
+                        **selection, "source_receipt": receipt, "plate_controls": controls, **extra,
+                    }, content_type="application/json")
+                    self.assertEqual(rejected.status_code, 422, rejected.content[:600])
+                base = self.create_and_start(**params, plate_objects=[item])
+                self.assertEqual(process_queued_job(base)["status"], "completed")
+                base_gcode = native_output[-1]
+                preview = self.client.post("/api/printing/slicer/cura-preview/", {
+                    **selection, "source_receipt": receipt, "plate_controls": controls,
+                    "brush": brush, "plate_objects": [annotated],
+                }, content_type="application/json")
+                self.assertEqual(preview.status_code, 200, preview.content[:600])
+                self.assertEqual(preview.json()["preview"]["cura_plate_controls"], controls)
+                job = self.create_and_start(**params, brush=brush, plate_objects=[annotated])
+                self.assertEqual(process_queued_job(job)["status"], "completed")
+                output = self.assert_library_roundtrip(job)
+                self.assertEqual(output.metadata["cura_plate_controls"], controls)
+                self.assertEqual(output.metadata["cura_native_gcode_sha256"],
+                                 hashlib.sha256(native_output[-1]).hexdigest())
+                with output.file.storage.open(output.file.name, "rb") as gcode:
+                    actual_model, actual = geometry(gcode.read(), plate.depth / 2)
+                base_model, before = geometry(base_gcode, plate.depth / 2)
+                self.assertEqual(actual_model, base_model)
+                self.assertTrue(actual_model)
+                self.assertFalse(any(before.values()))
+                self.assertGreater(actual["painted"].total(), 100)
+                self.assertFalse(actual["control"] or actual["crossing"] or actual["foundation"])
+                print(f"Signed {width:g} mm manual tree print: {actual['painted'].total()} painted-side moves")
+        self.assertFalse(PrinterGcodeSubmission.objects.exists())
+
+    @tag("signed_cura_nozzle_seam_adhesion")
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_signed_support_paint_with_model_adhesion_in_preview_queue_and_library(self):
         from core.slicer_paint_assets import store_paint
         from scripts.check_cura_brush_preview import _brush, _cantilever, _stl
