@@ -917,12 +917,12 @@ class CuraJobTests(TestCase):
             print(f"Signed Cura {width:g} nozzle {mode} paint reopened: {evidence['support']}, {evidence['seam_starts']}")
         self.assertFalse(PrinterGcodeSubmission.objects.exists())
 
-    @tag("signed_cura_nozzle_seam_adhesion")
+    @tag("signed_cura_manual_support_adhesion")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_signed_manual_tree_paint_in_preview_queue_and_private_library(self):
         self._assert_signed_manual_support_paint_controls(raft=False)
 
-    @tag("signed_cura_nozzle_seam_adhesion")
+    @tag("signed_cura_manual_support_adhesion")
     @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
     def test_signed_manual_support_raft_in_preview_queue_and_private_library(self):
         self._assert_signed_manual_support_paint_controls(raft=True)
