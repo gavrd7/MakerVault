@@ -87,6 +87,26 @@ class CuraBrushRegionsTests(TestCase):
         self.source = source
         self.assertEqual(self.prepare(support_paint=self.paint()), binary)
 
+    def test_empty_facet_is_omitted_without_reindexing_saved_paint(self):
+        baseline = self.prepare(support_paint=self.paint())
+        empty = [(0., 0., 0.), (1., 1., 0.), (2., 2., 0.)]
+        original = [empty, *self.triangles]
+        self.source = _stl(original)
+        paint = self.paint()
+        with self.assertRaisesRegex(ValueError, "fingerprint"):
+            self.prepare(support_paint=paint)
+        paint["signature"] = _fingerprint([[(x - 2, y - 2, z) for x, y, z in face] for face in original])
+        paint["regions"][0]["patches"][0]["face"] = 1
+        self.assertEqual(self.prepare(support_paint=paint), baseline)
+        paint["regions"][0]["patches"][0]["face"] = 0
+        with self.assertRaisesRegex(ValueError, "Paint refers to a zero-area STL triangle"):
+            self.prepare(support_paint=paint)
+
+    def test_empty_facet_that_moves_the_bounds_is_not_repaired(self):
+        self.source = _stl([[(8., 8., 0.)] * 3, *self.triangles])
+        with self.assertRaisesRegex(ValueError, "Empty STL facets change the model bounds"):
+            self.prepare(support_paint=self.paint())
+
     def test_dense_binary_source_is_rejected_before_scanning_faces(self):
         count = 500_001
         self.source = b"MakerVault".ljust(80, b"\0") + struct.pack("<I", count) + bytes(50 * count)

@@ -206,7 +206,8 @@ PAINT_CHANNELS = (
 
 
 def native_combined_paint_triangles(triangles, support=None, seam=None, fuzzy=None, *,
-                                    colour=None, colour_tool_indices=None, clipping_budget=None):
+                                    colour=None, colour_tool_indices=None, clipping_budget=None,
+                                    omit_empty_faces=()):
     """Split each *original* STL facet once into disjoint cells carrying all
     native paint attributes. Overlap between different painting modes is legal;
     overlap within one mode is rejected. No channel may silently disappear.
@@ -265,6 +266,13 @@ def native_combined_paint_triangles(triangles, support=None, seam=None, fuzzy=No
     output = []
     painted_counts = {attribute: 0 for _kind, attribute, _paint in active}
     for index, source in enumerate(local):
+        # The caller has checked these exact zero-area source indices and
+        # verified that omitting them keeps model bounds unchanged. Check the
+        # original fingerprint and all paint indices before omitting anything.
+        if index in omit_empty_faces:
+            if any(index in channel_faces[attr] for attr in channel_faces):
+                raise ValueError("Paint refers to a zero-area STL triangle.")
+            continue
         normal = _normal(source)
         length = math.sqrt(_dot(normal, normal))
         if length <= 1e-10:

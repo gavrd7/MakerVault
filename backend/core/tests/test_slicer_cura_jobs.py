@@ -955,7 +955,10 @@ class CuraJobTests(TestCase):
                     if i + j < n - 1:
                         yield v, point(i + 1, j + 1), w
 
-        self.raw = _stl([fine for triangle in coarse for fine in subdivisions(triangle)])
+        # Include an unpainted empty STL record ahead of the painted faces,
+        # to exercise the staged rejection. Saved paint uses the original IDs.
+        self.raw = _stl([[(0., 0., 0.)] * 3,
+                         *(fine for triangle in coarse for fine in subdivisions(triangle))])
         self.assertGreater(len(self.raw), 8 * 1024 * 1024)
         self.assertGreater(len(coarse) * n * n, 225_706)
         local = [[(x - 10, y - 32.5, z) for x, y, z in tri]
@@ -964,7 +967,7 @@ class CuraJobTests(TestCase):
         painted = store_paint(self.owner, asset.pk, {"support_paint": {
             "version": 2, "signature": _fingerprint(local), "regions": [{"slot": 0, "patches": [
                 {"face": i, "polygon": [list(p) for p in local[i]]}
-                for i in range(12 * n * n, 14 * n * n)
+                for i in range(1 + 12 * n * n, 1 + 14 * n * n)
             ]}],
         }})
         del local

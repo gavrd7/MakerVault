@@ -70,6 +70,31 @@ def _brush_paints(item):
     return active, position
 
 
+def _zero_area_faces(triangles):
+    """Identify only empty facets whose omission keeps the placement bounds."""
+    empty = set()
+    for index, face in enumerate(triangles):
+        length = hypot(*_normal(face))
+        if length == 0:
+            empty.add(index)
+        elif length <= 1e-10:
+            raise CuraPaintError("Cura painting cannot reliably map a nearly collapsed STL triangle.")
+    if not empty:
+        return empty
+    lower, upper = [float("inf")] * 3, [float("-inf")] * 3
+    for index, face in enumerate(triangles):
+        if index in empty:
+            continue
+        for point in face:
+            for axis, value in enumerate(point):
+                lower[axis] = min(lower[axis], value)
+                upper[axis] = max(upper[axis], value)
+    if any(not lower[axis] <= value <= upper[axis]
+           for index in empty for point in triangles[index] for axis, value in enumerate(point)):
+        raise CuraPaintError("Empty STL facets change the model bounds; Cura cannot remove them without shifting placement.")
+    return empty
+
+
 def prepare_cura_brush_model(item, source, *, bed_width, bed_depth,
                              tool_count, base_tool, colour_tool_indices=None):
     """Return a placement-baked model and matching binary UV/PNG sidecars.
@@ -100,11 +125,13 @@ def prepare_cura_brush_model(item, source, *, bed_width, bed_depth,
         raise CuraPaintError(f"Cura painting can prepare up to {face_budget:,} STL triangles; "
                              f"this model has {inspected['triangles']:,}.")
     triangles = list(_triangles(source, inspected_format=inspected["format"]))
-    if len(triangles) != inspected["triangles"] or any(hypot(*_normal(face)) <= 1e-10 for face in triangles):
-        raise CuraPaintError("Cura brush input has degenerate or changed STL facets.")
+    if len(triangles) != inspected["triangles"]:
+        raise CuraPaintError("Cura brush input no longer matches the inspected STL facet count.")
+    empty_faces = _zero_area_faces(triangles)
     clipped = native_combined_paint_triangles(
         triangles, paints.get("support_paint"), paints.get("seam_paint"),
         colour=colour, colour_tool_indices=colour_tool_indices, clipping_budget=_MAX_CLIP_VERTEX_PASSES,
+        omit_empty_faces=empty_faces,
     )
     if not 1 <= len(clipped) <= face_budget:
         raise CuraPaintError("Cura brush tessellation exceeds the preview triangle budget.")
