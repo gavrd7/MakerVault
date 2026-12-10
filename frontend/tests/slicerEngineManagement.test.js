@@ -69,6 +69,16 @@ test("engine cards use a compact two-row version and action layout",()=>{
   assert.doesNotMatch(manager,/CLI integration in testing/);
 });
 
+test("Cura uses the same version picker and operation controls as all other engines",()=>{
+  assert.equal(manager.match(/<EngineReleasePicker\b/g)?.length, 1);
+  assert.doesNotMatch(manager,/CuraPreviewDownload|Find official Cura releases|Download signed preview|Select preview/);
+  assert.match(manager,/\?catalogue=cura-preview.*signal:controller.signal/);
+  assert.match(manager,/source:"official-cura-signed"/);
+  assert.match(manager,/removeVersion=\{cura \? version=>changeCuraRemoval\(version,"remove"\)/);
+  assert.match(manager,/removalAvailable=\{!cura \|\| state\?\.cura_removal_enabled === true\}/);
+  assert.match(manager,/<CuraCandidateBrowser/);
+});
+
 
 test("completed private slices can print without first joining G-code library",()=>{
   assert.match(workbench,/job\.settings\?\.workflow !== "quick" && job\.status === "completed" && job\.output_asset\?\.id && canPrint && !isOfflineCuraJob\(job\) && <button/);

@@ -103,7 +103,9 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     await change.click();
     // Wait for the connected install inventory before opening the picker:
     // its first arrival deliberately resets stale search/profile selections.
-    await page.getByText("1 qualified preview version installed", {exact: true}).waitFor();
+    await page.getByText(`Installed · ${version}`, {exact: true}).waitFor();
+    const engineVersion = page.getByRole("combobox", {name: /Cura version$/});
+    assert.equal(await engineVersion.inputValue(), `local:${version}`);
     await page.getByRole("button", {name: "Browse official Cura candidate profiles"}).click();
     await page.getByLabel("Qualified candidate version").selectOption(version);
     const search = async (query) => {
@@ -435,7 +437,8 @@ async function exercise(browser, origin, viewport, mobile) {
     await page.getByText(/Cura plate loaded/).waitFor();
     const signed = page.getByRole("button", {name: "Choose signed Cura profiles", exact: true});
     await (await signed.isVisible() ? signed : page.getByRole("button", {name: "Change profiles", exact: true})).click();
-    await page.getByText("1 qualified preview version installed", {exact: true}).waitFor();
+    await page.getByText(`Installed · ${version}`, {exact: true}).waitFor();
+    assert.equal(await page.getByRole("combobox", {name: /Cura version$/}).inputValue(), `local:${version}`);
     await page.getByRole("button", {name: "Browse official Cura candidate profiles"}).click();
     await page.getByLabel("Qualified candidate version").selectOption(version);
     const heldPattern = "**/official-cura-profiles/?*q=cancel-witness*";
