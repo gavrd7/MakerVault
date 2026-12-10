@@ -852,8 +852,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.path == "/v1/cura-preview":
-            # Do not load Cura modules when the experimental route is off.
-            if not CURA_PREVIEW_SANDBOXED or os.environ.get("MAKERVAULT_CURA_PREVIEW_SLICING") != "1":
+            # Legacy single-engine workers cannot run the Cura protocol.
+            if not CURA_PREVIEW_SANDBOXED:
+                return self._json(404, {"error": "Cura slicing is not available on this worker."})
+            from backend.core.slicer_cura_preview_contract import cura_workbench_enabled
+            if not cura_workbench_enabled():
                 return self._json(404, {"error": "Cura preview is not enabled."})
             from .cura_preview_service import serve_cura_preview
             return serve_cura_preview(self, SLICE_SLOT)

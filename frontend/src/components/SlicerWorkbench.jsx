@@ -733,7 +733,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       : !curaVariantOptions.length ? "No alternate nozzle sizes match the selected Cura printer, filament and process. The profile default is still available."
       : "";
   async function applyImportedCuraProfiles() {
-    if (!importedCuraSelection || curaProfileBusy || !canVerifyProfiles || !canPrepare) return;
+    if (!importedCuraSelection || curaProfileBusy || !canPrepare) return;
     if (selectedNozzle && !curaVariant) {
       setCuraProfileError("Check the selected nozzle, or choose Profile default before applying these profiles.");
       return;
@@ -2854,8 +2854,10 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       engineCapabilities={curaRecipe
         ? {
             ...Object.fromEntries((curaRecipe.bed.brush_modes || (curaRecipe.bed.colour_support ? ["support"] : [])).map(mode =>
-              [mode + "_paint", {status: "test_only", reason: "Qualified Cura toolpath preview only."}])),
-            ...(curaRecipe.bed.colour_brush ? {colour_paint: {status: "test_only", reason: "Qualified Cura T0/T1 brush preview."}} : {}),
+              [mode + "_paint", {status: curaRecipe.bed.offline_queue_available ? "verified" : "test_only",
+                reason: "Available for supported Cura plate combinations."}])),
+            ...(curaRecipe.bed.colour_brush ? {colour_paint: {status: curaRecipe.bed.offline_queue_available ? "verified" : "test_only",
+              reason: "Available for supported Cura T0/T1 plate combinations."}} : {}),
             fuzzy_skin_paint: {status: "unsupported", reason: "Cura cannot texture only the painted surface without changing other walls."},
             variable_layer_profile: {status: "unsupported", reason: "Cura uses one layer schedule for the plate and cannot follow per-model layer bands."},
           }

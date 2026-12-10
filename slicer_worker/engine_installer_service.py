@@ -1578,6 +1578,7 @@ def _install_official_prusa(op_id, release):
 
 def _install_cura_preview(op_id, version):
     """Download and baseline-qualify a signed runtime; never activate it."""
+    from backend.core.slicer_cura_preview_contract import cura_workbench_enabled
     from .cura_installer_adapter import managed_cura_preview_available
     from .cura_version_store import publish_cura_version
 
@@ -1590,12 +1591,12 @@ def _install_cura_preview(op_id, version):
         # transport may read the sealed candidate, never write or activate it.
         root = STORE / "cura-versions"
         root.mkdir(mode=0o700, exist_ok=True)
-        share = os.environ.get("MAKERVAULT_CURA_PREVIEW_SLICING") == "1"
+        share = cura_workbench_enabled()
         options = {"share_with_worker": True} if share else {}
         publish_cura_version(root, version, restrict_native_network=True, **options)
         _write_operation(op_id, status="completed", progress=100,
-                         message=("Cura is staged for preview-only slicing." if share else
-                                  "Cura preview is ready to browse. Slicing is not enabled."))
+                         message=("Cura is installed and ready to select." if share else
+                                  "Cura is installed. Slicing is disabled."))
     except Exception:
         LOGGER.exception("Cura preview installation failed")
         _write_operation(op_id, status="failed", progress=0,
@@ -1768,6 +1769,7 @@ class Handler(BaseHTTPRequestHandler):
         return (len(TOKEN) >= 32 and hmac.compare_digest(
             self.headers.get("Authorization", ""), "Bearer " + TOKEN))
     def do_GET(self):
+        from backend.core.slicer_cura_preview_contract import cura_removal_enabled
         if not self.authenticated():
             return self.respond(403, {"error": "Unauthorized"})
         if self.path == "/catalog":
@@ -1789,20 +1791,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(200, {"operations": list(OPERATIONS.values())[-30:],
                                           "installed_versions": versions,
                                           "cura_preview_install_available": managed_cura_preview_available(),
-                                          "cura_removal_enabled": os.environ.get("MAKERVAULT_CURA_REMOVAL_ENABLED") == "1",
+                                          "cura_removal_enabled": cura_removal_enabled(),
                                           "compatibility": installed_qualification_reports(STORE, versions),
                                           "github_token_configured": bool(_github_token()),
                                           "github_token_environment": bool(os.environ.get("MAKERVAULT_GITHUB_TOKEN", "").strip()),
                                           "rollback_available": (STORE / "previous.json").is_file()})
         return self.respond(404, {"error": "Not found"})
     def do_POST(self):
+        from backend.core.slicer_cura_preview_contract import cura_removal_enabled
         if self.path not in {"/install", "/rollback", "/activate", "/uninstall", "/github-token", "/profile-metadata", "/native-profiles", "/cura-profiles", "/cura-preview-install", "/cura-preview-select", "/cura-removal-status", "/cura-remove"} or not self.authenticated():
             return self.respond(403, {"error": "Unauthorized"})
         if self.path in {"/cura-removal-status", "/cura-remove"}:
             from .cura_removal_journal import removal_status, request_removal, cleanup_retired_version
             from .runner import WorkerError
             # Keep mutation disabled until matched app/worker qualification.
-            if self.path == "/cura-remove" and os.environ.get("MAKERVAULT_CURA_REMOVAL_ENABLED") != "1":
+            if self.path == "/cura-remove" and not cura_removal_enabled():
                 return self.respond(403, {"error": "Cura removal is disabled."})
             try:
                 length = int(self.headers.get("Content-Length", "0"))

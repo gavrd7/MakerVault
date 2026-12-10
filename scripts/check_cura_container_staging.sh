@@ -123,7 +123,7 @@ docker run -d --name "$slicer" --network "$network" --network-alias makervault-s
   --read-only --init --cap-drop ALL --cap-add SETUID --cap-add SETGID --cap-add KILL \
   --security-opt no-new-privileges:true --tmpfs /tmp:rw,nosuid,size=1g,mode=1777 \
   -v "$store:/opt/engine-store:rw" -e SLICER_WORKER_TOKEN -e SLICER_INSTALLER_TOKEN \
-  -e MAKERVAULT_CURA_PREVIEW_SLICING=1 -e 'SLICER_ENGINES_JSON={}' "$image" >/dev/null
+  -e 'SLICER_ENGINES_JSON={}' "$image" >/dev/null
 # Use the same major services as the candidate Compose stack.
 docker run -d --name "$pg" --network "$network" --network-alias postgres \
   -e POSTGRES_DB=cura_staging -e POSTGRES_USER=cura_staging -e POSTGRES_PASSWORD postgres:18.6 >/dev/null
@@ -160,7 +160,6 @@ docker run -d --name "$app" --network "$network" --user 911:911 --entrypoint pyt
   -e MAKERVAULT_BACKUP_ROOT=/tmp/mv-cura-backups \
   -e MAKERVAULT_SLICER_WORKER_URL=http://makervault-slicer:8088 -e MAKERVAULT_SLICER_WORKER_TOKEN \
   -e MAKERVAULT_SLICER_INSTALLER_URL=http://makervault-slicer:8091 -e MAKERVAULT_SLICER_INSTALLER_TOKEN \
-  -e MAKERVAULT_CURA_PREVIEW_SLICING=1 -e MAKERVAULT_CURA_OFFLINE_JOBS=1 \
   -e MAKERVAULT_CURA_CONTAINER_ACCEPTANCE=1 -e MAKERVAULT_CURA_CONTAINER_RECEIPT="$receipt" \
   "$prefix-app:ci" /app/backend/manage.py test "${queue_tests[@]}" \
     "${browser_tests[@]}" --noinput -v 2 >/dev/null

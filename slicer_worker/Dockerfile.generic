@@ -39,6 +39,9 @@ COPY docker/licenses/orca-uv-LICENSE-MIT /opt/makervault-slicer/licenses/orca-uv
 COPY docker/licenses/orca-uv-LICENSE-APACHE /opt/makervault-slicer/licenses/orca-uv-LICENSE-APACHE
 COPY docker/licenses/orca-dependency-notices/ /opt/makervault-slicer/licenses/orca-dependency-notices/
 COPY docker/licenses/orca-blosc-1.17.0-LICENSE /opt/makervault-slicer/licenses/orca-blosc-1.17.0-LICENSE
+# Pinned UltiMaker public signing key, verified again by the installer.
+COPY --chown=0:0 --chmod=0644 docker/trust/cura-official-signers.gpg /etc/makervault/cura-official-signers.gpg
+RUN echo '516f6a8c343cbc564ecedb6664b2004056ed59cbcffd7fb61dd0fa6ad0e95c5a  /etc/makervault/cura-official-signers.gpg' | sha256sum --check --status
 COPY --chown=10001:10001 slicer_worker/ /opt/makervault-slicer/slicer_worker/
 # Share only the pure Cura resource parsers, not Django or app credentials.
 COPY backend/core/slicer_cura_definitions.py backend/core/slicer_cura_resources.py backend/core/slicer_cura_material_settings.py backend/core/slicer_cura_settings_preview.py backend/core/slicer_cura_preview_contract.py backend/core/slicer_cura_brush_sidecars.py backend/core/slicer_cura_gcode_metadata.py /opt/makervault-slicer/backend/core/

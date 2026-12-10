@@ -14,7 +14,7 @@ from backend.core.slicer_cura_preview_contract import (
     MAX_CURA_BRUSH_PNG, MAX_CURA_BRUSH_UV, MAX_CURA_CUTTERS, MAX_CURA_CUTTER_FACES, MAX_CURA_ROUNDED_CUTTER_FACES, MAX_CURA_INFILL_MODIFIER_FACES,
     OBJECT_WALL_SCOPE, NOZZLE_OBJECT_WALL_SCOPE, NOZZLE_OBJECT_INFILL_SCOPE, NOZZLE_OBJECT_SUPPORT_SCOPE, NOZZLE_OBJECT_FUZZY_SCOPE, validate_object_support, validate_object_fuzzy, validate_object_shells, validate_object_infill, validate_object_walls,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE, SUPPORT_CUTTER_PLACED_SCOPE, NOZZLE_SUPPORT_CUTTER_SCOPE, AUTO_BLOCKER_CUTTER_SCOPE, NOZZLE_AUTO_BLOCKER_CUTTER_SCOPE, SUPPORT_CUTTER_WIRE_SCOPES,
-    MAX_CURA_NOZZLE_MODELS, NOZZLE_PLACED_SCOPE, NOZZLE_SEAM_SCOPE, NOZZLE_SUPPORT_SCOPE, NOZZLE_BRUSH_SCOPES, PLACED_SCOPE, PREVIEW_OPT_IN, PREVIEW_SCOPE, SHA256, TWO_MODEL_BRUSH_SCOPE, MULTI_MODEL_BRUSH_SCOPE,
+    MAX_CURA_NOZZLE_MODELS, NOZZLE_PLACED_SCOPE, NOZZLE_SEAM_SCOPE, NOZZLE_SUPPORT_SCOPE, NOZZLE_BRUSH_SCOPES, PLACED_SCOPE, cura_workbench_enabled, PREVIEW_SCOPE, SHA256, TWO_MODEL_BRUSH_SCOPE, MULTI_MODEL_BRUSH_SCOPE,
     NOZZLE_CONTROLS_SCOPE, NOZZLE_MANUAL_SUPPORT_SCOPES, NOZZLE_MANUAL_TREE_SCOPE, NOZZLE_MANUAL_RAFT_SCOPE, nozzle_manual_support_scope, NOZZLE_BRUSH_ADHESION_SCOPES, validate_nozzle_plate_controls, validate_nozzle_brush_adhesion,
     dual_model_tools, preview_infill_density, preview_nozzle_provenance, preview_nozzle_selection, preview_selection, preview_tower_position, preview_tool_standby,
 )
@@ -400,7 +400,7 @@ def serve_cura_preview(handler, slot):
     """Use the shared single-slice lock and accept only the app's worker token."""
     # Require the same unprivileged UID as the combined service, never the
     # installer or a legacy container running a different service identity.
-    if os.environ.get(PREVIEW_OPT_IN) != "1" or os.geteuid() != WORKER_UID:
+    if not cura_workbench_enabled() or os.geteuid() != WORKER_UID:
         return handler._json(404, {"error": "Cura preview is not enabled."})
     token = os.environ.get("SLICER_WORKER_TOKEN", "")
     if len(token) < 32 or not hmac.compare_digest(

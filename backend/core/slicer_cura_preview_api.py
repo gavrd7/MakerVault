@@ -20,7 +20,7 @@ from .slicer_cura_preview_contract import (
     OBJECT_WALL_SCOPE, NOZZLE_OBJECT_WALL_SCOPE, NOZZLE_OBJECT_INFILL_SCOPE, NOZZLE_OBJECT_SUPPORT_SCOPE, NOZZLE_OBJECT_FUZZY_SCOPE,
     object_process_settings, validate_object_shells, validate_object_walls, validate_object_infill, validate_object_support, validate_object_fuzzy,
     INFILL_BRUSH_SCOPES, MIXED_VOLUME_PLACED_SCOPE, SEAM_CUTTER_PLACED_SCOPE, SEAM_MIXED_PLACED_SCOPE, SUPPORT_CUTTER_WIRE_SCOPES,
-    PREVIEW_OPT_IN, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, MULTI_MODEL_BRUSH_SCOPE,
+    PREVIEW_OPT_IN, cura_workbench_enabled, PREVIEW_PATH, PREVIEW_SCOPE, SHA256, MULTI_MODEL_BRUSH_SCOPE,
     CURA_TOWER_FOOTPRINT_MM, dual_model_tools, infill_brush_qualified, preview_machine, preview_selection, preview_tower_position, preview_tool_standby,
     MAX_CURA_NOZZLE_MODELS, MAX_NOZZLE_OPTIONS, NOZZLE_PROFILE_FIELDS, NOZZLE_RECIPE_FIELDS,
     NOZZLE_CONTROLS_SCOPE, NOZZLE_BRUSH_ADHESION_SCOPES, checked_cura_process_defaults, preview_nozzle_provenance, preview_nozzle_recipe, preview_nozzle_selection,
@@ -870,10 +870,10 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
 @login_required
 @require_POST
 def cura_preview_placement(request):
-    if not request.user.is_superuser:
-        return JsonResponse({"error": "Administrator access required."}, status=403)
-    if os.environ.get(PREVIEW_OPT_IN) != "1":
-        return JsonResponse({"error": "Cura preview slicing is not enabled."}, status=404)
+    if not request.user.has_perm("core.add_fileasset"):
+        return JsonResponse({"error": "You do not have permission to prepare slicing jobs."}, status=403)
+    if not cura_workbench_enabled():
+        return JsonResponse({"error": "Cura slicing is disabled."}, status=404)
     try:
         if request.content_type != "application/json" or len(request.body) > 2048:
             raise ValueError("Invalid Cura preview printer selection.")
@@ -900,8 +900,8 @@ def cura_preview_nozzle_options(request):
     """Separate recognised catalogue matches from executable choices for the same signed receipt."""
     from .slicer_cura_jobs import cura_jobs_enabled
 
-    if not request.user.is_superuser:
-        return JsonResponse({"error": "Administrator access required."}, status=403)
+    if not request.user.has_perm("core.add_fileasset"):
+        return JsonResponse({"error": "You do not have permission to prepare slicing jobs."}, status=403)
     if not cura_jobs_enabled():
         return JsonResponse({"error": "Cura nozzle selection is not enabled."}, status=404)
     try:

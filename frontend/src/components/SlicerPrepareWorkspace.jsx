@@ -3245,7 +3245,7 @@ export default function SlicerPrepareWorkspace({
               : "Selective fuzzy skin is experimental. Creality 7.3.x requires one upright, unscaled, colour-painted CFS model with two assigned filaments; Orca 2.5.0 has a separate offline route. Inspect the generated outer-wall paths; test G-code is not approved for printer submission."}
           </p>}
         {objects.some(item => (item.seam_paint?.regions || []).length > 0) &&
-          engineCapabilities.seam_paint?.status === "test_only" &&
+          (curaPreviewMode || engineCapabilities.seam_paint?.status === "test_only") &&
           <p className="slicerActionStatus" role="status">
             {curaPreviewMode ? (curaPreviewMode.multiModelBrushLimit
               ? "Cura can slice up to " + curaPreviewMode.multiModelBrushLimit + " separated models with seam or support painting. Plain models can share the plate; other brushes and modifiers are not qualified on these plates."

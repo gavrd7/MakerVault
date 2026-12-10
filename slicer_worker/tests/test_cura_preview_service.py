@@ -6,6 +6,7 @@ from threading import BoundedSemaphore
 import unittest
 from unittest.mock import Mock, patch
 
+from backend.core.slicer_cura_preview_contract import PREVIEW_OPT_IN
 from slicer_worker import cura_preview_service as preview
 from slicer_worker import service
 from slicer_worker.runner import WorkerError
@@ -33,7 +34,7 @@ class CuraPreviewTransportTests(unittest.TestCase):
         handler._json = Mock()
         if slot is None:
             slot = BoundedSemaphore(1)
-        with (patch.dict("os.environ", {preview.PREVIEW_OPT_IN: "1" if enabled else "0",
+        with (patch.dict("os.environ", {PREVIEW_OPT_IN: "1" if enabled else "0",
                                        "SLICER_WORKER_TOKEN": TOKEN}),
               patch.object(preview.os, "geteuid", return_value=uid),
               patch.object(service, "SLICE_SLOT", slot),

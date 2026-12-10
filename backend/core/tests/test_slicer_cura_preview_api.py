@@ -124,7 +124,7 @@ class CuraPreviewApiTests(TestCase):
         worker.assert_not_called()
 
     @patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "0"})
-    def test_default_off_even_for_admin(self):
+    def test_explicit_preview_off_even_for_admin(self):
         self.client.force_login(self.admin)
         self.assertEqual(self.post().status_code, 404)
 

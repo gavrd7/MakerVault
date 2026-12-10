@@ -1328,6 +1328,8 @@ def inspect_mesh(request, asset_id):
 @login_required
 @require_http_methods(["GET"])
 def engines(request):
+    from .slicer_cura_preview_contract import cura_workbench_enabled
+
     diagnostic = {}
     installed = verified_installation(diagnostic=diagnostic)
     worker_status = diagnostic.get("status", "ready" if installed else "not_ready")
@@ -1336,8 +1338,7 @@ def engines(request):
     rows = engine_catalogue()
     for row in rows:
         key = row["key"]
-        if (key == "cura" and request.user.is_superuser
-                and os.environ.get("MAKERVAULT_CURA_PREVIEW_SLICING") == "1"):
+        if key == "cura" and request.user.has_perm("core.add_fileasset") and cura_workbench_enabled():
             from .slicer_cura_catalogue_api import cura_runtime_inventory
             from .slicer_engine_installer_client import EngineInstallerUnavailable
             try:

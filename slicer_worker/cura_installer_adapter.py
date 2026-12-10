@@ -17,16 +17,15 @@ from .engine_installer_service import _request, _download
 from .cura_official_distribution import CuraReleaseIdentityError, inspect_cura_official_release
 from .cura_official_stage import prepare_official_cura_staging
 
-# Intentionally not listed in SUPPORTED (the public installer catalogue).
-# This is installer-internal evidence acquisition only. An administrator must
-# independently provision this trusted keyring; do not download signing keys
-# from the same release as the executable.
+# Keep this installer separate from the generic engine manifest.
+# The worker image carries the independently pinned public key. Do not fetch
+# signing keys from the same release as the executable.
 CURA_TRUSTED_KEYRING = Path("/etc/makervault/cura-official-signers.gpg")
 CURA_VERSION = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}")
 
 
 def managed_cura_preview_available():
-    """Only a host-provisioned trust root enables managed preview downloads."""
+    """Only a readable root-owned trust anchor enables managed Cura downloads."""
     keyring = CURA_TRUSTED_KEYRING
     try:
         info = keyring.stat(follow_symlinks=False)

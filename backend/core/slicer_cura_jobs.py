@@ -1,4 +1,4 @@
-"""Opt-in signed Cura slices in the normal private job and Library lifecycle.
+"""Signed Cura slices in the normal private job and Library lifecycle.
 
 These artifacts are not printer-qualified. No engine activation or firmware
 access is granted by the staging flag or by a completed job.
@@ -13,7 +13,7 @@ from django.db import transaction
 
 from .models import FileAsset, Printer, SliceJob
 from .slicer_cura_preview_contract import (
-    COLOUR_INFILL_UNQUALIFIED, CURA_BASE_CUTTER_SHAPES, CURA_TOWER_FOOTPRINT_MM, MAX_CURA_CUTTERS, MAX_PLATE_MODELS, PREVIEW_OPT_IN, SHA256,
+    COLOUR_INFILL_UNQUALIFIED, CURA_BASE_CUTTER_SHAPES, CURA_TOWER_FOOTPRINT_MM, MAX_CURA_CUTTERS, MAX_PLATE_MODELS, cura_workbench_enabled, SHA256,
     dual_model_tools, infill_brush_qualified, preview_selection, preview_tower_position, preview_tool_standby,
     MAX_CURA_NOZZLE_MODELS, NOZZLE_RECIPE_FIELDS, preview_nozzle_provenance, preview_nozzle_recipe, validate_nozzle_brush_intent,
     NOZZLE_MANUAL_TREE_SCOPE, NOZZLE_MANUAL_RAFT_SCOPE, nozzle_manual_support_scope, validate_nozzle_plate_controls, validate_nozzle_brush_adhesion, object_process_settings, validate_object_shells, validate_object_walls, validate_object_infill, validate_object_support, validate_object_fuzzy,
@@ -73,13 +73,13 @@ _COLOUR_BRUSH_MODES = ("colour", "colour+support")
 
 
 def cura_jobs_enabled():
-    return os.environ.get(PREVIEW_OPT_IN) == "1" and os.environ.get(CURA_JOBS_OPT_IN) == "1"
+    return cura_workbench_enabled() and os.environ.get(CURA_JOBS_OPT_IN, "1") == "1"
 
 
 def cura_queue_available(user, identity):
     # Called only after the installer has approved the signed placement.
     # Draft creation and execution independently recheck that capability.
-    return cura_jobs_enabled() and user.is_superuser
+    return cura_jobs_enabled() and user.has_perm("core.add_fileasset")
 
 
 def _model_digests(models):
@@ -159,7 +159,7 @@ def create_cura_draft(user, data):
         _prepared_brush, _prepared_models,
     )
 
-    if not user.is_superuser or not cura_jobs_enabled():
+    if not cura_queue_available(user, None):
         raise ValueError("Private Cura SliceJobs are not enabled for this account.")
     fields = {"engine", "printer_id", "cura_selection", "plate_objects"}
     optional = {"plate_label", "source_receipt", "tool_standby"}
@@ -385,7 +385,7 @@ def save_cura_plate_batch(user, data):
 
 
 def validate_cura_job(job):
-    if (not cura_jobs_enabled() or not job.owner.is_superuser
+    if (not cura_queue_available(job.owner, None)
             or not job.owner.is_active or not job.printer.is_active
             or job.printer.owner_id != job.owner_id or job.input_asset.owner_id != job.owner_id
             or job.input_asset.category != "mesh"

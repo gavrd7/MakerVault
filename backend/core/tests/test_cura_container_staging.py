@@ -8,6 +8,7 @@ from unittest import skipUnless
 
 from celery.contrib.testing.worker import start_worker
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.db import connection
 from django.test import Client, TransactionTestCase, override_settings
 
@@ -44,7 +45,8 @@ class SignedCuraContainerTests(TransactionTestCase):
                             os.environ["MAKERVAULT_SLICER_INSTALLER_TOKEN"])
 
         User = get_user_model()
-        self.owner = User.objects.create_superuser(username="staging-cura-owner")
+        self.owner = User.objects.create_user(username="staging-cura-owner")
+        self.owner.user_permissions.add(Permission.objects.get(content_type__app_label="core", codename="add_fileasset"))
         other = User.objects.create_superuser(username="staging-cura-outsider")
         self.client.force_login(self.owner)
         foreign = Client()

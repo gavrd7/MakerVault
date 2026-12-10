@@ -1,5 +1,6 @@
 """Small shared wire contract for Cura’s signed preview and artwork."""
 import math
+import os
 import re
 
 # The response is an authenticated JSON envelope wrapping raw signed image
@@ -94,6 +95,17 @@ COLOUR_INFILL_UNQUALIFIED = (
 )
 DUAL_PLACED_SCOPE = "cura-dual-placed-preview-v1"
 PREVIEW_OPT_IN = "MAKERVAULT_CURA_PREVIEW_SLICING"
+
+
+def cura_workbench_enabled():
+    """Legacy staging switch remains an explicit operator off switch."""
+    return os.environ.get(PREVIEW_OPT_IN, "1") == "1"
+
+
+def cura_removal_enabled():
+    """Default on; still requires the paired PostgreSQL/worker protections."""
+    return os.environ.get("MAKERVAULT_CURA_REMOVAL_ENABLED", "1") == "1"
+
 SHA256 = re.compile(r"[0-9a-f]{64}")
 _VERSION = re.compile(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}")
 _MACHINE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,119}")

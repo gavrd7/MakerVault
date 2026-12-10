@@ -628,6 +628,28 @@ class CuraJobTests(TestCase):
         self.assertFalse(SliceJob.objects.exists())
 
     @patch("core.slicer_cura_preview_api._approved_plate", return_value=(RECEIPT, BED))
+    def test_standard_user_can_prepare_owner_bound_cura_job_without_test_flags(self, plate):
+        from django.contrib.auth.models import Permission
+        owner = get_user_model().objects.create_user(username="cura-standard-owner")
+        asset = self.make_asset(owner, "standard.stl")
+        printer = Printer.objects.create(owner=owner, name="Own printer", model="Ender-3")
+        self.client.force_login(owner)
+        payload = self.payload(printer_id=str(printer.pk), plate_objects=[self.item(asset, 0)])
+        with patch.dict(os.environ):
+            for name in ENABLE:
+                os.environ.pop(name, None)
+            self.assertEqual(self.client.post(JOBS, payload, content_type="application/json").status_code, 403)
+            owner.user_permissions.add(Permission.objects.get(content_type__app_label="core", codename="add_fileasset"))
+            self.assertEqual(self.client.post(JOBS, dict(payload, plate_objects=[self.item(self.asset, 0)]),
+                                              content_type="application/json").status_code, 400)
+            response = self.client.post(JOBS, payload, content_type="application/json")
+        self.assertEqual(response.status_code, 201, response.content)
+        job = SliceJob.objects.get(pk=response.json()["job"]["id"])
+        self.assertEqual(job.owner_id, owner.pk)
+        self.assertEqual(job.input_asset_id, asset.pk)
+        self.assertFalse(owner.is_superuser)
+
+    @patch("core.slicer_cura_preview_api._approved_plate", return_value=(RECEIPT, BED))
     def test_standard_draft_uses_signed_placement_not_manufacturer_allowlist(self, plate):
         for machine in ("anycubic_kobra", "snapmaker2_A250", "gmax15plus"):
             with self.subTest(machine=machine):

@@ -1,6 +1,17 @@
 # Cura native integration — design and merge gates
 
-**Current status:** draft and opt-in. Signed software tests cover Engine
+**Current status:** draft; the verified Linux AMD64 runtime is available to
+accounts with standard slicer preparation permission after an administrator
+installs it. The worker image bundles the already pinned UltiMaker public
+signing key (fingerprint `1889 EAED 2DB9 3BF7 DFFB 3CA6 C1A1 B910 69C4 AF59`,
+checked against the official Cura 5.14.0 detached signature). The former
+staging flags remain optional operator off switches; ordinary Workbench slicing
+does not need either flag set. Cura removal still requires an administrator,
+PostgreSQL, the authenticated installer and the runtime protection checks.
+The separate interactive preview endpoint retains its explicit administrator
+opt-in; normal Cura work goes through owner-bound jobs.
+
+Signed software tests cover Engine
 Manager lifecycle, representative cross-brand profile selection and native
 slicing, the shared desktop/mobile Workbench, and owner-bound SliceJobs
 with private Library reopen. Matched-container tests exercise the queue
