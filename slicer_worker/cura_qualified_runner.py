@@ -316,7 +316,7 @@ def run_qualified_cura_offline(store_root, version, scratch_root, *,
                 capability = SUPPORT_CUTTER_CAPABILITIES[_expected_cutter_brush]
                 if (not getattr(plate, capability + "_qualified") or auto_supports != automatic_cutter
                         or has_infill_modifier or len(_placed_cutters) != 1):
-                    raise WorkerError("This Cura support mode does not qualify with the negative box.")
+                    raise WorkerError("This Cura support mode does not qualify with the negative cutter.")
                 try:
                     validate_support_cutter(_placed_models[0], uv, png, _placed_cutters[0],
                                             automatic=automatic_cutter, expected_mode=_expected_cutter_brush)

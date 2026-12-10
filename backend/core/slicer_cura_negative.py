@@ -51,7 +51,7 @@ def qualify_support_cutter(bed, models, brush, cutters, *, expected_mode=None):
     from slicer_worker.cura_brush_sidecars import SUPPORT_CUTTER_CAPABILITIES, validate_support_cutter
 
     if len(models) != 1 or len(cutters) != 1:
-        raise ValueError("Cura support paint needs one model and one negative box.")
+        raise ValueError("Cura support paint needs one model and one negative box or cylinder.")
     mode = validate_support_cutter(models[0], *brush[:2], cutters[0],
                                    automatic=brush[3], expected_mode=expected_mode)
     if bed.get(SUPPORT_CUTTER_CAPABILITIES[mode]) is not True:
@@ -81,9 +81,9 @@ def prepare_cura_volumes(raw, printable_ids, bed, *, brush_mode=None, automatic=
             capabilities = (("auto_blocker_cutter", "auto_enforcer_cutter") if automatic
                             else ("manual_support_cutter",))
             if (not any(bed.get(key) is True for key in capabilities) or regions or len(cutters) != 1
-                    or cutters[0].get("shape") != "box"):
-                raise ValueError("Cura support paint requires a qualified scope with one disjoint negative box and no infill modifier.")
-            wire["cutters"] = cura_cutter_stls(cutters, bed["size_mm"], shapes=("box",))
+                    or cutters[0].get("shape") not in CURA_BASE_CUTTER_SHAPES):
+                raise ValueError("Cura support paint requires a qualified scope with one disjoint negative box or cylinder and no infill modifier.")
+            wire["cutters"] = cura_cutter_stls(cutters, bed["size_mm"], shapes=CURA_BASE_CUTTER_SHAPES)
             return volumes, wire
         if brush_mode is not None:
             capability = "rounded_seam_cutters_infill" if regions else "rounded_seam_cutters"

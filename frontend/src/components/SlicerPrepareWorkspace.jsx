@@ -1692,7 +1692,7 @@ export default function SlicerPrepareWorkspace({
               : "Generate automatic supports as well (support blockers apply)"}
           </label>}
         {curaPreviewMode.automaticSupportCutter && <small>
-          Support painting still applies to the painted area. Automatic support may fill a new cavity made by the negative box.
+          Support painting still applies to the painted area. Automatic support may fill a new cavity made by the cutter.
         </small>}
         {curaPreviewMode.nozzle && (curaPreviewMode.plainNozzleControls || curaPreviewMode.nozzleSeamAuto ||
           (curaPreviewMode.nozzleBlocked && curaPreviewMode.autoSupports &&
@@ -3209,7 +3209,7 @@ export default function SlicerPrepareWorkspace({
               ? "Cura can slice up to " + curaPreviewMode.multiModelBrushLimit + " separated models with seam or support painting. Plain models can share the plate; other brushes and modifiers are not qualified on these plates."
               : curaPreviewMode.twoModelBrush
               ? "Cura can slice two separated models with one seam or support brush on each. Other brushes and modifiers are not qualified on those two-model plates."
-              : "Cura can combine seam and support brushes on one model without colour, fuzzy paint or modifiers. On qualified profiles, seam or support alone can also use one regional infill modifier. Seam alone can use qualified negative cutters. Manual support enforcers can use one negative box outside the painted area on qualified profiles, with automatic supports off.") :
+              : "Cura can combine seam and support brushes on one model without colour, fuzzy paint or modifiers. On qualified profiles, seam or support alone can also use one regional infill modifier. Seam alone can use qualified negative cutters. Manual support enforcers can use one negative box or cylinder outside the painted area on qualified profiles, with automatic supports off.") :
               activeEngine==="snapmakerorca"
               ? "Paint seam enforcers or blockers on an upright, unscaled model. MakerVault checks the perimeter starts against the painted regions after slicing."
               : "Seam painting is an experimental offline native test. For Creality 7.3.x use one upright, unscaled colour-painted CFS model with two assigned filaments. Verify extrusion starts follow painted enforcer/blocker regions; generated G-code is not print-approved."}
@@ -3292,7 +3292,7 @@ export default function SlicerPrepareWorkspace({
           {curaPreviewMode.objectOverridesBlocked && " Reset unsupported Object settings or select a qualifying plain single-tool Cura plate."}
           {curaPreviewMode.nozzleBlocked && (curaPreviewMode.nozzle?.plain_only
             ? " This nozzle is verified for up to two plain models with default adhesion. Your other edits are unchanged."
-            : " This nozzle supports two plain models or one with seam paint, support paint or both. A qualified manual support plate can also use one disjoint negative box. Return adhesion to Skirt and disable automatic supports if they are blocking another edit.")}
+            : " This nozzle supports two plain models or one with seam paint, support paint or both. A qualified manual support plate can also use one disjoint negative box or cylinder. Return adhesion to Skirt and disable automatic supports if they are blocking another edit.")}
           {!curaPreviewMode.queueAvailable && <button type="button" className="secondary" disabled={busy} onClick={onExitCuraPreview}>Exit preview</button>}
         </p>}
         {curaPreviewMode && flushSettings && <div className="slicerActionStatus" role="status">

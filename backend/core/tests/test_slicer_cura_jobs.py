@@ -3838,7 +3838,19 @@ class CuraJobTests(TestCase):
     def test_signed_nozzle_automatic_enforcer_survives_a_negative_box(self):
         self._verify_signed_automatic_support_cutter(explicit=True, enforcer=True)
 
-    def _verify_signed_automatic_support_cutter(self, *, explicit, enforcer=False):
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_signed_automatic_enforcer_with_negative_cylinder(self):
+        self._verify_signed_automatic_support_cutter(explicit=False, enforcer=True, shape="cylinder")
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_signed_automatic_blocker_with_negative_cylinder(self):
+        self._verify_signed_automatic_support_cutter(explicit=True, shape="cylinder")
+
+    @skipUnless(os.environ.get("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
+    def test_signed_manual_support_with_negative_cylinder_reopens(self):
+        self._verify_signed_manual_support_cutters(explicit=True, shape="cylinder")
+
+    def _verify_signed_automatic_support_cutter(self, *, explicit, enforcer=False, shape="box"):
         from core.slicer_paint_assets import store_paint
         from core.slicer_preview import generated_preview
         from scripts.check_cura_brush_preview import MACHINES, POSITION, _brush, _cantilever, _stl
@@ -3864,7 +3876,7 @@ class CuraJobTests(TestCase):
             self.owner, asset.pk, {"support_paint": _brush(faces, {0: (12,), 1: (13,)})},
         ).pk))
         cut = dict(self.volume("negative", POSITION["x_mm"] - 7, POSITION["y_mm"],
-                               width=3, height=6, depth=8), z_mm=4)
+                               width=3, height=6, depth=8), z_mm=4, shape=shape)
         overlap = dict(cut, x_mm=POSITION["x_mm"] + 4, z_mm=9)
         intent = {"mode": "support", "auto_supports": True}
         url = "/api/printing/slicer/cura-preview/"
@@ -3926,8 +3938,8 @@ class CuraJobTests(TestCase):
             self.assertEqual(gcode.sha256, hashlib.sha256(shown).hexdigest())
             paths = generated_preview(shown.decode())["segments"]
             x, y = center = (plate.width / 2 + POSITION["x_mm"], plate.depth / 2 + POSITION["y_mm"])
-            self.assertGreater(_local_model(uncut["segments"], center, -7, 4), 50 if explicit else 100)
-            self.assertEqual(_local_model(paths, center, -7, 4), 0)
+            self.assertGreater(_local_model(uncut["segments"], center, -7, 4, shape=shape), (20 if explicit else 75) if shape == "cylinder" else (50 if explicit else 100))
+            self.assertEqual(_local_model(paths, center, -7, 4, shape=shape), 0)
             cut_support = _support(paths)
             self.assertFalse(original_support - cut_support)
             cavity_support = cut_support - original_support
@@ -3946,7 +3958,7 @@ class CuraJobTests(TestCase):
     def test_real_explicit_nozzle_manual_support_cutter_is_receipt_bound_and_reopens(self):
         self._verify_signed_manual_support_cutters(explicit=True)
 
-    def _verify_signed_manual_support_cutters(self, *, explicit):
+    def _verify_signed_manual_support_cutters(self, *, explicit, shape="box"):
         from core.slicer_paint_assets import store_paint
         from core.slicer_preview import generated_preview
         from scripts.check_cura_brush_preview import MACHINES, POSITION, _brush, _cantilever, _stl
@@ -3994,7 +4006,7 @@ class CuraJobTests(TestCase):
                 self.assertEqual(invalid_draft.status_code, 400, invalid_draft.content)
             for model, volume, brush in ((enforcer, overlap, intent), (blocker, cut, intent),
                                          (enforcer, cut, dict(intent, auto_supports=1)),
-                                         (enforcer, dict(cut, shape="cylinder"), intent)):
+                                         (enforcer, dict(cut, shape="sphere"), intent)):
                 with self.subTest(volume=volume, brush=brush, blocker=model == blocker):
                     response = self.client.post(preview_url, {
                         **recipe, **receipt_fields, "plate_objects": [model], "brush": brush, "negative_volumes": [volume],
@@ -4053,8 +4065,8 @@ class CuraJobTests(TestCase):
             original, carved = runs
             self.assertGreater(_support(original).total(), 100)
             self.assertEqual(_support(original), _support(carved))
-            self.assertGreater(_local_model(original, center, -7, 4), 50 if explicit else 100)
-            self.assertLess(_local_model(carved, center, -7, 4), .01)
+            self.assertGreater(_local_model(original, center, -7, 4, shape=shape), (20 if explicit else 75) if shape == "cylinder" else (50 if explicit else 100))
+            self.assertLess(_local_model(carved, center, -7, 4, shape=shape), .01)
 
     @patch("core.slicer_cura_preview_api._approved_plate", return_value=(
         RECEIPT, dict(BED, brush_modes=["seam", "support"], infill_modifier=True,

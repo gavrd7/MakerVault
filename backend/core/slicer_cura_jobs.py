@@ -13,7 +13,7 @@ from django.db import transaction
 
 from .models import FileAsset, Printer, SliceJob
 from .slicer_cura_preview_contract import (
-    COLOUR_INFILL_UNQUALIFIED, CURA_TOWER_FOOTPRINT_MM, MAX_CURA_CUTTERS, MAX_PLATE_MODELS, PREVIEW_OPT_IN, SHA256,
+    COLOUR_INFILL_UNQUALIFIED, CURA_BASE_CUTTER_SHAPES, CURA_TOWER_FOOTPRINT_MM, MAX_CURA_CUTTERS, MAX_PLATE_MODELS, PREVIEW_OPT_IN, SHA256,
     dual_model_tools, infill_brush_qualified, preview_selection, preview_tower_position, preview_tool_standby,
     MAX_CURA_NOZZLE_MODELS, NOZZLE_RECIPE_FIELDS, preview_nozzle_provenance, preview_nozzle_recipe, validate_nozzle_brush_intent,
     validate_nozzle_plate_controls, validate_nozzle_brush_adhesion, object_process_settings, validate_object_shells, validate_object_walls, validate_object_infill, validate_object_support, validate_object_fuzzy,
@@ -205,7 +205,7 @@ def create_cura_draft(user, data):
                                   and isinstance(requested_volumes, list) and len(requested_volumes) == 1
                                   and isinstance(requested_volumes[0], dict)
                                   and requested_volumes[0].get("kind") == "negative"
-                                  and requested_volumes[0].get("shape") == "box"
+                                  and requested_volumes[0].get("shape") in CURA_BASE_CUTTER_SHAPES
                                   and "model_adhesion" not in data and controls is None)
         if (expected_receipt is None or not isinstance(rows, list) or not 1 <= len(rows) <= MAX_CURA_NOZZLE_MODELS
                 or (edited and not nozzle_support_cutter) or "tool_assignments" in data or "prime_tower" in data
@@ -480,7 +480,7 @@ def validate_cura_job(job):
             if scope in _SUPPORT_CUTTER_SCOPES:
                 valid = (mode == "support" and private["brush"]["auto_supports"] == (_SUPPORT_CUTTER_MODES[scope] != "support")
                          and len(volumes) == 1 and isinstance(volumes[0], dict)
-                         and volumes[0].get("kind") == "negative" and volumes[0].get("shape") == "box")
+                         and volumes[0].get("kind") == "negative" and volumes[0].get("shape") in CURA_BASE_CUTTER_SHAPES)
             elif private["scope"] in _SEAM_CUTTER_SCOPES:
                 negative_count = sum(isinstance(v, dict) and v.get("kind") == "negative" for v in volumes)
                 modifier_count = sum(isinstance(v, dict) and v.get("kind") == "modifier" for v in volumes)

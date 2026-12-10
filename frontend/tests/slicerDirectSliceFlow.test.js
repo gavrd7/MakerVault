@@ -306,8 +306,8 @@ test("Cura explains and explicitly clears inherited directional flushing rather 
   assert.match(workspace, /activeEngine === "cura" \? <p>Cura uses native per-tool purge minimum/);
 });
 
-test("Cura admits only a separately qualified manual enforcer with one negative box", () => {
-  assert.match(source, /const curaManualSupportCutter = curaVolumesFitScope && curaRecipe\?\.nozzle\?\.plain_only !== true &&\s*curaRecipe\?\.bed\.manual_support_cutter === true && !curaAutoSupports\[plateId\] &&\s*curaVolumes\.length === 1 && curaNegativeVolumes\[0\]\?\.shape === "box"/);
+test("Cura admits only a separately qualified manual enforcer with one negative box or cylinder", () => {
+  assert.match(source, /const curaManualSupportCutter = curaVolumesFitScope && curaRecipe\?\.nozzle\?\.plain_only !== true &&\s*curaRecipe\?\.bed\.manual_support_cutter === true && !curaAutoSupports\[plateId\] &&\s*curaVolumes\.length === 1 && baseCutterShapes\.includes\(curaNegativeVolumes\[0\]\?\.shape\)/);
   assert.match(source, /\bcuraSeamCutters \|\| curaManualSupportCutter\b/);
 });
 
@@ -317,5 +317,5 @@ test("Cura automatic support with a cutter requires a qualified single-polarity 
   assert.match(source, /supportRegions\.every\(region => region\.slot === 1\)/);
   assert.match(source, /curaRecipe\?\.bed\.auto_enforcer_cutter === true && !!curaAutoSupports\[plateId\]/);
   assert.match(source, /supportRegions\.every\(region => region\.slot === 0\)/);
-  assert.match(workspace, /Automatic support may fill a new cavity made by the negative box/);
+  assert.match(workspace, /Automatic support may fill a new cavity made by the cutter/);
 });

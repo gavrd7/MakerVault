@@ -2049,6 +2049,23 @@ authenticated preview and queue with draft and Library reopen. Additional cutter
 shapes need separate evidence. None of these paths qualify
 printer submission.
 
+#### Disjoint cylinder with support painting
+
+The same manual-enforcer, automatic-enforcer and automatic-blocker scopes also
+accept the shared Workbench's negative cylinder, using the signed qualification
+for those existing scopes. Only one box or cylinder is admitted. The app
+builds the stock closed mesh; the worker checks the bounded triangle format,
+repeats the all-facet XY bounds check against the actual painted columns and
+validates placement. No second cutter, overlap, mixed polarity or infill
+modifier is added by this change.
+
+The signed cantilever witness measures a rectangular core *inside* the
+elliptical cavity, rather than treating the cylinder's enclosing rectangle
+as empty. It requires zero model deposition in that core, retains existing
+painted support paths, and checks that new automatic support stays in the
+cavity region. Separate authenticated tests run the normal SliceJob and reopen
+the private Library. This does not enable printer submission.
+
 ### Independent Cura standby temperatures
 
 On the qualified signed Cura 5.14.0 UltiMaker S5, the shared Workbench offers

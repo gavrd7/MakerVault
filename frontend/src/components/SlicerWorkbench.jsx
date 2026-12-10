@@ -1478,17 +1478,17 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       activeCuraSingleBrushes.length === 1 && activeCuraSingleBrushes[0] === "seam";
     const curaManualSupportCutter = curaVolumesFitScope && curaRecipe?.nozzle?.plain_only !== true &&
       curaRecipe?.bed.manual_support_cutter === true && !curaAutoSupports[plateId] &&
-      curaVolumes.length === 1 && curaNegativeVolumes[0]?.shape === "box" &&
+      curaVolumes.length === 1 && baseCutterShapes.includes(curaNegativeVolumes[0]?.shape) &&
       activeCuraSingleBrushes.length === 1 && activeCuraSingleBrushes[0] === "support";
     const supportRegions = plateObjects[0]?.support_paint?.regions || [];
     const curaAutoBlockerCutter = curaVolumesFitScope && curaRecipe?.nozzle?.plain_only !== true &&
       curaRecipe?.bed.auto_blocker_cutter === true && !!curaAutoSupports[plateId] &&
-      curaVolumes.length === 1 && curaNegativeVolumes[0]?.shape === "box" &&
+      curaVolumes.length === 1 && baseCutterShapes.includes(curaNegativeVolumes[0]?.shape) &&
       activeCuraSingleBrushes.length === 1 && activeCuraSingleBrushes[0] === "support" &&
       supportRegions.length > 0 && supportRegions.every(region => region.slot === 1);
     const curaAutoEnforcerCutter = curaVolumesFitScope && curaRecipe?.nozzle?.plain_only !== true &&
       curaRecipe?.bed.auto_enforcer_cutter === true && !!curaAutoSupports[plateId] &&
-      curaVolumes.length === 1 && curaNegativeVolumes[0]?.shape === "box" &&
+      curaVolumes.length === 1 && baseCutterShapes.includes(curaNegativeVolumes[0]?.shape) &&
       activeCuraSingleBrushes.length === 1 && activeCuraSingleBrushes[0] === "support" &&
       supportRegions.length > 0 && supportRegions.every(region => region.slot === 0);
     const curaAutomaticSupportCutter = curaAutoBlockerCutter || curaAutoEnforcerCutter;
@@ -1664,7 +1664,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     if (nozzleBlocked) {
       throw new Error(curaRecipe?.nozzle?.plain_only
         ? "This signed Cura nozzle is qualified for up to two plain models with default adhesion. Your other edits are unchanged."
-        : "This signed Cura nozzle is qualified for two plain models or one with seam paint, support paint or both. A qualified manual support plate can also use one disjoint negative box. Return adhesion to Skirt and disable automatic supports if they are blocking another edit.");
+        : "This signed Cura nozzle is qualified for two plain models or one with seam paint, support paint or both. A qualified manual support plate can also use one disjoint negative box or cylinder. Return adhesion to Skirt and disable automatic supports if they are blocking another edit.");
     }
     if (!plateObjects.length || plateObjects.length > 12) {
       throw new Error("Cura preview supports one to twelve saved STL models on the active plate.");
@@ -1695,7 +1695,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     }
     if (brushMode && !curaMultiModelBrush && !curaMultiModelColour && (plateObjects.length !== 1 || (volumes.length && !(!colourBrush && (curaBrushInfill || curaSeamCutters || curaManualSupportCutter || curaAutomaticSupportCutter))) || !qualifiedBrush ||
         !brushModes.every(mode => plateObjects[0][mode + "_paint"]?.regions?.length))) {
-      throw new Error("This Cura combination isn't qualified for the selected printer. Use a qualified seam or support plate, with the models separated. Qualified seam and support paint can share one infill modifier; qualified support paint can use one negative box away from the painted surface. Use enforcers with automatic supports off, or blockers with automatic supports on.");
+      throw new Error("This Cura combination isn't qualified for the selected printer. Use a qualified seam or support plate, with the models separated. Qualified seam and support paint can share one infill modifier; qualified support paint can use one negative box or cylinder away from the painted surface. Use enforcers with automatic supports off, or blockers with automatic supports on.");
     }
     if (colourSupport && curaRecipe.material !== curaRecipe.material_2) {
       throw new Error("To combine Cura colour and support paint, choose the same signed material profile for both tools.");

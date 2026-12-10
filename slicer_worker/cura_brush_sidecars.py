@@ -162,7 +162,7 @@ AUTOMATIC_CUTTER_MODES = ("auto_blocker", "auto_enforcer")
 
 
 def validate_support_cutter(model, uv, png, cutter, *, automatic=False, expected_mode=None):
-    """Classify the actual signed-scope atlas and check the disjoint box.
+    """Classify the actual signed-scope atlas and check the disjoint cutter.
 
     STL and cutter are already baked into the same build-plate frame. A
     conservative AABB test deliberately does not infer native support paths
@@ -185,14 +185,18 @@ def validate_support_cutter(model, uv, png, cutter, *, automatic=False, expected
         raise ValueError(f"Cura needs {paint} for this cutter.")
     if expected_mode is not None and mode != expected_mode:
         raise ValueError("The Cura support atlas does not match the saved cutter scope.")
-    if len(cutter) != 84 + 12 * 50:
-        raise ValueError("Cura support paint needs one negative box.")
+    # The shared box is 12 facets and the stock 24-sided cylinder is 96.
+    # The app creates the selected primitive; the worker repeats the bounds check
+    # over every facet. Other shape families are not qualified in this scope.
+    faces = struct.unpack_from("<I", cutter, 80)[0] if len(cutter) >= 84 else 0
+    if faces not in (12, 96) or len(cutter) != 84 + faces * 50:
+        raise ValueError("Cura support paint needs one negative box or cylinder.")
     from math import isfinite
 
     def vertices(data, index):
         return struct.unpack_from("<9f", data, 84 + index * 50 + 12)
 
-    coords = [vertices(cutter, index) for index in range(12)]
+    coords = [vertices(cutter, index) for index in range(faces)]
     xs = [x for triangle in coords for x in triangle[::3]]
     ys = [y for triangle in coords for y in triangle[1::3]]
     if not all(map(isfinite, (*xs, *ys))):
@@ -203,5 +207,5 @@ def validate_support_cutter(model, uv, png, cutter, *, automatic=False, expected
         x, y = triangle[::3], triangle[1::3]
         if (not all(map(isfinite, (*x, *y))) or
                 not (max(x) < min_x or min(x) > max_x or max(y) < min_y or min(y) > max_y)):
-            raise ValueError("Move the Cura negative box clear of the painted support area, including below it.")
+            raise ValueError("Move the Cura negative cutter clear of the painted support area, including below it.")
     return mode
