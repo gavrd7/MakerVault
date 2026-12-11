@@ -28,6 +28,12 @@ try {
       const method = route.request().method();
       if (path.pathname === "/api/project-templates/" && method === "GET") return route.fulfill({json: {rows: [{id: "saved", name: "Saved template", kind: "bom"}]}});
       if (!path.pathname.startsWith("/api/")) return route.continue();
+      if (method === "GET" && path.pathname === "/api/projects/existing/") return route.fulfill({json: {project: {
+        id: "existing", name: "Original", status: "active", status_label: "Active",
+        bom: [{id: "screws", name: "Screws", quantity: 3, allocated_quantity: 0, remaining_quantity: 3, unit: "item", allocations: []}],
+        bom_summary: {line_count: 1, unallocated_lines: 1}, files: [], gallery: [], repositories: [], inventory: [],
+      }}});
+      if (method === "GET") return route.fulfill({json: {rows: []}});
       const body = route.request().postDataJSON();
       writes.push([method, path.pathname, body]);
       if (path.pathname.endsWith("/clone/")) return route.fulfill({json: {project: {name: "Original copy"}}});
@@ -72,6 +78,10 @@ try {
     await page.getByRole("dialog", {name: "Review template"}).waitFor();
     assert.equal(updated.snapshot.bom[0].quantity, "2.125");
     await page.getByRole("button", {name: "Edit template"}).click();
+    const requirementRow = await page.getByRole("button", {name: "Edit requirement 1"}).locator("../..").boundingBox();
+    const addRequirement = await page.getByRole("button", {name: "Add requirement", exact: true}).boundingBox();
+    assert.ok(addRequirement.y - (requirementRow.y + requirementRow.height) >= 8,
+      "Add requirement is separated from the last requirement card");
     await page.getByRole("button", {name: "Edit requirement 1"}).click();
     await page.getByLabel("Required quantity").fill("3.5");
     await page.getByRole("button", {name: "Save BOM item"}).click();
@@ -85,6 +95,24 @@ try {
     assert.deepEqual(writes[3], ["POST", "/api/project-templates/bom-test/apply/", {
       expected_updated_at: "later", project_id: "existing",
     }]);
+    await page.goto(origin + "/tests/browser/project-templates.html?mode=workspace");
+    await page.getByRole("heading", {name: "Bill of materials"}).waitFor();
+    await page.getByText("No interactive wiring diagrams yet.", {exact: false}).waitFor();
+    const workspace = page.locator(".projectDetailScroll");
+    const bounds = selector => workspace.locator(selector).boundingBox();
+    const materialCard = await bounds(".bomRow");
+    const parts = await bounds("#printed-parts");
+    const partsHeader = await bounds("#printed-parts .panelHead");
+    const filters = await bounds("#printed-parts input");
+    const wiringHeader = await bounds(".projectWiringSection .projectSectionHead");
+    const wiringEmpty = await bounds(".projectWiringSection .projectAssetEmpty");
+    assert.ok(parts.y - (materialCard.y + materialCard.height) >= 16, "Printed parts is separated from the BOM");
+    assert.ok(filters.x - parts.x >= 16, "Printed parts fields are inset from the panel");
+    assert.ok(filters.y - (partsHeader.y + partsHeader.height) >= 12, "Printed parts fields are separated from the heading");
+    assert.ok(wiringEmpty.y - (wiringHeader.y + wiringHeader.height) >= 10, "Wiring controls are separated from the cards");
+    for (const heading of ["Assigned inventory", "Files & assets", "Repositories", "Gallery"]) {
+      assert.equal(await workspace.getByRole("heading", {name: heading, exact: true}).count(), 1);
+    }
     assert.deepEqual(issues, []);
     await page.close();
     console.log(`Passed project template clone and BOM workflow at ${width}px`);

@@ -7,7 +7,8 @@
   flex-wrap: wrap;
 }
 
-.projectTemplateRequirements > .cameraSourceRow + .cameraSourceRow {
+.projectTemplateRequirements > .cameraSourceRow + .cameraSourceRow,
+.projectTemplateRequirements > .cameraSourceRow + button {
   margin-top: 8px;
 }
 

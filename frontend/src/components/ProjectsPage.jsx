@@ -6,6 +6,7 @@ import PrintedPartsSection from "./PrintedPartsSection";
 import ProjectBomSection from "./ProjectBomSection";
 import ProjectTemplateModal from "./ProjectTemplateModal";
 import ProjectWiringSection from "./ProjectWiringSection";
+import "./projectWorkspace.css";
 import FileVersionModal from "./FileVersionModal";
 import { FileModelViewerModal, ModelThumbnail, isViewableModelFile } from "./ModelViewer";
 
