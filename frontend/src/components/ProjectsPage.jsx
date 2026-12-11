@@ -288,7 +288,7 @@ export default function ProjectsPage({ projects, setProjects, config, refreshDas
             </div>
           </button>
           {config?.permissions?.change_project && !["complete", "archived"].includes(project.status) && <div className="projectCardActions">
-            <button type="button" className="projectCompleteButton" onClick={() => completeProject(project)}>✓ Completed</button>
+            <button type="button" className="projectCompleteButton" onClick={() => completeProject(project)}>Mark as complete</button>
           </div>}
         </article>)}
         {!filtered.length && <div className="projectEmpty"><strong>No projects found.</strong><span>Create a project to start linking inventory and documenting builds.</span></div>}
@@ -393,7 +393,7 @@ function ProjectDetail({ project, loading, canEdit, canDelete, onOpenMakerTags, 
         <div className="badgeRow"><PriorityBadge project={project} /><Badge tone={project.status === "active" ? "good" : project.status === "idea" ? "accent" : "neutral"}>{project.status_label}</Badge><DeadlineBadge project={project} />{(project.tags || []).map(tag => <Badge key={tag}>{tag}</Badge>)}</div>
         <div className="detailActions">
           <button type="button" onClick={() => onOpenMakerTags("project", project.id)}>MakerTags</button>
-          {canEdit && !["complete", "archived"].includes(project.status) && <button className="projectCompleteButton" onClick={() => onComplete(project)}>✓ Completed</button>}
+          {canEdit && !["complete", "archived"].includes(project.status) && <button className="projectCompleteButton" onClick={() => onComplete(project)}>Mark as complete</button>}
           {canEdit && <button onClick={() => setEditing(true)}>Edit</button>}
           {config?.permissions?.add_project && <><button type="button" onClick={() => onTemplates({mode: "clone", source: project})}>Clone project</button>
             <button type="button" onClick={() => onTemplates({mode: "capture", source: project})}>Save as template</button></>}
