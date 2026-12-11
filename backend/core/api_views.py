@@ -3242,6 +3242,14 @@ def _clone_attachments(source, destination, payload, written):
         duplicate = FileAsset(owner=source.owner, project=destination, category=item.category,
                               name=item.name, description=item.description, version=item.version)
         with item.file.storage.open(item.file.name, "rb") as raw:
+            if item.category == "image" and not (item.metadata or {}).get("original_name") and original.endswith(".blob"):
+                # Gallery uploads are sanitised to WebP. Old rows may not
+                # carry the original extension once storage uses opaque names.
+                header = raw.read(12)
+                if header[:4] != b"RIFF" or header[8:12] != b"WEBP":
+                    raise ValidationError("A selected gallery image has no recognised file type.")
+                raw.seek(0)
+                original = "project-photo.webp"
             content = File(raw, name=original)
             duplicate.sha256 = _sha256_upload(content)
             duplicate.metadata = {"original_name": original, "size_bytes": content.size,

@@ -1,12 +1,16 @@
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.core.files.base import ContentFile
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 
-from core.models import BOMAllocation, BOMItem, FileAsset, InventoryItem, Project, ProjectTemplate
+from PIL import Image
+
+from core.models import BOMAllocation, BOMItem, FileAsset, InventoryItem, Project, ProjectTemplate, UserStorageProfile
 
 
 class ProjectTemplateTests(TestCase):
@@ -174,3 +178,40 @@ class ProjectTemplateTests(TestCase):
                           metadata={"original_name": "notes.txt", "test_private_metadata": "not copied"})
         asset.file.save("notes.txt", ContentFile(b"test asset"))
         return asset
+
+    def test_clone_copies_existing_sanitised_gallery_photo_without_original_filename(self):
+        buffer = BytesIO()
+        Image.new("RGB", (8, 8), (40, 90, 150)).save(buffer, format="PNG")
+        uploaded = SimpleUploadedFile("reference.png", buffer.getvalue(), content_type="image/png")
+        response = self.client.post(f"/api/projects/{self.source.pk}/gallery/", {"image": uploaded})
+        self.assertEqual(response.status_code, 201, response.content)
+        original = self.source.files.get(category="image")
+        self.assertNotIn("original_name", original.metadata)
+        cloned = self.post(f"/api/projects/{self.source.pk}/clone/", {
+            "name": "Gallery copy", "attachment_ids": [str(original.pk)]})
+        self.assertEqual(cloned.status_code, 201, cloned.content)
+        duplicate = FileAsset.objects.get(project_id=cloned.json()["project"]["id"])
+        self.assertNotEqual(duplicate.file.name, original.file.name)
+        self.assertEqual(duplicate.metadata["extension"], ".webp")
+        with original.file.open() as old, duplicate.file.open() as new:
+            self.assertEqual(new.read(), old.read())
+
+    def test_clone_refuses_attachment_when_owner_quota_cannot_fit_copy(self):
+        asset = self.attachment()
+        UserStorageProfile.objects.update_or_create(
+            user=self.user, defaults={"quota_override_bytes": asset.file.size, "quota_unlimited": False})
+        before = set(self.media.rglob("*.blob"))
+        response = self.post(f"/api/projects/{self.source.pk}/clone/", {
+            "name": "Over quota", "attachment_ids": [str(asset.pk)]})
+        self.assertEqual(response.status_code, 413, response.content)
+        self.assertFalse(Project.objects.filter(name="Over quota").exists())
+        self.assertEqual(set(self.media.rglob("*.blob")), before)
+
+    def test_clone_refuses_stale_project_preview(self):
+        reviewed = self.source.updated_at.isoformat()
+        self.source.summary = "Updated after preview"
+        self.source.save(update_fields=["summary", "updated_at"])
+        response = self.post(f"/api/projects/{self.source.pk}/clone/", {
+            "name": "Stale preview", "expected_updated_at": reviewed})
+        self.assertEqual(response.status_code, 409, response.content)
+        self.assertFalse(Project.objects.filter(name="Stale preview").exists())
