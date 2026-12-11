@@ -1,0 +1,106 @@
+// Local Chromium witness for the Inventory entry point, with isolated API fixtures.
+import assert from "node:assert/strict";
+import {mkdtemp, rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {fileURLToPath} from "node:url";
+import {createServer} from "vite";
+
+const {chromium} = await import(process.env.MAKERVAULT_PLAYWRIGHT_MODULE || "playwright-core");
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const cacheDir = await mkdtemp(join(tmpdir(), "mv-incoming-ui-"));
+const server = await createServer({root, cacheDir, configLoader: "runner", server: {host: "127.0.0.1", port: 0}});
+let browser;
+try {
+  await server.listen();
+  const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+  const base = "/api/inventory/orders/";
+  browser = await chromium.launch({headless: true, executablePath: process.env.MAKERVAULT_CHROMIUM, args: ["--no-sandbox"]});
+  for (const width of [1440, 390]) {
+    const page = await browser.newPage({viewport: {width, height: 850}, hasTouch: width < 500});
+    const browserErrors = [];
+    page.on("pageerror", error => browserErrors.push(error.message));
+    let order, receiptAttempts = 0, confirmed, returned;
+    await page.route("**/*", route => {
+      const path = new URL(route.request().url());
+      if (path.origin !== origin) return route.abort();
+      const method = route.request().method();
+      if (path.pathname === base && method === "GET") return route.fulfill({json: {rows: [], has_next: false}});
+      if (path.pathname === base && method === "POST") {
+        const body = route.request().postDataJSON();
+        assert.equal(body.lines[0].item_type, "other");
+        assert.equal(body.lines[0].quantity, "3");
+        order = {...body, id: "order", state: "ordered", total: "3.7500", incoming_quantity: 3,
+          received_quantity: 0, returned_quantity: 0, movements: [], lines: [{
+            ...body.lines[0], id: 7, incoming_quantity: 3, quantity: 3,
+          }]};
+        return route.fulfill({json: {order}});
+      }
+      if (path.pathname === `${base}order/` && method === "GET") return route.fulfill({json: {order}});
+      if (path.pathname === `${base}order/move/`) {
+        const body = route.request().postDataJSON();
+        if (body.action === "receive") {
+          receiptAttempts++;
+          assert.equal(body.quantity, 1);
+          assert.equal(body.location, "Bench drawer");
+          assert.match(body.request_id, /^[0-9a-f-]{36}$/);
+          if (receiptAttempts === 1) {
+            confirmed = body.request_id;
+            return route.fulfill({status: 503, json: {error: "Connection interrupted"}});
+          }
+          assert.equal(body.request_id, confirmed, "unmodified retry reuses its receipt request ID");
+          const movement = {id: 1, request_id: body.request_id, action: "receive", quantity: 1, line_id: 7,
+            occurred_on: body.date, inventory: [{id: 101, inventory_id: "stock1", quantity: 1, label: "OTH-0001"}]};
+          order = {...order, state: "partially_received", incoming_quantity: 2, received_quantity: 1,
+            lines: [{...order.lines[0], incoming_quantity: 2}], movements: [movement]};
+          return route.fulfill({json: {order, movement}});
+        }
+        assert.equal(body.action, "return");
+        assert.equal(body.receipt_delta_id, 101);
+        assert.notEqual(body.request_id, confirmed);
+        returned = true;
+        const movement = {id: 2, request_id: body.request_id, action: "return", quantity: 1, line_id: 7, occurred_on: body.date,
+          inventory: [{id: 102, inventory_id: "stock1", quantity: 1, label: "OTH-0001", receipt_delta_id: 101}]};
+        order = {...order, returned_quantity: 1, movements: [...order.movements, movement]};
+        return route.fulfill({json: {order, movement}});
+      }
+      if (path.pathname === "/api/inventory/") return route.fulfill({json: {rows: [{
+        id: "stock1", inventory_id: "OTH-0001", name: "A workshop part", item_type: "other", status: returned ? "retired" : "available",
+        quantity: returned ? 0 : 1, available_quantity: returned ? 0 : 1,
+      }]}});
+      return route.continue();
+    });
+    await page.goto(origin + "/tests/browser/incoming-orders.html");
+    await page.getByRole("button", {name: "Incoming stock", exact: true}).click();
+    await page.getByRole("button", {name: "New stock order"}).click();
+    await page.getByLabel("Supplier", {exact: true}).fill("Workshop supplier");
+    await page.getByRole("combobox", {name: "Item type", exact: true}).selectOption("other");
+    await page.getByLabel("Item name", {exact: true}).fill("A workshop part");
+    await page.getByLabel("Quantity", {exact: true}).fill("3");
+    await page.getByLabel("Unit price", {exact: true}).fill("1.2500");
+    await page.getByRole("button", {name: "Save stock order"}).click();
+    await page.getByText("3 incoming · 0 received · 0 returned").waitFor();
+    await page.getByRole("button", {name: "Receive A workshop part"}).click();
+    await page.getByLabel("Storage location", {exact: true}).fill("Bench drawer");
+    await page.getByRole("button", {name: "Confirm receipt"}).click();
+    await page.getByRole("alert").filter({hasText: "Connection interrupted"}).waitFor();
+    await page.getByRole("button", {name: "Back to orders"}).click();
+    await page.getByRole("button", {name: "Review"}).click();
+    await page.getByRole("button", {name: "Retry same movement"}).click();
+    await page.getByText("2 incoming · 1 received · 0 returned").waitFor();
+    await page.getByRole("button", {name: "Return from OTH-0001"}).click();
+    await page.getByRole("button", {name: "Confirm return"}).click();
+    await page.getByText("2 incoming · 1 received · 1 returned").waitFor();
+    assert.equal(receiptAttempts, 2);
+    assert.equal(returned, true);
+    const dialog = await page.getByRole("dialog", {name: "Stock order"}).boundingBox();
+    assert.ok(dialog.x >= 0 && dialog.x + dialog.width <= width);
+    assert.deepEqual(browserErrors, []);
+    await page.close();
+    console.log(`Passed order creation, idempotent receipt retry and return at ${width}px`);
+  }
+} finally {
+  await browser?.close();
+  await server.close();
+  await rm(cacheDir, {force: true, recursive: true});
+}

@@ -1,0 +1,3 @@
+.incomingOrdersModal fieldset,.incomingOrdersModal .formGrid label{min-width:0}
+.incomingOrdersModal .formActions{flex-wrap:wrap}
+.incomingOrdersModal .cameraSourceIdentity{overflow-wrap:anywhere}

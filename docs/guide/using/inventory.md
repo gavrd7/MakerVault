@@ -40,3 +40,13 @@ Open the record and use **Release from allocation** when available. Choose the s
 To delete an inventory row, release all BOM allocations first and use **Delete** if your account has that permission. Deletion removes the record; use a suitable lifecycle status instead when you want to retain a history of a retired or unavailable item.
 
 [Projects and BOMs →](projects.md)
+
+## Track incoming purchases
+
+Open **Incoming stock** from Inventory. Create an order with the supplier, reference, currency, order date, expected date, and any shipping, tax or fees. Enter the ordered item count and unit price on each line. An optional project or BOM link is for planning only: it does not reserve stock or change the project’s requirements.
+
+Open the order and choose **Receive** on the relevant line when items arrive. Enter the quantity that actually arrived. You can create one new inventory record per physical item at the selected location, or add compatible units to eligible legacy grouped stock. Serialised and individually tracked items stay separate. Prices are recorded on the order with four decimal places; individual inventory records use their normal two-decimal price. Receiving in several batches keeps the rest of the order incoming until it is received or cancelled.
+
+**Cancel outstanding quantity** leaves already received stock and receipt history intact. To record a supplier return, use **Return** next to the corresponding receipt item. Only unreturned stock that is still available and unallocated can be removed. A return does not reopen the incoming balance; record a replacement as a separate order when appropriate.
+
+Incoming totals stay separate from physical and allocated stock. Review the received records in Inventory and allocate them to a project only when needed.
