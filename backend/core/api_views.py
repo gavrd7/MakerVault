@@ -3095,6 +3095,47 @@ def project_detail(request, project_id):
         return _validation_response(exc)
 
 
+@login_required
+@require_http_methods(["POST"])
+def project_clone(request, project_id):
+    source = Project.objects.filter(owner=request.user, pk=project_id).first()
+    if not source:
+        return _error("Project not found.", status=404)
+    denied = _require_permission(request, "core.add_project")
+    if denied:
+        return denied
+    try:
+        payload = _read_json(request)
+        name = str(payload.get("name") or "").strip()
+        if not name:
+            return _error("Project name is required.")
+        with transaction.atomic():
+            project = Project(
+                owner=request.user, created_by=request.user, name=name,
+                status="planning", summary=source.summary,
+                description=source.description, notes=source.notes,
+                tags=source.tags, reference_url=source.reference_url,
+            )
+            project.slug = (slugify(name) or "project")[:240] + "-" + project.id.hex
+            project.full_clean()
+            project.save()
+            for item in source.bom_items.all():
+                copied = BOMItem(
+                    project=project, board_id=item.board_id,
+                    component_id=item.component_id, custom_name=item.custom_name,
+                    quantity=item.quantity, unit=item.unit, unit_cost=item.unit_cost,
+                    currency=item.currency, notes=item.notes,
+                )
+                copied.full_clean()
+                copied.save()
+            result = _serialise_project(project, detailed=True)
+        return JsonResponse({"project": result}, status=201)
+    except ValidationError as exc:
+        return _validation_response(exc)
+    except IntegrityError:
+        return _error("Could not clone project.", status=409)
+
+
 def _bom_catalogue_refs(payload):
     board_id = str(payload.get("board_id") or "").strip()
     component_id = str(payload.get("component_id") or "").strip()
