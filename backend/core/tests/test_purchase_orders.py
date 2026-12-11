@@ -72,6 +72,26 @@ class PurchaseOrderTests(TestCase):
         self.assertEqual(done.json()["order"]["state"], "received")
         self.assertFalse(BOMAllocation.objects.exists())
 
+    def test_receipt_can_create_available_inventory_without_location(self):
+        order = self.make()
+        body = {"action": "receive", "line_id": order["lines"][0]["id"], "quantity": 1,
+                "request_id": str(uuid.uuid4())}
+        url = f"{BASE}{order['id']}/move/"
+        result = self.client.post(url, body, content_type="application/json")
+        self.assertEqual(result.status_code, 201, result.content)
+        self.assertEqual(result.json()["order"]["incoming_quantity"], 3)
+        stock = InventoryItem.objects.get(owner=self.owner)
+        self.assertEqual(stock.location, "")
+        self.assertEqual(stock.status, "available")
+        self.assertEqual(stock.quantity, 1)
+        self.assertIsNone(stock.project_id)
+        self.assertFalse(BOMAllocation.objects.exists())
+
+        replay = self.client.post(url, {**body, "location": ""}, content_type="application/json")
+        self.assertEqual(replay.status_code, 200, replay.content)
+        self.assertTrue(replay.json()["replayed"])
+        self.assertEqual(InventoryItem.objects.count(), 1)
+
     def test_receipt_and_return_to_grouped_stock_preserves_other_allocations(self):
         order = self.make()
         owned = InventoryItem.objects.create(owner=self.owner, inventory_id="OTH-LEGACY", item_type="other",

@@ -392,10 +392,10 @@ def move_stock(request, order_id):
             inventory_id, location = None, ""
         else:
             if "receipt_delta_id" in data or (data.get("inventory_id") and data.get("location")):
-                raise ValidationError("Choose existing stock or enter a location for new stock.")
+                raise ValidationError("Choose either existing stock or new inventory, not both.")
             delta_id = None
             inventory_id = _uuid(data["inventory_id"], "inventory_id") if data.get("inventory_id") else None
-            location = _text(data, "location", required=inventory_id is None)
+            location = _text(data, "location")
         denied = _require_permission(request, "core.add_inventoryitem" if action == "receive" and not inventory_id else "core.change_inventoryitem")
         if denied:
             return denied

@@ -364,18 +364,18 @@ function MovementEditor({order, line, receipt, wholeOrder, inventory, canAdd, ca
 
   return <form className="formGrid" onSubmit={submit}>
     <p className="full">{line.name}{receipt ? ` · Returning from ${receipt.label}` : ` · ${line.incoming_quantity} still incoming`}</p>
-    {wholeOrder && <p className="full">Confirm the quantity and storage for each outstanding line. You can stop between lines; confirmed receipts are kept.</p>}
+    {wholeOrder && <p className="full">Confirm the quantity for each outstanding line. You can stop between lines; confirmed receipts are kept.</p>}
     {localError && <p role="alert" className="full">{localError}</p>}
     <label>Quantity<input required type="number" min="1" max={receipt ? receipt.max : Math.min(500, line.incoming_quantity)} step="1" value={quantity} onChange={e => setQuantity(e.target.value)}/></label>
     <label>{receipt ? "Return date" : "Receipt date"}<input required type="date" min={order.ordered_on} max={day()} value={date} onChange={e => setDate(e.target.value)}/></label>
     {!receipt && <label className="full">Receive into<select value={target} onChange={e => setTarget(e.target.value)}>
       {!canAdd && <option value="choose">Choose grouped stock…</option>}
-      {canAdd && <option value="">New inventory items</option>}
+      {canAdd && <option value="">Inventory</option>}
       {canEdit && groupStock.map(row => <option key={row.id} value={row.id}>{row.inventory_id} · {row.location || "No location"}</option>)}
     </select></label>}
-    {!receipt && !target && <label className="full">Storage location<input required maxLength={255} value={location} onChange={e => setLocation(e.target.value)}/></label>}
+    {!receipt && !target && <label className="full">Storage location (optional)<input maxLength={255} value={location} onChange={e => setLocation(e.target.value)}/></label>}
     <p className="full">{receipt ? "Returns remove only eligible unallocated stock; they do not reopen the incoming balance." :
-      "Only confirmed receipts increase stock. This does not reserve inventory for a project."}</p>
+      "Confirming adds the received quantity to Inventory. It does not reserve stock for a project."}</p>
     <div className="formActions full"><button type="button" disabled={busy} onClick={onBack}>Back</button>
       <button className="primary" disabled={busy || target === "choose" && !receipt}>{receipt ? "Confirm return" : "Confirm receipt"}</button></div>
   </form>;

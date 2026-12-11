@@ -64,7 +64,7 @@ try {
         if (body.action === "receive") {
           receiptAttempts++;
           assert.equal(body.quantity, 1);
-          assert.equal(body.location, "Bench drawer");
+          assert.equal(body.location, "");
           assert.match(body.request_id, /^[0-9a-f-]{36}$/);
           if (receiptAttempts === 1) {
             confirmed = body.request_id;
@@ -111,7 +111,8 @@ try {
     await page.getByText("6 incoming · 0 received · 0 returned").waitFor();
     await page.getByRole("button", {name: "Mark as received: A workshop part"}).click();
     await assertMobileFormScroll(page, "Receive stock");
-    await page.getByLabel("Storage location", {exact: true}).fill("Bench drawer");
+    assert.equal(await page.getByLabel("Receive into").locator("option:checked").textContent(), "Inventory");
+    assert.equal(await page.getByLabel("Storage location (optional)", {exact: true}).inputValue(), "");
     await page.getByRole("button", {name: "Confirm receipt"}).click();
     await page.getByRole("alert").filter({hasText: "Connection interrupted"}).waitFor();
     await page.getByRole("button", {name: "Back to orders"}).click();
@@ -139,7 +140,7 @@ try {
     for (const [name, quantity] of [["Washers", "2"], ["Clips", "1"]]) {
       await page.getByText(new RegExp(name + " · .*still incoming")).waitFor();
       assert.equal(await page.getByLabel("Quantity", {exact: true}).inputValue(), quantity);
-      await page.getByLabel("Storage location", {exact: true}).fill("Bench drawer");
+      await page.getByLabel("Storage location (optional)", {exact: true}).fill("Bench drawer");
       await page.getByRole("button", {name: "Confirm receipt"}).click();
     }
     assert.deepEqual(guided, [8, 9]);
