@@ -105,6 +105,27 @@ try {
     await page.getByRole("heading", {name: "Bill of materials"}).waitFor();
     await page.getByText("No interactive wiring diagrams yet.", {exact: false}).waitFor();
     const workspace = page.locator(".projectDetailScroll");
+    const actions = workspace.getByRole("group", {name: "Project workspace actions", exact: true});
+    for (const [label, expected] of [
+      ["Project", ["Edit", "Mark as complete"]],
+      ["Reuse", ["Clone project", "Save as template"]],
+      ["Attachments", ["Cover", "Add photo", "Add file", "Add repository"]],
+      ["Tools", ["MakerTags"]],
+    ]) {
+      const group = actions.getByRole("group", {name: label, exact: true});
+      assert.deepEqual(await group.getByRole("button").allTextContents(), expected);
+      const buttons = group.getByRole("button");
+      let lastBottom = 0;
+      for (const button of await buttons.all()) {
+        const box = await button.boundingBox();
+        assert.ok(box.x >= 0 && box.x + box.width <= width + 1, `${label} actions stay within the viewport`);
+        assert.ok(box.y >= lastBottom, `${label} actions form a vertical stack`);
+        lastBottom = box.y + box.height;
+      }
+    }
+    const remove = workspace.getByRole("group", {name: "Project removal"}).getByRole("button", {name: "Delete project"});
+    const [groupBox, removeBox] = await Promise.all([actions.boundingBox(), remove.boundingBox()]);
+    assert.ok(removeBox.y >= groupBox.y + groupBox.height + 8, "Delete is separate from the routine actions");
     const bounds = selector => workspace.locator(selector).boundingBox();
     const materialCard = await bounds(".bomRow");
     const parts = await bounds("#printed-parts");

@@ -31,3 +31,40 @@
 .projectDetailScroll > .printingSection > .printingList {
   padding-block-end: 16px;
 }
+
+.projectDetailScroll .projectTitleActions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.projectWorkspaceActions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(124px, 100%), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.projectActionGroup {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.projectActionGroup > span {
+  color: #aeb8c7;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.projectActionGroup > button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.projectRemovalActions {
+  display: flex;
+  justify-content: flex-end;
+  padding-block-start: 10px;
+  border-block-start: 1px solid #29313c;
+}

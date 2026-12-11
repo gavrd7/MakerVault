@@ -392,18 +392,32 @@ function ProjectDetail({ project, loading, canEdit, canDelete, onOpenMakerTags, 
 
       <div className="projectTitleActions">
         <div className="badgeRow"><PriorityBadge project={project} /><Badge tone={project.status === "active" ? "good" : project.status === "idea" ? "accent" : "neutral"}>{project.status_label}</Badge><DeadlineBadge project={project} />{(project.tags || []).map(tag => <Badge key={tag}>{tag}</Badge>)}</div>
-        <div className="detailActions">
-          <button type="button" onClick={() => onOpenMakerTags("project", project.id)}>MakerTags</button>
-          {canEdit && !["complete", "archived"].includes(project.status) && <button className="projectCompleteButton" onClick={() => onComplete(project)}>Mark as complete</button>}
-          {canEdit && <button onClick={() => setEditing(true)}>Edit</button>}
-          {config?.permissions?.add_project && <><button type="button" onClick={() => onTemplates({mode: "clone", source: project})}>Clone project</button>
-            <button type="button" onClick={() => onTemplates({mode: "capture", source: project})}>Save as template</button></>}
-          {canEdit && <button onClick={() => setCoverOpen(true)}>Cover</button>}
-          {canEdit && <button onClick={() => setGalleryOpen(true)}>Add photo</button>}
-          {canEdit && <button onClick={() => setFileOpen(true)}>Add file</button>}
-          {canEdit && <button onClick={() => setRepositoryOpen(true)}>Add repository</button>}
-          {canDelete && <button className="dangerButton" onClick={deleteProject}>Delete project</button>}
+        <div className="projectWorkspaceActions" role="group" aria-label="Project workspace actions">
+          {canEdit && <div className="projectActionGroup" role="group" aria-label="Project">
+            <span>Project</span>
+            <button type="button" onClick={() => setEditing(true)}>Edit</button>
+            {!["complete", "archived"].includes(project.status) && <button type="button" className="projectCompleteButton" onClick={() => onComplete(project)}>Mark as complete</button>}
+          </div>}
+          {config?.permissions?.add_project && <div className="projectActionGroup" role="group" aria-label="Reuse">
+            <span>Reuse</span>
+            <button type="button" onClick={() => onTemplates({mode: "clone", source: project})}>Clone project</button>
+            <button type="button" onClick={() => onTemplates({mode: "capture", source: project})}>Save as template</button>
+          </div>}
+          {canEdit && <div className="projectActionGroup" role="group" aria-label="Attachments">
+            <span>Attachments</span>
+            <button type="button" onClick={() => setCoverOpen(true)}>Cover</button>
+            <button type="button" onClick={() => setGalleryOpen(true)}>Add photo</button>
+            <button type="button" onClick={() => setFileOpen(true)}>Add file</button>
+            <button type="button" onClick={() => setRepositoryOpen(true)}>Add repository</button>
+          </div>}
+          <div className="projectActionGroup" role="group" aria-label="Tools">
+            <span>Tools</span>
+            <button type="button" onClick={() => onOpenMakerTags("project", project.id)}>MakerTags</button>
+          </div>
         </div>
+        {canDelete && <div className="projectRemovalActions" role="group" aria-label="Project removal">
+          <button type="button" className="dangerButton" onClick={deleteProject}>Delete project</button>
+        </div>}
       </div>
 
       {project.summary && <p className="projectSummary">{project.summary}</p>}
