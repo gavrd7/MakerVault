@@ -270,6 +270,18 @@ class Project(TimeStampedModel):
         return self.name
 
 
+class ProjectTemplate(TimeStampedModel):
+    KIND = [("project", "Project"), ("bom", "Bill of materials")]
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="project_templates")
+    name = models.CharField(max_length=255)
+    kind = models.CharField(max_length=10, choices=KIND)
+    snapshot = models.JSONField(default=dict)
+
+    class Meta:
+        ordering = ["name", "id"]
+
+
 class InventoryItem(TimeStampedModel):
     ITEM_TYPES = [("board", "Board"), ("component", "Component"), ("tool", "Tool / asset"), ("printed_part", "Printed part"), ("other", "Other")]
     STATUS = [("available", "Available"), ("in_use", "In use"), ("reserved", "Reserved"), ("repair", "Needs repair"), ("retired", "Retired")]
