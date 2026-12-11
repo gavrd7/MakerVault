@@ -1,6 +1,6 @@
 # Cura native integration — design and merge gates
 
-**Current status:** draft; the verified Linux AMD64 runtime is available to
+**Release scope:** the verified Linux AMD64 runtime is available to
 accounts with standard slicer preparation permission after an administrator
 installs it. The worker image bundles the already pinned UltiMaker public
 signing key (fingerprint `1889 EAED 2DB9 3BF7 DFFB 3CA6 C1A1 B910 69C4 AF59`,

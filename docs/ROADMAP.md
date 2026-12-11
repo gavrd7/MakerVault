@@ -1,8 +1,8 @@
 # MakerVault roadmap
 
-_Reconciled for v1.7.4: 2 December 2026_
+_Reconciled for v1.8.1_
 
-**v1.7.4 delivers six self-hosted native slicing engine integrations.** Snapmaker Orca and Elegoo Slicer join the existing four engines, alongside reviewed OrcaSlicer 2.5.3 and the official Prusa Flathub runtime. Physical printer compatibility and print-start verification remain separate from native G-code qualification.
+**MakerVault integrates eight self-hosted native slicing engines.** Anycubic Slicer Next and UltiMaker Cura use the same Workbench as the earlier engines. Physical printer compatibility and print-start verification remain separate from native G-code qualification.
 
 This roadmap separates delivered functionality, outstanding validation and future implementation. The [README](../README.md) describes the current application; [CHANGELOG.md](../CHANGELOG.md) records changes.
 
@@ -29,6 +29,9 @@ This roadmap separates delivered functionality, outstanding validation and futur
 | v1.7.0–v1.7.2 | Self-hosted slicer foundation and OrcaSlicer, Creality Print and Bambu Studio engines, native profiles and modifier support |
 | **v1.7.3** | **Native PrusaSlicer 2.9.7** (MMU/XL/INDX tool mapping and signed editing), adaptive full-plate preparation, complete large G-code preview, external 3MF geometry import, accurate geometry thumbnails and dynamic engine profiles |
 | **v1.7.4** | **Snapmaker Orca and Elegoo Slicer** join the shared workbench; reviewed Orca 2.5.3 alongside 2.5.0, official Prusa Flathub runtime, refreshed native catalogues, Generic filament search and a consistent Compose slicer service |
+| v1.7.7 | Anycubic Slicer Next in the shared Workbench with reviewed native runtime options |
+| v1.8.0 | Larger model inputs and improved slicer reliability |
+| v1.8.1 | Official signed UltiMaker Cura on Linux AMD64, native profiles, shared Workbench controls and private G-code review |
 
 ### Live printer monitoring
 
@@ -127,7 +130,7 @@ See the [v1.7.4 release guide](V1_7_4_RELEASE_GUIDE.md), the [v1.7.3 release his
 
 ## Future FDM workflow additions
 
-Slicing itself is delivered. Future candidates such as CuraEngine and other native engines require independent CLI/profile/version acceptance; integrations are not automatically enabled just because an upstream binary exists. Hardware-specific printer start, extra manufacturer-specific toolchanger commands and full physical interoperability remain separately validated.
+Slicing itself is delivered. Future native engine integrations require independent CLI/profile/version acceptance; integrations are not automatically enabled just because an upstream binary exists. Hardware-specific printer start, extra manufacturer-specific toolchanger commands and full physical interoperability remain separately validated.
 
 ## Post-v1 exploration — optional hardware tag reader
 

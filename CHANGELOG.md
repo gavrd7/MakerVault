@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.8.1 — UltiMaker Cura in MakerVault Slicer
+
+- Install and manage official signed Cura runtimes on Linux AMD64 through the shared engine manager. Discover compatible printer, nozzle, filament and process profiles in the Workbench.
+- Slice through the normal MakerVault workflow using shared settings, including supported tree and normal supports, painting and modifiers. Reopen native G-code in your private Library with print estimates, layer preview and a thumbnail.
+- Use MakerVault’s existing confirmed printer submission for eligible single-tool Cura jobs that match the original printer and any explicit signed nozzle choice. Multi-tool G-code remains available in the Library; feeder mapping is not verified for submission.
+- Update the application and slicer worker together. See the [Cura guide](docs/guide/3d-printing/slicer.md#ultimaker-cura) for setup and native feature limits.
+
 ## v1.8.0 — Larger models and improved slicing reliability
 
 - Improve large-model STL and 3MF import, geometry validation and slicer-worker transport, with clearer resource-limit feedback.

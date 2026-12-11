@@ -8,6 +8,7 @@ on:
     paths:
       - '.github/workflows/cura-official-qualify.yml'
       - '.github/actions/stage-signed-cura/action.yml'
+      - 'backend/makervault/version.py' # Qualify the exact release candidate.
       - 'backend/core/slicer_cura_*.py'
       - 'backend/core/slicer_placed_stl.py'
       - 'slicer_worker/cura_preview_service.py'
