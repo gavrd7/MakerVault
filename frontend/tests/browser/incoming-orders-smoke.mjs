@@ -111,7 +111,7 @@ try {
     await page.getByRole("button", {name: "Confirm receipt"}).click();
     await page.getByRole("alert").filter({hasText: "Connection interrupted"}).waitFor();
     await page.getByRole("button", {name: "Back to orders"}).click();
-    await page.getByRole("button", {name: "Review"}).click();
+    await page.getByRole("button", {name: "Mark order as received: Workshop supplier"}).click();
     await page.getByRole("button", {name: "Retry same movement"}).click();
     await page.getByText("5 incoming · 1 received · 0 returned").waitFor();
     await page.getByRole("button", {name: "Return from OTH-0001"}).click();
@@ -127,7 +127,11 @@ try {
     await page.getByRole("button", {name: "Mark as cancelled: A workshop part"}).click();
     await page.getByText("3 incoming · 1 received · 1 returned · 2 cancelled").waitFor();
     assert.equal(await page.getByRole("button", {name: "Mark as received: A workshop part"}).count(), 0);
-    await page.getByRole("button", {name: "Mark order as received"}).click();
+    await page.getByRole("button", {name: "Mark order as received", exact: true}).waitFor();
+    await page.getByRole("button", {name: "Back", exact: true}).click();
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("button", {name: "Mark order as cancelled: Workshop supplier"}).click();
+    await page.getByRole("button", {name: "Mark order as received: Workshop supplier"}).click();
     for (const [name, quantity] of [["Washers", "2"], ["Clips", "1"]]) {
       await page.getByText(new RegExp(name + " · .*still incoming")).waitFor();
       assert.equal(await page.getByLabel("Quantity", {exact: true}).inputValue(), quantity);

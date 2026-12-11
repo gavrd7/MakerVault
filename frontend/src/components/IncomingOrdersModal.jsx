@@ -99,14 +99,36 @@ export default function IncomingOrdersModal({inventory, boards, components, proj
     });
   }
 
+  function confirmCancellation(current, line) {
+    const scope = line ? line.name : `${current.supplier}${current.reference ? ` · ${current.reference}` : ""}`;
+    return window.confirm(`Cancel the unreceived balance of ${scope}? Already received stock and receipt history will stay.`);
+  }
+
+  async function recordCancellation(current, line) {
+    accept(await apiFetch(`${ROOT}${current.id}/cancel/`, {
+      method: "POST", body: line ? {line_id: line.id} : {},
+    }));
+    setNotice(line ? "Outstanding line quantity cancelled." : "Outstanding order quantities cancelled.");
+  }
+
   function cancel(line) {
-    const scope = line ? line.name : "this order";
-    if (!window.confirm(`Cancel the unreceived balance of ${scope}? Already received stock and receipt history will stay.`)) return;
+    if (confirmCancellation(order, line)) run(() => recordCancellation(order, line));
+  }
+
+  function openListedOrder(row, shortcut) {
     run(async () => {
-      accept(await apiFetch(`${ROOT}${order.id}/cancel/`, {
-        method: "POST", body: line ? {line_id: line.id} : {},
-      }));
-      setNotice(line ? "Outstanding line quantity cancelled." : "Outstanding order quantities cancelled.");
+      const data = await apiFetch(`${ROOT}${row.id}/`);
+      const current = data.order;
+      if (shortcut === "cancel" && current.incoming_quantity > 0 && !pendingFor(current.id)) {
+        if (confirmCancellation(current)) await recordCancellation(current);
+        return;
+      }
+      accept(data);
+      // Resolve any unacknowledged receipt before offering another order action.
+      if (shortcut === "receive" && !pendingFor(current.id)) {
+        const line = current.lines.find(item => item.incoming_quantity > 0);
+        if (line) setMovement({line, wholeOrder: true});
+      }
     });
   }
 
@@ -165,13 +187,21 @@ export default function IncomingOrdersModal({inventory, boards, components, proj
         <p>Incoming purchases are separate from inventory until you receive them. Orders do not reserve stock.</p>
         {canAdd && <button type="button" className="primary incomingNewOrder" onClick={() => openEditor(null)}>New stock order</button>}
         {loading ? <p role="status">Loading stock orders…</p> : rows.length === 0 && <p>No stock orders recorded.</p>}
-        <div className="incomingOrderRows">{rows.map(row => <div className="cameraSourceRow" key={row.id}>
+        <div className="incomingOrderRows">{rows.map(row => <div className="cameraSourceRow incomingOrderLine" key={row.id}>
           <div className="cameraSourceIdentity">
             <strong>{row.supplier}{row.reference ? ` · ${row.reference}` : ""}</strong>
             <small>{states[row.state]} · {row.incoming_quantity} incoming · {cost(row.total, row.currency)}</small>
             {row.expected_on && <small>Expected {row.expected_on}</small>}
           </div>
-          <button type="button" disabled={busy} onClick={() => run(async () => accept(await apiFetch(`${ROOT}${row.id}/`)))}>Review</button>
+          <div className="incomingLineActions">
+            <button type="button" disabled={busy} onClick={() => openListedOrder(row)}>Review</button>
+            {(canAdd || canEdit) && row.incoming_quantity > 0 && <button type="button" className="incomingReceived" disabled={busy}
+              aria-label={`Mark order as received: ${row.supplier}${row.reference ? ` · ${row.reference}` : ""}`}
+              onClick={() => openListedOrder(row, "receive")}>Mark as received</button>}
+            {canEdit && row.incoming_quantity > 0 && <button type="button" className="dangerButton" disabled={busy}
+              aria-label={`Mark order as cancelled: ${row.supplier}${row.reference ? ` · ${row.reference}` : ""}`}
+              onClick={() => openListedOrder(row, "cancel")}>Mark as cancelled</button>}
+          </div>
         </div>)}</div>
         {(page > 1 || next) && <nav className="formActions" aria-label="Stock order pages">
           <button type="button" disabled={loading || page === 1} onClick={() => setPage(page - 1)}>Previous</button>
