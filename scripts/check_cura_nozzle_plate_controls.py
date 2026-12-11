@@ -16,7 +16,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from backend.core.slicer_cura_preview_contract import NOZZLE_CONTROLS_SCOPE, NOZZLE_PLACED_SCOPE, PREVIEW_PATH
+from backend.core.slicer_cura_preview_contract import PREVIEW_OPT_IN, NOZZLE_CONTROLS_SCOPE, NOZZLE_PLACED_SCOPE, PREVIEW_PATH
 from backend.core.slicer_placed_stl import build_placed_stl
 from backend.core.tests.cura_test_transport import loopback
 from scripts.check_cura_brush_preview import _cantilever, _stl
@@ -484,7 +484,7 @@ def verify(store, *, pair=False):
           patch.object(worker, "WORKER_UID", os.geteuid()),
           patch.object(worker, "ENGINE_STORE", store.parent),
           patch.object(service, "CURA_PREVIEW_SANDBOXED", True),
-          patch.dict(os.environ, {worker.PREVIEW_OPT_IN: "1", "SLICER_WORKER_TOKEN": token}),
+          patch.dict(os.environ, {PREVIEW_OPT_IN: "1", "SLICER_WORKER_TOKEN": token}),
           loopback(Handler) as origin):
         def request(payload):
             finished.clear()

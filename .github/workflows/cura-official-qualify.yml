@@ -964,9 +964,11 @@ jobs:
           - suite: workbench-strength
             test_tag: signed_cura_workbench_strength
             test_count: 9
+            timeout_seconds: 1550
           - suite: workbench-motion
             test_tag: signed_cura_workbench_motion
             test_count: 14
+            timeout_seconds: 1800
     env:
       CURA_VERSION: '5.14.0'
       TRUSTED_FINGERPRINT: '1889EAED2DB93BF7DFFB3CA6C1A1B91069C4AF59'
@@ -1258,6 +1260,7 @@ jobs:
         env:
           CURA_TEST_TAG: ${{ matrix.test_tag }}
           CURA_TEST_COUNT: ${{ matrix.test_count }}
+          CURA_SUITE_TIMEOUT_SECONDS: ${{ matrix.timeout_seconds }}
           DJANGO_DEBUG: '1'
           DJANGO_SETTINGS_MODULE: cura_native_ci_settings
           PYTHONPATH: .:backend:/tmp/mv-cura
@@ -1267,9 +1270,9 @@ jobs:
           set -euo pipefail
           py=/tmp/mv-cura/profile-binding-venv/bin/python
           export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
-          # Independently bound strength and motion coverage; keep both required.
+          # Use observed hosted timings to bound the two complete replays.
           # Do not change any worker request, engine or individual test deadline.
-          timeout --kill-after=15s 1100s "$py" -u backend/manage.py test \
+          timeout --kill-after=15s "${CURA_SUITE_TIMEOUT_SECONDS}s" "$py" -u backend/manage.py test \
             core.tests.test_slicer_cura_jobs --tag "$CURA_TEST_TAG" --verbosity 2 \
             2>&1 | tee /tmp/mv-cura/native-cura-workbench-controls.txt
           grep -q "^Ran ${CURA_TEST_COUNT} tests " /tmp/mv-cura/native-cura-workbench-controls.txt

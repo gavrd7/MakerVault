@@ -402,27 +402,52 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     const build = page.getByRole("tab", {name: "Build", exact: true});
     if (await build.isVisible()) await build.click();
   }
+  const inspectPath = path => /^\/api\/files\/[^/]+\/gcode\/inspect\/$/.test(path);
+  const previewInspection = page.waitForResponse(response =>
+    response.ok() && inspectPath(new URL(response.url()).pathname), {timeout: live ? 100_000 : 18_000});
   await page.getByRole("button", {name: "Slice", exact: true}).click();
-  await page.getByRole("heading", {name: "Sliced G-code preview"}).waitFor({timeout: live ? 90_000 : 18_000});
-  const submission = await page.evaluate(async () => {
+  const previewDialog = page.getByRole("dialog", {name: "Sliced G-code preview"});
+  await previewDialog.waitFor({timeout: live ? 90_000 : 18_000});
+  const inspection = await previewInspection;
+  const assetId = decodeURIComponent(new URL(inspection.url()).pathname.split("/")[3]);
+  const report = await inspection.json();
+  assert.equal(report.cura_offline, true);
+  const submission = report.cura_submission_available === true;
+  const queuedOutput = await page.evaluate(async id => {
     const response = await fetch("/api/printing/slicer/jobs/", {credentials: "same-origin"});
+    if (!response.ok) throw new Error("Could not read completed Cura jobs: " + response.status);
     const {jobs} = await response.json();
-    return jobs.find(job => job.engine === "cura" && job.status === "completed")
-      ?.output_asset?.cura_submission_available === true;
-  });
-  if (!submission) await page.getByText(/Saved Cura slice for inspection/).waitFor();
-  const fileActions = page.getByRole("button", {name: submission ? "File & printer actions" : "File actions", exact: true});
-  await fileActions.click();
-  assert.equal(await page.getByRole("button", {name: /Upload to printer|Upload and start print/}).count(), submission ? 2 : 0);
-  await page.getByRole("link", {name: "Download G-code"}).waitFor();
-  await page.getByRole("button", {name: "← Back to slicing jobs"}).click();
-  await page.getByRole("heading", {name: "Saved slicing drafts", exact: true}).waitFor();
-  assert.equal(await page.getByRole("button", {name: "Print from slicer", exact: true}).count(), submission ? 1 : 0);
-  await page.getByRole("button", {name: "Open G-code library"}).click();
+    const exact = jobs.find(job => job.engine === "cura" && job.status === "completed" && job.output_asset?.id === id);
+    return exact ? {submission: exact.output_asset.cura_submission_available === true} : null;
+  }, assetId);
+  assert.deepEqual(queuedOutput, {submission}, "the completed job and its exact G-code report must agree");
+  if (!submission) await previewDialog.getByText(/Saved Cura slice for inspection/).waitFor();
+  // Desktop exposes the actions directly; only the narrow layout has a toggle.
+  const toggle = previewDialog.locator(".slicerMobileActionsToggle");
+  if (await toggle.isVisible()) {
+    assert.equal(await toggle.innerText(), submission ? "File & printer actions" : "File actions");
+    await toggle.click();
+  }
+  await previewDialog.getByRole("link", {name: "Download G-code"}).waitFor();
+  assert.equal(await previewDialog.getByRole("button", {name: /Upload to printer|Upload and start print/}).count(), submission ? 2 : 0);
+  await previewDialog.getByRole("button", {name: "← Back to slicing jobs"}).click();
+  const completedDrafts = page.getByRole("dialog", {name: "Saved slicing drafts", exact: true});
+  await completedDrafts.waitFor();
+  assert.equal(await completedDrafts.getByRole("button", {name: "Print from slicer", exact: true}).count(), submission ? 1 : 0);
+  await completedDrafts.getByRole("button", {name: "Open G-code library"}).click();
   await page.getByRole("heading", {name: "G-code library"}).waitFor();
+  const libraryInspection = page.waitForResponse(response =>
+    response.ok() && new URL(response.url()).pathname === new URL(inspection.url()).pathname);
   await page.getByRole("button", {name: "Inspect", exact: true}).click();
-  await page.getByText(/Saved Cura slice for inspection/).waitFor();
-  assert.equal(await page.getByText("Send to printer", {exact: true}).count(), 0);
+  const reopened = await (await libraryInspection).json();
+  assert.equal(reopened.cura_offline, true);
+  assert.equal(reopened.cura_submission_available === true, submission);
+  const transfer = page.getByRole("button", {name: "Send to printer", exact: true});
+  if (submission) await transfer.waitFor();
+  else {
+    await page.getByText(/Saved Cura slice for inspection/).waitFor();
+    assert.equal(await transfer.count(), 0);
+  }
 }
 
 async function exercise(browser, origin, viewport, mobile) {

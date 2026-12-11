@@ -12,7 +12,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from backend.core.slicer_cura_preview_contract import PREVIEW_PATH
+from backend.core.slicer_cura_preview_contract import PREVIEW_OPT_IN, PREVIEW_PATH
 from backend.core.slicer_cura_brush_regions import prepare_cura_brush_model
 from backend.core.slicer_preview import generated_preview
 from scripts.check_cura_brush_preview import _brush, _cube, _seam_starts, _stl
@@ -96,7 +96,7 @@ def verify(store):
           patch.object(worker, "WORKER_UID", os.geteuid()),
           patch.object(worker, "ENGINE_STORE", store.parent),
           patch.object(service, "CURA_PREVIEW_SANDBOXED", True),
-          patch.dict(os.environ, {worker.PREVIEW_OPT_IN: "1", "SLICER_WORKER_TOKEN": token}),
+          patch.dict(os.environ, {PREVIEW_OPT_IN: "1", "SLICER_WORKER_TOKEN": token}),
           loopback(Handler) as origin):
         def submit(request, auth=token):
             req = Request(origin + PREVIEW_PATH, data=json.dumps(request).encode("utf-8"),
