@@ -1079,6 +1079,12 @@ def _validate_plate_execution(job):
 
 def validate_scheduling(job, installed=None):
     """Pure admission check; caller must hold a row lock before queueing."""
+    if job.engine == "cura":
+        from .slicer_cura_jobs import validate_cura_job
+        if job.status != "draft":
+            raise SlicerExecutionError("Only unscheduled slice drafts can be queued.")
+        validate_cura_job(job)
+        return True
     _validate_plate_execution(job)
     if job.status != "draft" or job.output_asset_id:
         raise SlicerExecutionError("Only unscheduled slice drafts can be queued.")
@@ -1096,6 +1102,33 @@ def validate_scheduling(job, installed=None):
     return True
 
 
+
+def validate_queue_plate_geometry(job):
+    """Check owned model envelopes before committing any queued state."""
+    plate = (job.settings or {}).get("plate_objects") or []
+    if len(plate) > 1:
+        # The UI disables conflicting plates, but an older saved draft
+        # or a direct API call must not bypass the same safety rule.
+        owned = {str(row.pk): row for row in FileAsset.objects.filter(
+            pk__in=[item["asset_id"] for item in plate],
+            owner_id=job.owner_id, category="mesh")}
+        try:
+            validate_plate_collisions((
+                item, _read_owned_file(owned[str(item["asset_id"])],
+                                       job.owner_id, input_model_budget(), "Plate STL")
+            ) for item in plate)
+        except PlateCollisionError as exc:
+            raise SlicerExecutionError(
+                "Model-envelope overlap check: " + str(exc)
+            ) from exc
+        except (KeyError, ValueError) as exc:
+            raise SlicerExecutionError(
+                "Build plate geometry could not be checked. "
+                "Please reopen the draft and inspect the model transforms."
+            ) from exc
+    return plate
+
+
 def queue_draft(job_id, user):
     installed = verified_installation()
     with transaction.atomic():
@@ -1106,45 +1139,35 @@ def queue_draft(job_id, user):
         if not job:
             raise SlicerExecutionError("Slice draft not found.")
         validate_scheduling(job, installed)
-        plate = (job.settings or {}).get("plate_objects") or []
-        if len(plate) > 1:
-            # The UI disables conflicting plates, but an older saved draft
-            # or a direct API call must not bypass the same safety rule.
-            owned = {str(row.pk): row for row in FileAsset.objects.filter(
-                pk__in=[item["asset_id"] for item in plate],
-                owner_id=job.owner_id, category="mesh")}
-            try:
-                validate_plate_collisions((
-                    item, _read_owned_file(owned[str(item["asset_id"])],
-                                           job.owner_id, input_model_budget(), "Plate STL")
-                ) for item in plate)
-            except PlateCollisionError as exc:
-                raise SlicerExecutionError(
-                    "Model-envelope overlap check: " + str(exc)
-                ) from exc
-            except (KeyError, ValueError) as exc:
-                raise SlicerExecutionError(
-                    "Build plate geometry could not be checked. "
-                    "Please reopen the draft and inspect the model transforms."
-                ) from exc
+        plate = validate_queue_plate_geometry(job)
+        if job.engine == "cura":
+            from .slicer_cura_runtime import admit_cura_job
+            admit_cura_job(job)
         job.status = "queued"
         job.progress = 0
         job.message = "Queued for the isolated slicing worker."
         job.save(update_fields=["status", "progress", "message", "updated_at"])
     try:
-        from .tasks import execute_slice_job_task
-        soft, hard = slicer_task_time_limits(model_instances=max(1, len(plate)))
-        execute_slice_job_task.apply_async(args=[str(job.pk)], soft_time_limit=soft, time_limit=hard)
+        publish_queued_slice(job, model_count=len(plate))
     except Exception:
-        # If the broker fails, never leave an orphaned queued draft.
-        with transaction.atomic():
-            row = SliceJob.objects.select_for_update().get(pk=job.pk)
-            if row.status == "queued":
-                row.status = "draft"
-                row.message = "Worker queue is unavailable; no slice was started."
-                row.save(update_fields=["status", "message", "updated_at"])
+        restore_unpublished_slice_drafts([job])
         raise SlicerExecutionError("Slicing queue is unavailable.") from None
     return job
+
+
+def publish_queued_slice(job, *, model_count):
+    from .tasks import execute_slice_job_task
+
+    soft, hard = slicer_task_time_limits(model_instances=max(1, model_count))
+    execute_slice_job_task.apply_async(args=[str(job.pk)], soft_time_limit=soft, time_limit=hard)
+
+
+def restore_unpublished_slice_drafts(jobs):
+    # Do not undo a job already claimed by the worker after an uncertain broker reply.
+    with transaction.atomic():
+        SliceJob.objects.filter(pk__in=[job.pk for job in jobs], status="queued").update(
+            status="draft", message="Worker queue is unavailable; no slice was started.", updated_at=timezone.now(),
+        )
 
 
 def _read_owned_file(asset, owner_id, maximum, label):
@@ -1220,6 +1243,16 @@ def process_queued_job(job_id):
         job.save(update_fields=["status", "progress", "message", "updated_at"])
     stage = "reading the source STL"
     try:
+        if job.engine == "cura":
+            from .slicer_cura_jobs import execute_cura_job
+            stage = "qualifying and saving the private Cura slice"
+            asset = execute_cura_job(job)
+            try:
+                from .tasks import warm_gcode_preview_task
+                warm_gcode_preview_task.delay(str(asset.pk))
+            except Exception:
+                logger.warning("Preview warming could not be queued for %s", asset.pk, exc_info=True)
+            return {"status": "completed", "asset_id": str(asset.pk)}
         # Decode immutable private paint assets in memory only. The database
         # job retains compact references and is never overwritten with masks.
         job.settings = expand_painted_settings(job.owner, job.settings or {})
@@ -2430,6 +2463,10 @@ def validate_scheduling_for_worker(job, installed):
     """Recheck immediately before entering running state; no separate queueing."""
     if job.status != "queued":
         raise SlicerExecutionError("Job is not queued.")
+    if job.engine == "cura":
+        from .slicer_cura_jobs import validate_cura_job
+        validate_cura_job(job)
+        return
     if not installed:
         raise SlicerExecutionError("Isolated slicing worker is no longer approved.")
     installation = validate_engine_selection(job.engine, job.engine_version, installed)

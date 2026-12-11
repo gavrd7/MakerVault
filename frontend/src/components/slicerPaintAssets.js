@@ -11,7 +11,7 @@ export const PAINT_FIELDS=[
 const uploaded=new Map();
 const PAINT_ASSET_THRESHOLD=16*1024;
 
-export async function separatePaintedPlates(plates) {
+export async function separatePaintedPlates(plates, {force = false} = {}) {
   const next=[];
   for(const plate of plates){
     const objects=[];
@@ -24,7 +24,7 @@ export async function separatePaintedPlates(plates) {
         continue;
       }
       const body=JSON.stringify(paint);
-      if(body.length < PAINT_ASSET_THRESHOLD && !object.paint_asset_id){
+      if(!force && body.length < PAINT_ASSET_THRESHOLD && !object.paint_asset_id){
         objects.push(object);
         continue;
       }

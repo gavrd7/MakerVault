@@ -30,6 +30,14 @@ class StlValidationTests(TestCase):
         self.assertEqual(validate_stl(binary_triangle())["format"], "binary")
         self.assertEqual(validate_stl(ASCII_TRIANGLE)["format"], "ascii")
 
+    def test_cura_can_keep_a_stricter_coordinate_limit_for_either_format(self):
+        far = (0, 0, 1, 0, 0, 0, 1001, 0, 0, 0, 10, 0)
+        for raw in (binary_triangle(far), ASCII_TRIANGLE.replace(b"vertex 10 0 0", b"vertex 1001 0 0")):
+            with self.subTest(raw=raw[:12]):
+                self.assertEqual(validate_stl(raw)["triangles"], 1)
+                with self.assertRaisesRegex(StlValidationError, "extreme coordinates"):
+                    validate_stl(raw, max_triangles=100_000, max_coordinate_mm=1000)
+
     def test_incomplete_binary_and_invalid_mesh_are_rejected(self):
         for raw in (
             b"", b"stl", binary_triangle()[:-1], b"not-a-mesh",

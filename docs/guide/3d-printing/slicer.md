@@ -1,6 +1,6 @@
 # MakerVault Slicer
 
-MakerVault Slicer provides a browser-based preparation, slicing and G-code review workspace in your self-hosted MakerVault installation. **MakerVault includes OrcaSlicer, Creality Print, Bambu Studio, PrusaSlicer, Snapmaker Orca, Elegoo Slicer and Anycubic Slicer Next**, all installed independently through the same verified native engine manager. You can choose an engine without changing the printer's manufacturer: a Creality printer, for example, can use a compatible native profile in more than one engine.
+MakerVault Slicer provides a browser-based preparation, slicing and G-code review workspace in your self-hosted MakerVault installation. **MakerVault includes OrcaSlicer, Creality Print, Bambu Studio, PrusaSlicer, Snapmaker Orca, Elegoo Slicer, Anycubic Slicer Next and UltiMaker Cura**, all installed independently through the same verified native engine manager. You can choose an engine without changing the printer's manufacturer: a Creality printer, for example, can use a compatible native profile in more than one engine.
 
 The slicer is **optional to deploy**, but it is part of MakerVault's feature set. Printer inventory, filament and spools, live monitoring, saved G-code and print submission remain available even when the worker is not installed.
 
@@ -31,6 +31,24 @@ For a loaded filament without an assigned profile, select **Find official profil
 When mapping filaments to a Creality CFS, MakerVault suggests a bay only if the job’s material and colour uniquely match a fresh reading from the printer. Review any unassigned bays manually. Re-slice older affected jobs to regenerate the colour metadata; saved G-code is not changed by an upgrade.
 
 Native adapters are shared across compatible installed releases. Exact binary and profile identity, native feature constraints and per-job output audits still apply; evidence from an earlier release is not proof of hardware or later-release compatibility.
+
+## UltiMaker Cura
+
+Cura runs behind MakerVault’s existing Workbench. It uses the same profile browser, setting categories, draft controls, **Slice** action and private G-code Library as the other engines. Settings are translated to native Cura options. Default values are taken from the selected Cura profiles, not from another slicer.
+
+### Install and slice
+
+1. On a Linux AMD64 slicer deployment, have an administrator open **Engines** and install a verified, officially signed **UltiMaker Cura** version. Select the installed version. Use the same engine manager to update, switch back to an installed version or remove a version no queued or running job needs.
+2. In **Prepare**, select Cura and use **Search official profiles** to choose a compatible printer, nozzle, filament and process. Choose the actual printer model, not a similarly named one. Compatible options depend on the installed version and selected profiles.
+3. Add your models, adjust the standard Workbench settings and select **Slice**. Review the thumbnail, estimates and toolpaths, then reopen the saved G-code from your private Library. Removing a runtime does not remove completed Library files. To re-slice a saved draft tied to a removed version, reinstall that version or explicitly select a compatible installed version and review its profiles.
+
+MakerVault uses matching manufacturer bed artwork when available and its own correctly sized plate design otherwise. A marked no-print area comes from the selected profile and can still appear on the fallback bed.
+
+### Supported tools and printer submission
+
+Use shared controls for walls, infill, top and bottom patterns, brim and raft, normal and tree supports, and compatible support, seam and colour painting and modifiers. Multi-tool slicing and prime towers depend on the native printer profile and the requested combination. Cura’s plate-wide automatic adaptive layers are distinct from explicit per-object layer bands. Selective fuzzy-skin painting, regional wall-loop overrides and explicit per-object layer bands are unavailable; whole-object fuzzy skin remains a separate setting.
+
+Cura produces G-code; MakerVault’s existing printer connection handles upload and start. A saved, eligible single-tool slice can be submitted through the normal confirmation flow when it matches the original printer and any explicit signed nozzle selection and passes the usual printer and file checks. Cura multi-tool files can be saved and reviewed but cannot be submitted through this flow without verified feeder mapping. A successful slice or simulated transfer is not physical printer validation.
 
 ## Anycubic Slicer Next (v1.7.7)
 

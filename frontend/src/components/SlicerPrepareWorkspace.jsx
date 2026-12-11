@@ -1,3 +1,5 @@
+import {curaPlateProcess, CURA_PLATE_PROCESS, CURA_EXTERIOR_SURFACES, CURA_SPARSE_INFILL_PATTERNS} from "./slicerCuraNozzle.js";
+import {CURA_COLOUR_SWATCHES, curaPaintedSwatches} from "./slicerCuraColour.js";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import SlicerPlateEditor from "./SlicerPlateEditor";
@@ -61,13 +63,23 @@ const SECTION_ORDER = {
 const GROUPS = [["Quality", "quality"], ["Strength", "strength"], ["Speed", "speed"],
   ["Supports", "supports"], ["Multifilament", "multifilament"], ["Others", "others"]];
 
+// Group signed native controls under the same Workbench categories as other engines.
+function curaPlateSettingGroup(key) {
+  if (key.startsWith("support_")) return "Supports";
+  if (key.startsWith("skirt_") || key.startsWith("brim_")) return "Others";
+  if (key.endsWith("_speed")) return "Speed";
+  if (key === "wall_loops" || key === "sparse_infill_density" || key.endsWith("_shell_layers")) return "Strength";
+  return "Quality";
+}
+
 export default function SlicerPrepareWorkspace({
   objects, onChange, plateVolumes = [], onRemovePlateVolumes, files, plate, plateType = "default", plateLabel = "Plate 1",
   plates = [], activePlateId = "plate-1", onChoosePlate, onAddPlate, onRemovePlate, onMoveModelsToPlate,
   primeTower = null, onPrimeTowerChange,
   onPlateLabelChange, onPrimaryChange, onFilesUploaded,
   defaultColor, onManualColorChange, canEdit, busy, error, notice,
-  onChangeProfiles, onOpenDevice, onSaveDraft, onSaveProject, onExportProject, onImportProject, onSlice, onSliceAll, engine, printer,
+  onChangeProfiles, onOpenDevice, onSaveDraft, onSaveProject, onExportProject, onImportProject, onSlice, onSliceAll, onSaveCuraPlates, engine, printer,
+  printerCatalogueImage,
   selectedProfiles, workerConfigured, engineCapabilities = {}, printerId, nativeToolTopology = null,
   anycubicTowerFlushQualified = false, anycubicNativeTowerQualified = false, anycubicNative3mfQualified = false, anycubicExpandedMaterialsQualified = false, anycubicFullMaterialsQualified = false, anycubicIndependentSupportQualified = false,
   processOverrides = {}, onProcessOverridesChange, onSaveCustomProcessProfile,
@@ -77,9 +89,10 @@ export default function SlicerPrepareWorkspace({
   processProfiles = [], onSelectProcessProfile, onResetProcessSettings,
   printerDetails, nozzleMm, selectedPlateType = "Native / profile default",
   localAssets = [], onLocalAssetsChange, onPlateIssuesChange, plateIssues = null,
-  validationRefreshKey = 0, allowBundledArtwork = true,
+  validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraTowerTool, onCuraStandbyTool, onCuraAutoSupports, onCuraSupportStructure, onCuraSupportPlacement, onCuraSparseInfillPattern, onCuraProcess, onCuraExterior, onCuraSeamPosition, onCuraIroning, onCuraAdaptiveLayers, onCuraSpiralVase, onCuraAdhesion, curaSwatchAssignments = {}, onCuraSwatchAssignment,
 }) {
   const editorRef = useRef(null);
+  const [failedPrinterCatalogueImage, setFailedPrinterCatalogueImage] = useState("");
   const [sceneHeight, setSceneHeight] = useState(0);
   const latest = useRef(objects);
   const undoRef = useRef([]);
@@ -264,6 +277,14 @@ export default function SlicerPrepareWorkspace({
         row.id === id ? {...row, ...patch} : row),
     }));
   };
+  const updateCuraObjectSetting = (id, key, value) => updatePlate(latest.current.map(object => {
+    if (object.instance_id !== id) return object;
+    const {process_overrides: current, ...rest} = object;
+    const overrides = {...current};
+    if (value === null) delete overrides[key];
+    else overrides[key] = value;
+    return Object.keys(overrides).length ? {...rest, process_overrides: overrides} : rest;
+  }));
   const objectOverrides = selectedObject?.process_overrides || {};
   const editingObject = scope === "objects";
   const editingOverrides = editingObject ? objectOverrides : processOverrides;
@@ -1019,6 +1040,14 @@ export default function SlicerPrepareWorkspace({
   }
   const projectHasModels=plates.length?plates.some(item=>item.objects.length>0):objects.length>0;
   const plateReady = canEdit && projectHasModels && !busy;
+  const curaDual = curaPreviewMode?.tools === 2;
+  const curaColourActive = !!curaPreviewMode?.colourBrush &&
+    objects.some(model => model.colour_paint?.regions?.length);
+  const curaBothToolsUsed = objects.some(item => curaModelTools[item.instance_id] === 0) &&
+    objects.some(item => curaModelTools[item.instance_id] === 1);
+  const curaToolsReady = !curaDual || curaColourActive || (objects.length >= 1 && objects.length <= 12 &&
+    objects.every(item => [0, 1].includes(curaModelTools[item.instance_id])) &&
+    (!(curaPreviewMode.towerEnabled || curaPreviewMode.standby) || curaBothToolsUsed));
   const activePlateReady = canEdit && !!objects.length && !busy;
   const conflictsBlockSlice = !plateIssues || plateIssues.signature !== JSON.stringify(objects) ||
     plateIssues.issues.length > 0;
@@ -1644,7 +1673,290 @@ export default function SlicerPrepareWorkspace({
     return () => observer.disconnect();
   }, []);
 
-  const settingsPanel = (
+  const settingsScopeNavigation = (
+    <div className="slicerPrepareScopes" role="group" aria-label="Setting scope">
+          <button type="button" className={scope === "global" ? "selected" : ""}
+            aria-pressed={scope === "global"} onClick={() => setScope("global")}>Global</button>
+          <button type="button" className={scope === "objects" ? "selected" : ""}
+            aria-pressed={scope === "objects"} onClick={() => setScope("objects")}>Object</button>
+        </div>
+  );
+  const expandSettingsAction = (
+    <button className="slicerExpandSettingsAction" type="button"
+            aria-haspopup="dialog" aria-expanded={settingsExpanded}
+            onClick={() => setSettingsExpanded(current => !current)}>
+            {settingsExpanded ? "Close expanded settings" : "Expand settings"}
+          </button>
+  );
+  const settingsCategories = (
+    <nav aria-label="Process settings groups">
+          {GROUPS.map(([name, icon]) => <button key={name} type="button"
+            className={group === name ? "selected" : ""}
+            onClick={() => setGroup(name)}><SlicerUiIcon name={icon} size={16} /><span>{name}</span></button>)}
+        </nav>
+  );
+  const settingsPanel = curaPreviewMode ? (
+    <aside id="slicer-prepare-settings" className={"slicerPrepareSettings" + (settingsExpanded ? " slicerPrepareSettingsExpanded" : "")} aria-label="Signed Cura profiles">
+      <div className="slicerSettingsPanelHeader"><div><h4>Print settings</h4>
+        <small>Settings change only this draft. The original profile is unchanged.</small></div></div>
+      <div className="slicerProcessQuickSelect">
+        <strong>Quality</strong><span>{curaPreviewMode.qualityLabel}</span>
+        {curaPreviewMode.nozzle && <><strong>Signed nozzle</strong><span>{curaPreviewMode.nozzle.diameter_mm} mm</span></>}
+        {curaPreviewMode.nozzle?.plain_only && <small>
+          This nozzle is verified for plain plates with Cura's default adhesion. Painting and other optional edits
+          have not been qualified with this nozzle profile.
+        </small>}
+        <strong>{curaDual ? "T0 material" : "Material"}</strong><span>{curaPreviewMode.materialLabel}</span>
+        {curaDual && <><strong>T1 material</strong><span>{curaPreviewMode.material2Label}</span></>}
+        <small>Edits for other slicer engines do not apply here.</small>
+      </div>
+      {settingsScopeNavigation}
+      {settingsCategories}
+      <h4>{group}</h4>
+      <div className="slicerSettingsSearchRow">{expandSettingsAction}</div>
+      <section aria-label={group + " native process controls"} className="slicerNativeSettingsFields">
+      <div className="slicerNativeSettingSection slicerStackedProcessFields">
+        {!editingObject && <>
+        {group === "Supports" && <>
+        {curaColourActive && curaPreviewMode.brushModes?.includes("support") && <small>
+          For colour and support together, use the same material profile on T0 and T1. Supports use T0. {(objects.length > 1
+            ? curaPreviewMode.colourPairSupportTower : curaPreviewMode.colourSupportTower)
+            ? "An optional prime tower must clear the models and supports." : "Leave the prime tower off."}
+        </small>}
+        {curaPreviewMode.brushModes?.includes("support") &&
+          objects.some(item => item.support_paint?.regions?.length) && <label>
+            <input type="checkbox" checked={curaPreviewMode.autoSupports} disabled={busy || !canEdit}
+              onChange={event => onCuraAutoSupports?.(event.target.checked)} />
+            {curaColourActive && curaPreviewMode.mixedModelColourSupport
+              ? "Generate automatic supports as well (including models with no support mask; blockers apply)"
+              : "Generate automatic supports as well (support blockers apply)"}
+          </label>}
+        {curaPreviewMode.automaticSupportCutter && <small>
+          Support painting still applies to the painted area. Automatic support may fill a new cavity made by the cutter.
+        </small>}
+        {curaPreviewMode.nozzle && (curaPreviewMode.plainNozzleControls || curaPreviewMode.nozzleSeamAuto ||
+          (curaPreviewMode.nozzleBlocked && curaPreviewMode.autoSupports &&
+           !objects.some(item => item.support_paint?.regions?.length))) && <label>
+          <input type="checkbox" checked={curaPreviewMode.autoSupports} disabled={busy || !canEdit}
+            onChange={event => onCuraAutoSupports?.(event.target.checked)} />
+          Generate automatic supports
+        </label>}
+        {(curaPreviewMode.treeSupportAvailable || curaPreviewMode.supportStructure === "tree") && <label>
+          Support structure
+          <select value={curaPreviewMode.supportStructure} disabled={busy || !canEdit}
+            onChange={event => onCuraSupportStructure?.(event.target.value)}>
+            <option value="normal">Normal</option>
+            <option value="tree" disabled={!curaPreviewMode.treeSupportAvailable}>Tree</option>
+          </select>
+          {curaPreviewMode.treeSupportBlocked && <small>Choose Normal supports to use this plate configuration.</small>}
+        </label>}
+        {(curaPreviewMode.adaptiveAvailable || curaPreviewMode.supportPlacement === "buildplate") && <label>
+          Support placement
+          <select value={curaPreviewMode.supportPlacement} disabled={busy || !canEdit}
+            onChange={event => onCuraSupportPlacement?.(event.target.value)}>
+            <option value="everywhere">Everywhere</option>
+            <option value="buildplate" disabled={!curaPreviewMode.adaptiveAvailable}>On build plate only</option>
+          </select>
+          {curaPreviewMode.supportPlacementBlocked && <small>Choose Everywhere to use this plate configuration.</small>}
+        </label>}
+        {curaPreviewMode.nozzle && (curaPreviewMode.nozzleAdhesionAvailable || curaPreviewMode.adhesion !== "skirt") && <label>
+          Model adhesion
+          <select value={curaPreviewMode.adhesion} disabled={busy || !canEdit}
+            onChange={event => onCuraAdhesion?.(event.target.value)}>
+            <option value="skirt">Skirt</option>
+            <option value="brim" disabled={!curaPreviewMode.nozzleAdhesionAvailable}>Brim</option>
+            <option value="none" disabled={!curaPreviewMode.nozzleAdhesionAvailable}>None</option>
+            {(curaPreviewMode.raftAvailable || curaPreviewMode.adhesion === "raft") &&
+              <option value="raft" disabled={!curaPreviewMode.raftAvailable}>Raft</option>}
+          </select>
+          {curaPreviewMode.adhesion === "raft" && !curaPreviewMode.raftAvailable &&
+            <small>Choose another adhesion style to use this Cura plate configuration.</small>}
+        </label>}
+        </>}
+        {!editingObject && !curaPreviewMode.adaptiveAvailable &&
+          Object.keys(CURA_PLATE_PROCESS).some(key => curaPlateSettingGroup(key) === group) &&
+          <p>Profile settings are shown below. This plate configuration does not support new overrides for these fields.</p>}
+        {group === "Multifilament" && <p>{curaDual
+          ? "Use the assigned filaments and prime tower controls on the plate."
+          : "The selected profile uses one tool."}</p>}
+        {Object.entries(CURA_PLATE_PROCESS).map(([key, {label, min, max, step, nozzleBound, adhesion, modelLanding}]) => {
+          if (curaPlateSettingGroup(key) !== group) return null;
+          const value = curaPreviewMode.process?.[key];
+          const inherited = curaPreviewMode.processDefaults?.[key];
+          if (adhesion && adhesion !== curaPreviewMode.adhesion && value == null) return null;
+          const maximum = nozzleBound && curaPreviewMode.nozzle
+            ? Math.min(max, Number((.8 * curaPreviewMode.nozzle.diameter_mm).toFixed(5))) : max;
+          return <label key={key}>
+            {label}
+            <input key={value ?? "profile-default"} aria-label={label} type="number" min={min} max={maximum}
+              step={step} placeholder={String(inherited ?? "Profile default")} defaultValue={value ?? ""}
+              disabled={busy || !canEdit || (!curaPreviewMode.adaptiveAvailable && value == null)}
+              onBlur={event => {
+                const raw = event.currentTarget.value;
+                const parsed = curaPlateProcess({[key]: Number(raw)})[key];
+                if (event.currentTarget.validity.badInput || (raw && (parsed == null || parsed > maximum || !curaPreviewMode.adaptiveAvailable))) {
+                  event.currentTarget.value = value ?? "";
+                } else {
+                  onCuraProcess?.(key, raw ? parsed : null);
+                }
+              }} />
+            {adhesion && adhesion !== curaPreviewMode.adhesion && <small>Applies only to {adhesion}.</small>}
+            {modelLanding && <small>Applies to supports that start on a model, not on the bed.</small>}
+            {["support_interface_top_layers", "support_interface_bottom_layers"].includes(key) &&
+              <small>Uses Cura's nominal layer height. Zero disables only this interface.</small>}
+            {!curaPreviewMode.adaptiveAvailable && value != null && <small>Clear this value to use Profile default on this plate.</small>}
+          </label>;
+        })}
+        {group === "Quality" && Object.entries(CURA_EXTERIOR_SURFACES).map(([surface, {label, options}]) =>
+          (curaPreviewMode.adaptiveAvailable || curaPreviewMode.exterior?.[surface]) && <label key={surface}>
+            {label}
+            <select aria-label={label} value={curaPreviewMode.exterior?.[surface] || ""} disabled={busy || !canEdit}
+              onChange={event => onCuraExterior?.(surface, event.target.value)}>
+              <option value="">Profile default</option>
+              {Object.entries(options).map(([value, name]) =>
+                <option key={value} value={value} disabled={!curaPreviewMode.adaptiveAvailable}>{name}</option>)}
+            </select>
+            {!curaPreviewMode.adaptiveAvailable && <small>Choose Profile default to use this Cura configuration.</small>}
+          </label>)}
+        {group === "Strength" && (curaPreviewMode.adaptiveAvailable || curaPreviewMode.sparseInfillPatternBlocked) && <label>
+          Sparse infill pattern
+          <select aria-label="Sparse infill pattern" value={curaPreviewMode.sparseInfillPattern} disabled={busy || !canEdit}
+            onChange={event => onCuraSparseInfillPattern?.(event.target.value)}>
+            <option value="">Profile default</option>
+            {Object.entries(CURA_SPARSE_INFILL_PATTERNS).map(([value, label]) =>
+              <option key={value} value={value} disabled={!curaPreviewMode.adaptiveAvailable}>{label}</option>)}
+          </select>
+          {curaPreviewMode.sparseInfillPatternBlocked && <small>Choose Profile default to use this Cura configuration.</small>}
+        </label>}
+        {group === "Quality" && (curaPreviewMode.adaptiveAvailable || curaPreviewMode.seamPositionBlocked) && <label>
+          Seam position
+          <select aria-label="Seam position" value={curaPreviewMode.seamPosition} disabled={busy || !canEdit}
+            onChange={event => onCuraSeamPosition?.(event.target.value)}>
+            <option value="">Profile default</option>
+            <option value="nearest" disabled={!curaPreviewMode.adaptiveAvailable}>Nearest</option>
+            <option value="rear" disabled={!curaPreviewMode.adaptiveAvailable}>Rear (relative to each model)</option>
+            <option value="random" disabled={!curaPreviewMode.adaptiveAvailable}>Random</option>
+            <option value="aligned" disabled>Aligned (not available for Cura)</option>
+          </select>
+          {curaPreviewMode.seamPositionBlocked && <small>Choose Profile default to use this Cura configuration.</small>}
+        </label>}
+        {group === "Quality" && (curaPreviewMode.adaptiveAvailable || curaPreviewMode.ironingBlocked) && <label>
+          Ironing type
+          <select value={curaPreviewMode.ironingType} disabled={busy || !canEdit}
+            onChange={event => onCuraIroning?.(event.target.value)}>
+            <option value="no ironing">No ironing</option>
+            <option value="top" disabled={!curaPreviewMode.adaptiveAvailable}>All top surfaces</option>
+            <option value="topmost" disabled={!curaPreviewMode.adaptiveAvailable}>Topmost surface only</option>
+            <option value="solid" disabled>All solid layers (not available in Cura)</option>
+          </select>
+          {curaPreviewMode.ironingBlocked && <small>Turn off ironing to use this plate configuration.</small>}
+        </label>}
+        {group === "Others" && (curaPreviewMode.spiralAvailable || curaPreviewMode.spiralVase) && <>
+          <label>
+            <input type="checkbox" checked={curaPreviewMode.spiralVase}
+              disabled={busy || !canEdit || (!curaPreviewMode.spiralAvailable && !curaPreviewMode.spiralVase)}
+              onChange={event => onCuraSpiralVase?.(event.target.checked)} />
+            Spiral vase
+          </label>
+          <small>Prints a solid bottom and one rising outer wall, with no top or infill. Use one continuous contour per layer.</small>
+          {curaPreviewMode.spiralBlocked && <small>Clear the conflicting edits or turn Spiral vase off.</small>}
+        </>}
+        {group === "Quality" && (curaPreviewMode.adaptiveAvailable || curaPreviewMode.adaptiveLayers) && <>
+          <label>
+            <input type="checkbox" checked={curaPreviewMode.adaptiveLayers}
+              disabled={busy || !canEdit || (!curaPreviewMode.adaptiveAvailable && !curaPreviewMode.adaptiveLayers)}
+              onChange={event => onCuraAdaptiveLayers?.(event.target.checked)} />
+            Automatic adaptive layers
+          </label>
+          <small>Cura chooses one geometry-driven layer schedule for the whole plate. This does not use per-model layer bands.</small>
+          {curaPreviewMode.adaptiveBlocked && <small>Turn off adaptive layers to use this plate configuration.</small>}
+        </>}
+        </>}
+        {editingObject && !["Strength", "Supports", "Others"].includes(group) &&
+          <p>No object settings in this category for the selected engine.</p>}
+        {editingObject && ((group === "Strength" && (curaPreviewMode.objectWallAvailable || objects.some(object =>
+          object.process_overrides?.wall_loops != null || object.process_overrides?.sparse_infill_density != null ||
+          object.process_overrides?.top_shell_layers != null || object.process_overrides?.bottom_shell_layers != null))) ||
+          (group === "Supports" && (curaPreviewMode.objectSupportAvailable || objects.some(object => object.process_overrides?.enable_support != null))) ||
+          (group === "Others" && (curaPreviewMode.objectSupportAvailable || objects.some(object => object.process_overrides?.fuzzy_skin != null)))) &&
+          <fieldset className="slicerObjectSettingsInfo">
+            <legend>Whole-object settings</legend>
+            {objects.map(item => <div key={item.instance_id}>{group === "Strength" && <><label>
+              <span>Wall loops · {itemName(item)}</span>
+              <select aria-label={"Wall loops · " + itemName(item)}
+                value={item.process_overrides?.wall_loops ?? ""} disabled={!canEdit || busy}
+                onChange={event => {
+                  const count = event.target.value;
+                  updateCuraObjectSetting(item.instance_id, "wall_loops", count === "" ? null : Number(count));
+                }}>
+                <option value="">Inherit Cura profile</option>
+                {Array.from({length: 12}, (_, index) => index + 1).map(count =>
+                  <option key={count} value={count} disabled={!curaPreviewMode.objectWallAvailable}>{count}</option>)}
+              </select>
+            </label>
+            {(curaPreviewMode.objectInfillAvailable || item.process_overrides?.sparse_infill_density != null) && <label>
+              <span>Sparse infill % · {itemName(item)}</span>
+              <input type="number" min="0" max="100" step="any" placeholder="Inherit Cura profile"
+                aria-label={"Sparse infill % · " + itemName(item)}
+                key={item.process_overrides?.sparse_infill_density ?? "inherit"}
+                defaultValue={item.process_overrides?.sparse_infill_density ?? ""}
+                disabled={!canEdit || busy}
+                onBlur={event => {
+                  const value = event.target.value;
+                  const density = Number(value);
+                  if (value === "" && !event.target.validity.badInput) {
+                    updateCuraObjectSetting(item.instance_id, "sparse_infill_density", null);
+                  } else if (curaPreviewMode.objectInfillAvailable && Number.isFinite(density) &&
+                    (density === 0 || (density >= 1 && density <= 100))) {
+                    updateCuraObjectSetting(item.instance_id, "sparse_infill_density", Number(density.toFixed(4)));
+                  } else {
+                    event.target.value = item.process_overrides?.sparse_infill_density ?? "";
+                  }
+                }} />
+            </label>}
+            {[["top_shell_layers", "Top shell layers"], ["bottom_shell_layers", "Bottom shell layers"]]
+              .filter(([key]) => curaPreviewMode.objectInfillAvailable || item.process_overrides?.[key] != null)
+              .map(([key, label]) => <label key={key}>
+                <span>{label} · {itemName(item)}</span>
+                <select aria-label={label + " · " + itemName(item)}
+                  value={item.process_overrides?.[key] ?? ""} disabled={!canEdit || busy}
+                  onChange={event => {
+                    const count = event.target.value;
+                    updateCuraObjectSetting(item.instance_id, key, count === "" ? null : Number(count));
+                  }}>
+                  <option value="">Inherit plate setting</option>
+                  {Array.from({length: 21}, (_, count) => <option key={count} value={count}
+                    disabled={!curaPreviewMode.objectInfillAvailable}>{count}</option>)}
+                </select>
+              </label>)}
+            </>}
+            {group === "Supports" && (curaPreviewMode.objectSupportAvailable || item.process_overrides?.enable_support != null) && <label>
+              <span>Automatic supports · {itemName(item)}</span>
+              <select aria-label={"Automatic supports · " + itemName(item)}
+                value={item.process_overrides?.enable_support ?? ""} disabled={!canEdit || busy}
+                onChange={event => updateCuraObjectSetting(item.instance_id, "enable_support", event.target.value || null)}>
+                <option value="">Inherit plate setting</option>
+                <option value="1" disabled={!curaPreviewMode.objectSupportAvailable}>On</option>
+                <option value="0" disabled={!curaPreviewMode.objectSupportAvailable}>Off</option>
+              </select>
+            </label>}
+            {group === "Others" && (curaPreviewMode.objectSupportAvailable || item.process_overrides?.fuzzy_skin != null) && <label>
+              <span>Fuzzy skin · {itemName(item)}</span>
+              <select aria-label={"Fuzzy skin · " + itemName(item)}
+                value={item.process_overrides?.fuzzy_skin ?? ""} disabled={!canEdit || busy}
+                onChange={event => updateCuraObjectSetting(item.instance_id, "fuzzy_skin", event.target.value || null)}>
+                <option value="">Inherit Cura profile</option>
+                <option value="disabled_fuzzy" disabled={!curaPreviewMode.objectSupportAvailable}>Off</option>
+                <option value="external" disabled={!curaPreviewMode.objectSupportAvailable}>External walls</option>
+              </select>
+            </label>}</div>)}
+            {group === "Others" && <small>Fuzzy skin textures the whole model exterior. Cura does not support the selective brush.</small>}
+            <small>Applies to the entire model, not a modifier region.</small>
+          </fieldset>}
+      </div>
+      </section>
+    </aside>
+  ) : (
       <aside id="slicer-prepare-settings" className={"slicerPrepareSettings" + (settingsExpanded ? " slicerPrepareSettingsExpanded" : "")}
         style={!settingsExpanded && sceneHeight ? { maxHeight: sceneHeight + "px" } : undefined}
         aria-label="Process settings categories">
@@ -1678,17 +1990,8 @@ export default function SlicerPrepareWorkspace({
             ? Object.keys(processOverrides).length + " unsaved setting change(s) from " + (selectedProfiles?.process || "selected profile")
             : "Showing the selected native process preset without overrides."}</small>
         </div>
-        <div className="slicerPrepareScopes" role="group" aria-label="Setting scope">
-          <button type="button" className={scope === "global" ? "selected" : ""}
-            aria-pressed={scope === "global"} onClick={() => setScope("global")}>Global</button>
-          <button type="button" className={scope === "objects" ? "selected" : ""}
-            aria-pressed={scope === "objects"} onClick={() => setScope("objects")}>Object</button>
-        </div>
-        <nav aria-label="Process settings groups">
-          {GROUPS.map(([name, icon]) => <button key={name} type="button"
-            className={group === name ? "selected" : ""}
-            onClick={() => setGroup(name)}><SlicerUiIcon name={icon} size={16} /><span>{name}</span></button>)}
-        </nav>
+        {settingsScopeNavigation}
+        {settingsCategories}
         <h4>{settingsSearch.trim() ? "Search results" : group}</h4>
         <div className="slicerSettingsSearchRow">
           <label className="slicerSettingsSearchLabel">
@@ -1705,11 +2008,7 @@ export default function SlicerPrepareWorkspace({
               <option value="expert">Expert</option>
             </select>
           </label>
-          <button className="slicerExpandSettingsAction" type="button"
-            aria-haspopup="dialog" aria-expanded={settingsExpanded}
-            onClick={() => setSettingsExpanded(current => !current)}>
-            {settingsExpanded ? "Close expanded settings" : "Expand settings"}
-          </button>
+          {expandSettingsAction}
         </div>
         {editingObject && <div className="slicerObjectSettingsInfo">
           <label htmlFor="slicer-object-settings-instance">Selected object</label>
@@ -1873,6 +2172,7 @@ export default function SlicerPrepareWorkspace({
   const paintPalette = (() => {
     const saved = objects.find(item => item.instance_id === selectedId)?.colour_paint?.palette;
     if (Array.isArray(saved) && saved.length) return saved;
+    if (curaPreviewMode?.colourBrush) return CURA_COLOUR_SWATCHES;
     // Show every reported material. Native slicing capabilities are checked separately.
     const loaded = [...liveMaterials].sort((a, b) => Number(a.slot_index ?? 0) - Number(b.slot_index ?? 0));
     return loaded.length ? loaded.map(slot => ({
@@ -1941,7 +2241,7 @@ export default function SlicerPrepareWorkspace({
             color:materialTextColor(slot.color),fontWeight:700,fontSize:11}}>{index+1}</span>
         </button>)}
       </div>}
-      {!isSupportPainting&&!isSemanticPainting&&paintSelected?.colour_paint?.regions?.length>0&&
+      {!curaPreviewMode&&!isSupportPainting&&!isSemanticPainting&&paintSelected?.colour_paint?.regions?.length>0&&
         <label style={{display:"grid",gap:4,fontSize:12}}>
           Assigned printer filament for painted colour {paintSlot+1}
           <select value={paintPalette[paintSlot]?.slot_id || ""} disabled={!canEdit||!liveMaterials.length}
@@ -2041,13 +2341,13 @@ export default function SlicerPrepareWorkspace({
           </label>
         </div>
       </div>}
-      <small style={{fontSize:11,opacity:.8}}>Left drag: paint · Right drag: rotate view · Wheel: zoom · Ctrl+Z / Ctrl+Y: undo / redo. {(isSupportPainting && engineCapabilities.support_paint?.status==="test_only") ||
+      <small style={{fontSize:11,opacity:.8}}>Left drag: paint · Right drag: rotate view · Wheel: zoom · Ctrl+Z / Ctrl+Y: undo / redo.{!curaPreviewMode && <> {(isSupportPainting && engineCapabilities.support_paint?.status==="test_only") ||
          (isSeamPainting && engineCapabilities.seam_paint?.status==="test_only") ||
          (isFuzzyPainting && engineCapabilities.fuzzy_skin_paint?.status==="test_only")
         ? activeEngine === "crealityprint"
           ? "Experimental Creality 7.3.x offline CFS painting requires one two-colour model; check generated toolpaths before printing."
           : "This painting can be sliced for offline Orca 2.5 testing; printer submission remains blocked."
-        : "Paint annotations are draft-only until native export is verified."}</small>
+        : "Paint annotations are draft-only until native export is verified."}</>}</small>
       {isSupportPainting && (paintSelected?.support_paint?.regions?.reduce((n,r)=>n+r.patches.length,0)||0)>10000 &&
         <small className="slicerActionStatus" role="status">
           This is a dense support mask. MakerVault will use lossless compression
@@ -2341,7 +2641,10 @@ export default function SlicerPrepareWorkspace({
         <section className="slicerPreparePrinter" aria-label="Selected printer configuration">
           <span className="slicerPreparePrinterCaption">Printer</span>
           <div className="slicerPreparePrinterIdentity">
-            {((printerDetails?.multi_material_installed && printerDetails?.catalogue?.image_multi_material)
+            {printerCatalogueImage?.url && printerCatalogueImage.url !== failedPrinterCatalogueImage ? (
+              <img src={printerCatalogueImage.url} alt={printerCatalogueImage.alt} loading="lazy" referrerPolicy="no-referrer"
+                onError={() => setFailedPrinterCatalogueImage(printerCatalogueImage.url)} />
+            ) : ((printerDetails?.multi_material_installed && printerDetails?.catalogue?.image_multi_material)
               || printerDetails?.catalogue?.image) ? (
               <img src={(printerDetails.multi_material_installed && printerDetails.catalogue.image_multi_material)
                 || printerDetails.catalogue.image}
@@ -2768,7 +3071,8 @@ export default function SlicerPrepareWorkspace({
           </div>,document.body)}
           <p role="status">{materialMessage}</p>
           {slotOfficialError && <p role="alert">{slotOfficialError}</p>}
-          {activeEngine === "snapmakerorca" ? <div><p>Independent toolheads use native Prime volume and Enable prime tower in Process settings, not a shared-nozzle flushing matrix.</p>{flushSettings && <button type="button" disabled={!canEdit || busy} onClick={()=>onFlushSettingsChange?.(null)}>Clear incompatible flushing settings</button>}</div> :
+          {activeEngine === "cura" ? <p>Cura uses native per-tool purge minimum and wipe on a qualified prime tower. Directional flushing matrices are not equivalent.</p> :
+          activeEngine === "snapmakerorca" ? <div><p>Independent toolheads use native Prime volume and Enable prime tower in Process settings, not a shared-nozzle flushing matrix.</p>{flushSettings && <button type="button" disabled={!canEdit || busy} onClick={()=>onFlushSettingsChange?.(null)}>Clear incompatible flushing settings</button>}</div> :
           activeEngine === "anycubicslicernext" && anycubicTowerFlushShape ? <div>
             <p>Reviewed offline tower purge: set Prime tower width to 60 mm in Process settings, choose Enabled tower, explicitly enter the multiplier and both directional volumes (effective 80–260 mm³). Turn off Flush into infill, objects and support. Model/support purge is not included. Native output is independently audited before saving; firmware priming and physical printing remain unverified.</p>
             <SlicerFlushVolumes slots={liveMaterials.filter(slot => requiredMultiSlots.includes(String(slot.id)))} value={flushSettings}
@@ -2863,14 +3167,16 @@ export default function SlicerPrepareWorkspace({
         </section> : <SlicerPlateEditor key={activePlateId} plateIndex={Math.max(0,plates.findIndex(item=>item.id===activePlateId))} plateCount={plates.length||1} toolbar={modelToolbar} paintControls={variableLayerPanel || paintPanel} files={files} localAssets={localAssets}
           onLocalAssetsChange={onLocalAssetsChange} onPlateIssuesChange={onPlateIssuesChange} validationRefreshKey={validationRefreshKey} objects={objects} onChange={updatePlate}
           primeTower={primeTower} onPrimeTowerChange={onPrimeTowerChange}
-          primeTowerEnabled={((["orcaslicer","crealityprint"].includes(activeEngine)) ||
+          primeTowerEnabled={curaPreviewMode
+            ? !!(curaPreviewMode.towerEnabled && curaPreviewMode.towerWidth && curaToolsReady)
+            : ((["orcaslicer","crealityprint"].includes(activeEngine)) ||
             (activeEngine==="anycubicslicernext" &&
               (activeEngineVersion==="2.0.0.7" || anycubicNativeTowerQualified)) ||
             (activeEngine==="snapmakerorca" &&
               (snapmakerMultiReady || snapmakerPaintReady))) &&
             requiredMultiSlots.length>1 &&
             !snapmakerIndependentLayers && String(processOverrides.enable_prime_tower ?? nativeProcessFields.enable_prime_tower?.current ?? "1")!=="0" && flushSettings?.prime_tower!=="disabled"}
-          primeTowerWidth={Number(processOverrides.prime_tower_width ??
+          primeTowerWidth={curaPreviewMode?.towerWidth || Number(processOverrides.prime_tower_width ??
             nativeProcessFields.prime_tower_width?.current ?? 35) || 35}
           colourPaintOptions={{mode:paintMode,slot:paintErase?null:(isSupportPainting?supportSlot:isSeamPainting?seamSlot:isFuzzyPainting?0:paintSlot),palette:paintPalette,
             radiusMm:paintBrushMm,angleDeg:paintAngle,minHeightMm:paintHeight[0],maxHeightMm:paintHeight[1],
@@ -2902,7 +3208,7 @@ export default function SlicerPrepareWorkspace({
           onPrimaryChange={onPrimaryChange} onFilesUploaded={onFilesUploaded}
           onManualColorChange={onManualColorChange} defaultColor={defaultColor}
           plate={plate} allowBundledArtwork={allowBundledArtwork} plateType={plateType} plateLabel={plateLabel}
-          printerLabel={selectedProfiles?.printer || printerDetails?.model || printerDetails?.name || ""}
+          printerLabel={curaPreviewMode?.printer || selectedProfiles?.printer || printerDetails?.model || printerDetails?.name || ""}
           onPlateLabelChange={onPlateLabelChange} canEdit={canEdit && !busy} toolMode={toolMode} selectedInstanceId={selectedId}
           autoOrientGoal={autoOrientGoal} autoOrientRequest={autoOrientRequest}
           splitRequest={splitRequest} solidRequest={solidRequest}
@@ -2917,7 +3223,7 @@ export default function SlicerPrepareWorkspace({
           onMeasureFinish={() => setMeasurementVisible(false)}
           onExitToolMode={() => setToolMode("select")} />}
       </div>
-      {settingsExpanded ? createPortal(
+      {settingsExpanded && !curaProjectPending ? createPortal(
         <div className="slicerSettingsModalBackdrop" role="presentation"
           onMouseDown={event => {
             if (event.target === event.currentTarget) setSettingsExpanded(false);
@@ -2939,14 +3245,19 @@ export default function SlicerPrepareWorkspace({
               : "Selective fuzzy skin is experimental. Creality 7.3.x requires one upright, unscaled, colour-painted CFS model with two assigned filaments; Orca 2.5.0 has a separate offline route. Inspect the generated outer-wall paths; test G-code is not approved for printer submission."}
           </p>}
         {objects.some(item => (item.seam_paint?.regions || []).length > 0) &&
-          engineCapabilities.seam_paint?.status === "test_only" &&
+          (curaPreviewMode || engineCapabilities.seam_paint?.status === "test_only") &&
           <p className="slicerActionStatus" role="status">
-            {activeEngine==="snapmakerorca"
+            {curaPreviewMode ? (curaPreviewMode.multiModelBrushLimit
+              ? "Cura can slice up to " + curaPreviewMode.multiModelBrushLimit + " separated models with seam or support painting. Plain models can share the plate; other brushes and modifiers are not qualified on these plates."
+              : curaPreviewMode.twoModelBrush
+              ? "Cura can slice two separated models with one seam or support brush on each. Other brushes and modifiers are not qualified on those two-model plates."
+              : "Cura can combine seam and support brushes on one model without colour, fuzzy paint or modifiers. On qualified profiles, seam or support alone can also use one regional infill modifier. Seam alone can use qualified negative cutters. Manual support enforcers can use one negative box or cylinder outside the painted area on qualified profiles, with automatic supports off.") :
+              activeEngine==="snapmakerorca"
               ? "Paint seam enforcers or blockers on an upright, unscaled model. MakerVault checks the perimeter starts against the painted regions after slicing."
               : "Seam painting is an experimental offline native test. For Creality 7.3.x use one upright, unscaled colour-painted CFS model with two assigned filaments. Verify extrusion starts follow painted enforcer/blocker regions; generated G-code is not print-approved."}
           </p>}
         {objects.some(item => (item.support_paint?.regions || []).length > 0) &&
-          engineCapabilities.support_paint?.status === "test_only" &&
+          !curaPreviewMode && engineCapabilities.support_paint?.status === "test_only" &&
           <p className="slicerActionStatus" role="status">
             {activeEngine==="snapmakerorca"
               ? "Use enforcers for manual supports. Adding a blocker selects automatic supports and excludes the marked ledge."
@@ -2966,10 +3277,10 @@ export default function SlicerPrepareWorkspace({
         </p>}
         {error && <p role="alert" className="integrationError">{error}</p>}
         {notice && <p role="status">{notice}</p>}
-        {!draftBlockReason && !error && <p className="slicerActionStatus">
+        {!curaPreviewMode && !curaProjectPending && !draftBlockReason && !error && <p className="slicerActionStatus">
           Draft ready to save. Saving a draft does not require a slicing worker.
         </p>}
-        {draftBlockReason && <p className="slicerActionStatus" role="status">
+        {!curaPreviewMode && !curaProjectPending && draftBlockReason && <p className="slicerActionStatus" role="status">
           <strong>Draft unavailable:</strong> {draftBlockReason}
           {!busy && canEdit && !!objects.length && !profilesReady &&
             <button type="button" onClick={onChangeProfiles}>Choose profiles</button>}
@@ -2996,7 +3307,7 @@ export default function SlicerPrepareWorkspace({
             <small>The base slot selects the main native filament preset when a job is saved.
               Different loaded slots can share a preset; select the intended physical bay.</small>
           </div>}
-        {!draftBlockReason && sliceBlockReason && <p className="slicerActionStatus" role="status">
+        {!curaPreviewMode && !curaProjectPending && !draftBlockReason && sliceBlockReason && <p className="slicerActionStatus" role="status">
           <strong>Slicing unavailable:</strong> {sliceBlockReason}
           {conflictsBlockSlice
             ? <button type="button" onClick={() => {
@@ -3013,29 +3324,155 @@ export default function SlicerPrepareWorkspace({
             : "Creality Print will slice both positioned models using the native 3MF project."}
         </p>}
       <div className="settingsActions">
-        {plates.length>1 && <p className="slicerPlateSliceScope" role="status">
+        {curaPreviewMode && <p className="slicerActionStatus" role="status">
+          Cura {curaPreviewMode.version} · {curaPreviewMode.printer}{curaPreviewMode.nozzle &&
+            ` · signed ${curaPreviewMode.nozzle.diameter_mm} mm nozzle`}.
+          {curaPreviewMode.queueAvailable
+            ? " Slices are saved to your private G-code Library."
+            : " Slice opens a temporary preview without saving G-code."}
+          {curaPreviewMode.objectOverridesBlocked && " Reset unsupported Object settings or select a qualifying plain single-tool Cura plate."}
+          {curaPreviewMode.nozzleBlocked && (curaPreviewMode.nozzle?.plain_only
+            ? " This nozzle is verified for up to two plain models with default adhesion. Your other edits are unchanged."
+            : " This nozzle supports two plain models or one with seam paint, support paint or both. A qualified manual support plate can also use one disjoint negative box or cylinder. Return adhesion to Skirt and disable automatic supports if they are blocking another edit.")}
+          {!curaPreviewMode.queueAvailable && <button type="button" className="secondary" disabled={busy} onClick={onExitCuraPreview}>Exit preview</button>}
+        </p>}
+        {curaPreviewMode && flushSettings && <div className="slicerActionStatus" role="status">
+          This plate has a directional flushing matrix from another engine. Cura can’t use it.
+          <button type="button" className="secondary" disabled={!canEdit || busy}
+            onClick={()=>onFlushSettingsChange?.(null)}>Clear directional flushing</button>
+        </div>}
+        {curaDual && <p className="slicerActionStatus">
+          Cura doesn’t use the shared standby offset or preheat schedule. Its ooze shield prints an extra shell, so it isn’t used in their place.
+        </p>}
+        {curaDual && curaPreviewMode.standbyAvailable && <fieldset className="slicerActionStatus">
+          <legend>Cura standby temperature</legend>
+          <small>For parked nozzles when both tools are used. Leave blank for the Cura default. A target can’t exceed that tool’s signed print temperature. Cura still manages preheating.</small>
+          {curaPreviewMode.standby && !curaBothToolsUsed && !curaColourActive &&
+            <small role="status">Assign models to both tools or clear the standby temperatures.</small>}
+          {[0, 1].map(tool => <label key={tool}>T{tool} (°C)
+            <input type="number" min={0} max={350} step="any" placeholder="Default"
+              value={curaPreviewMode.standby?.[tool] ?? ""}
+              disabled={busy || !canEdit || (!curaBothToolsUsed && !curaColourActive && curaPreviewMode.standby?.[tool] == null)}
+              onChange={event => {
+                const input = event.currentTarget;
+                if (input.value === "" || input.validity.valid) {
+                  onCuraStandbyTool?.(tool, input.value === "" ? null : input.valueAsNumber);
+                }
+              }} />
+          </label>)}
+        </fieldset>}
+        {curaDual && curaPreviewMode.towerWidth && <label className="slicerActionStatus">
+          <input type="checkbox" checked={curaPreviewMode.towerEnabled} disabled={busy || !canEdit}
+            onChange={event => onCuraTowerToggle?.(event.target.checked)} />
+          Prime tower{curaColourActive
+            ? (!curaPreviewMode.colourTower && " · turn off for colour paint")
+            : !curaBothToolsUsed && " · requires both tools"}
+        </label>}
+        {curaDual && curaPreviewMode.towerEnabled && curaPreviewMode.towerPosition && <fieldset className="slicerActionStatus">
+          <legend>Prime tower</legend>
+          {[0, 1].map(tool => {
+            const options = curaPreviewMode.towerPosition.tools?.[tool] || {};
+            return <div key={tool}>
+              <label>T{tool} minimum volume per layer (mm³)
+                <input key={options.min_volume_mm3 ?? "profile-default"} type="number" min={0} max={252}
+                  step="any" placeholder="Profile default" defaultValue={options.min_volume_mm3 ?? ""}
+                  disabled={busy || !canEdit} onBlur={event => {
+                    const input = event.currentTarget;
+                    if (input.validity.badInput || (input.value && !input.validity.valid)) {
+                      input.value = options.min_volume_mm3 ?? "";
+                      return;
+                    }
+                    onCuraTowerTool?.(tool, "min_volume_mm3", input.value === "" ? null : Number(Number(input.value).toFixed(3)));
+                  }} />
+              </label>
+              <label>After T{tool} primes, wipe the other nozzle
+                <select value={options.wipe_inactive_nozzle == null ? "" : String(options.wipe_inactive_nozzle)}
+                  disabled={busy || !canEdit}
+                  onChange={event => onCuraTowerTool?.(tool, "wipe_inactive_nozzle",
+                    event.target.value === "" ? null : event.target.value === "true")}>
+                  <option value="">Profile default</option><option value="true">On</option><option value="false">Off</option>
+                </select>
+              </label>
+            </div>;
+          })}
+          <small>Cura plans the actual tower. A slice is rejected if both tools cannot deposit in the requested tower.</small>
+        </fieldset>}
+        {curaColourActive && <fieldset className="slicerActionStatus">
+          <legend>Assign painted Cura swatches</legend>
+          <p>T0 prints the unpainted base. Assign at least one region on each painted model to T1. These are Cura tools, not printer bays.</p>
+          {objects.length >= 2 && objects.length <= curaPreviewMode.multiModelColourLimit && <p>Use the same signed material on both tools for a multi-model colour-painted plate. Leave modifiers off. {curaPreviewMode.colourPlainCompanions && "Unpainted models use T0. "}{curaPreviewMode.multiModelColourTower
+            ? "You can add a prime tower clear of all models." : "Leave the prime tower off."}
+            {curaPreviewMode.colourSupportCompanions && " Models with support paint only also print on T0."}
+            {objects.length <= curaPreviewMode.multiModelColourSupportLimit
+              ? (curaPreviewMode.mixedModelColourSupport ? " Support paint is optional on each model."
+                : curaPreviewMode.colourPairSupportTower ? " You can also add support paint to every model."
+                : " With the tower off, you can add support paint to every model.") : " Leave other brushes off."}</p>}
+          {objects.flatMap((model, index) => curaPaintedSwatches(model, curaSwatchAssignments).map(({slot, tool}) =>
+            <label key={model.instance_id + ":" + slot}>
+              {objects.length > 1 && "Model " + (index + 1) + " · "}
+              {model.colour_paint.palette?.[slot]?.label || "Swatch " + (slot + 1)}
+              <select value={tool ?? ""} disabled={busy || !canEdit}
+                onChange={event => onCuraSwatchAssignment?.(model, slot,
+                  event.target.value === "" ? undefined : Number(event.target.value))}>
+                <option value="">Choose a Cura tool</option>
+                <option value="0">T0 · {curaPreviewMode.materialLabel}</option>
+                <option value="1">T1 · {curaPreviewMode.material2Label}</option>
+              </select>
+            </label>))}
+        </fieldset>}
+        {curaDual && !curaColourActive && <fieldset className="slicerActionStatus">
+          <legend>Assign Cura model tools</legend>
+          <p>Assign each model to T0 or T1. A prime tower requires both tools. These assignments do not change printer bays.</p>
+          {objects.map((item, index) => <label key={item.instance_id}>
+            {index + 1}. {files.find(file => String(file.id) === String(item.asset_id))?.name || "Model"}
+            <select aria-label={"Cura tool for model " + (index + 1)}
+              value={curaModelTools[item.instance_id] ?? ""} disabled={busy}
+              onChange={e => onCuraModelTool?.(item.instance_id,
+                e.target.value === "" ? undefined : Number(e.target.value))}>
+              <option value="">Choose a tool</option>
+              <option value="0">T0 · {curaPreviewMode.materialLabel || curaPreviewMode.material?.split("/").pop()}</option>
+              <option value="1">T1 · {curaPreviewMode.material2Label || curaPreviewMode.material2?.split("/").pop()}</option>
+            </select>
+          </label>)}
+        </fieldset>}
+        {!curaPreviewMode && !curaProjectPending && plates.length>1 && <p className="slicerPlateSliceScope" role="status">
           Save draft and project export preserve all {plates.length} plates. The main Slice button uses <strong>{plateLabel}</strong>.
         </p>}
-        <button type="button" disabled={!plateReady || !profilesReady} onClick={onSaveDraft}>Save draft</button>
-        <button type="button" disabled={!plateReady || !profilesReady || busy}
-          onClick={onExportProject}
-          title="Download the complete MakerVault project, including every plate and its model settings.">
-          Export Project (.3mf)
-        </button>
+        {!curaPreviewMode && !curaProjectPending &&
+          <button type="button" disabled={!plateReady || !profilesReady} onClick={onSaveDraft}>Save draft</button>}
+        {curaProjectPending && onResumeCuraDraft &&
+          <button type="button" disabled={busy || !canEdit} onClick={onResumeCuraDraft}>Reuse saved profiles</button>}
+          <button type="button" disabled={busy || ((curaPreviewMode || curaProjectPending)
+            ? !projectHasModels || !canEdit : !plateReady || !profilesReady)}
+            onClick={onExportProject}
+            title="Download the complete MakerVault project, including every plate and its model settings.">
+            Export Project (.3mf)
+          </button>
+        {curaPreviewMode?.queueAvailable && <button type="button"
+          disabled={busy || !activePlateReady || conflictsBlockSlice || objects.length > 12
+            || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)}
+          onClick={onSaveDraft} title="Save only this plate without slicing.">Save draft</button>}
+        {curaPreviewMode?.batchAvailable && plates.filter(plate => plate.objects.length).length > 1 && (
+          <button type="button" disabled={busy} onClick={onSaveCuraPlates}
+            title="Save separate drafts, one per plate. This does not export a project.">Save all plates as drafts</button>
+        )}
         <div className="slicerSliceSplit">
           <button type="button" className="primary"
-            disabled={!activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending}
+            disabled={curaProjectPending || (curaPreviewMode ? curaPreviewMode.nozzleBlocked || curaPreviewMode.objectOverridesBlocked || !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)
+              : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending)}
             onClick={onSlice}>Slice</button>
-          <button type="button" aria-label="More slicing options"
+          {!curaProjectPending && (!curaPreviewMode || curaPreviewMode.batchAvailable) && <button type="button" aria-label="More slicing options"
             aria-haspopup="menu" aria-expanded={sliceMenuOpen}
-            disabled={!plateReady || !profilesReady || !workerConfigured}
-            onClick={()=>setSliceMenuOpen(value=>!value)}>▾</button>
-          {sliceMenuOpen && <div className="slicerSliceMenu" role="menu">
+            disabled={curaPreviewMode ? busy || !projectHasModels : !plateReady || !profilesReady || !workerConfigured}
+            onClick={()=>setSliceMenuOpen(value=>!value)}>▾</button>}
+          {!curaProjectPending && (!curaPreviewMode || curaPreviewMode.batchAvailable) && sliceMenuOpen && <div className="slicerSliceMenu" role="menu">
             <button type="button" role="menuitem"
-              disabled={!activePlateReady || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending}
+              disabled={curaPreviewMode
+                ? busy || !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady
+                : !activePlateReady || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending}
               onClick={()=>{setSliceMenuOpen(false);onSlice?.();}}>Slice active plate</button>
             <button type="button" role="menuitem"
-              disabled={!projectHasModels || objectSettingsPending || projectRoutingPending}
+              disabled={curaPreviewMode ? busy || !projectHasModels : !projectHasModels || objectSettingsPending || projectRoutingPending}
               onClick={()=>{setSliceMenuOpen(false);onSliceAll?.();}}>
               Slice all plates ({plates.filter(plate=>plate.objects.length).length})
             </button>

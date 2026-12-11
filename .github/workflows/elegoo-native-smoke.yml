@@ -10,11 +10,28 @@ on:
       - "backend/core/slicer_capabilities.py"
       - "backend/core/slicer_multimaterial_execution.py"
       - "backend/core/slicer_native_material_palette.py"
-      - "slicer_worker/**"
+      - "slicer_worker/service.py"
+      - "slicer_worker/runner.py"
+      - "slicer_worker/engine_registry.py"
+      - "slicer_worker/orca_runner.py"
+      - "slicer_worker/resource_budget.py"
+      - "slicer_worker/stl_validation.py"
+      - "slicer_worker/three_mf_validation.py"
+      - "slicer_worker/Dockerfile*"
+      - "slicer_worker/elegoo_*.py"
+      - "slicer_worker/tests/test_elegoo_*.py"
       - "backend/core/slicer_execution.py"
       - "backend/core/slicer_official_chain.py"
-      - ".github/workflows/elegoo-native-smoke.yml"
+  push:
+    branches: [main]
+  release:
+    types: [published]
   workflow_dispatch:
+
+# Cancel superseded PR runs; never cancel main/release qualification.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

@@ -1,0 +1,1390 @@
+name: Cura official runtime qualification
+
+# Run signed qualification only for this workflow and the targeted
+# native application acceptance tests on the Cura branch.
+on:
+  push:
+    branches: [feature/cura-native-integration]
+    paths:
+      - '.github/workflows/cura-official-qualify.yml'
+      - '.github/actions/stage-signed-cura/action.yml'
+      - 'backend/makervault/version.py' # Qualify the exact release candidate.
+      - 'backend/core/slicer_cura_*.py'
+      - 'backend/core/slicer_placed_stl.py'
+      - 'slicer_worker/cura_preview_service.py'
+      - 'slicer_worker/cura_runner.py'
+      - 'frontend/src/components/SlicerWorkbench.jsx'
+      - 'frontend/src/components/SlicerPrepareWorkspace.jsx'
+      - 'frontend/src/components/SlicerPlateEditor.jsx'
+      - 'frontend/src/components/slicerCura*.js'
+      - 'frontend/src/components/slicerSolid*.js'
+      - 'frontend/vite.config.js'
+      - 'backend/core/tests/test_slicer_cura_native_artwork.py'
+      - 'backend/core/tests/test_slicer_cura_jobs.py'
+      - 'backend/core/tests/test_cura_signed_lifecycle.py'
+      - 'scripts/check_cura_colour_infill.py'
+      - 'scripts/check_cura_nozzle_variant.py'
+      - 'scripts/check_cura_cross_brand_nozzles.py'
+      - 'slicer_worker/cura_profile_binding.py'
+      - 'slicer_worker/cura_nozzle_catalogue.py'
+      - 'slicer_worker/tests/test_cura_nozzle_catalogue.py'
+      - 'slicer_worker/cura_profile_service.py'
+      - 'scripts/check_cura_prepared_nozzle.py'
+      - 'scripts/check_cura_nozzle_support_paint.py'
+      - 'scripts/check_cura_nozzle_seam_adhesion.py'
+      - 'scripts/check_cura_nozzle_plate_controls.py'
+      - 'slicer_worker/cura_qualified_runner.py'
+      - 'slicer_worker/cura_toolpath_audit.py'
+      - 'scripts/check_cura_negative_preview.py'
+      - 'scripts/check_cura_rounded_cutters.py'
+      - 'scripts/check_cura_positive_modifier.py'
+      - 'scripts/check_cura_brush_preview.py'
+      - 'scripts/check_cura_support_cutter.py'
+      - 'scripts/check_cura_mixed_volumes.py'
+      - 'slicer_worker/cura_placed_plate.py'
+      - 'scripts/check_cura_firmware_evidence.py'
+      - 'slicer_worker/tests/test_cura_firmware_evidence.py'
+      - 'scripts/check_cura_container_staging.sh'
+      - 'scripts/tests/test_cura_container_shards.py'
+      - 'backend/core/tests/test_cura_container_staging.py'
+      - 'backend/core/tests/test_slicer_cura_browser.py'
+      - 'frontend/tests/browser/Dockerfile.cura-staging'
+      - 'frontend/tests/browser/cura-workbench-smoke.mjs'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact stable official Cura version
+        required: true
+        type: string
+        default: '5.14.0'
+
+permissions:
+  contents: read
+
+jobs:
+  qualify-official-cura:
+    runs-on: ubuntu-24.04
+    # Signed native witnesses run independently from the matched-container and application checks.
+    timeout-minutes: 70
+    env:
+      CURA_VERSION: ${{ inputs.version || '5.14.0' }}
+      # UltiMaker maintainer documented this full AppImage-signing fingerprint
+      # in Ultimaker/Cura issue #14025, 2023-10-03. Reject changed signers.
+      TRUSTED_FINGERPRINT: '1889EAED2DB93BF7DFFB3CA6C1A1B91069C4AF59'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare exact official signed Cura and baseline
+        id: minimal-runtime-baseline
+        uses: ./.github/actions/stage-signed-cura
+        with:
+          version: ${{ env.CURA_VERSION }}
+          trusted_fingerprint: ${{ env.TRUSTED_FINGERPRINT }}
+          inspect_archive: 'true'
+      - name: Verify signed process and material in the shared preview
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/mv-cura/profile-binding-venv
+          /tmp/mv-cura/profile-binding-venv/bin/python -m pip install 'defusedxml==0.7.1' 'Pillow>=13,<14'
+          /tmp/mv-cura/profile-binding-venv/bin/python - <<'PY' | tee /tmp/mv-cura/native-signed-profile-preview.json
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import shutil
+          from backend.core.slicer_layer_preview import exact_layer_toolpaths
+          from backend.core.slicer_preview import generated_preview
+          from backend.core.slicer_preview_features import overview_family
+          from slicer_worker.combined_service import block_worker_outbound_connections
+          from slicer_worker.cura_qualified_runner import run_qualified_cura_offline
+
+          base = Path("/tmp/mv-cura")
+          version = os.environ["CURA_VERSION"]
+          store = base / "cura-versions"
+          block_worker_outbound_connections()
+          results = {}
+          for quality, first_z in (("super", 0.12), ("draft", 0.32)):
+              scratch = base / ("profile-" + quality)
+              scratch.mkdir(mode=0o700)
+              shutil.copyfile("slicer_worker/fixtures/tetrahedron.stl", scratch / "input.stl")
+              run = run_qualified_cura_offline(
+                  store, version, scratch, machine_id="creality_ender3",
+                  quality_path=f"quality/creality/base/base_global_{quality}.inst.cfg",
+                  material_paths={0: "materials/eryone_pla.xml.fdm_material"},
+              )
+              raw = (scratch / "output.gcode").read_text()
+              header, separator, _ = raw.partition(";LAYER:0")
+              assert separator and "M109 S195" in header and "M190 S60" in header
+              # The nominal target must not fall toward the uncomputed raw
+              # small-layer default during extrusion; S0 after print is fine.
+              temperatures = {float(value) for value in re.findall(r"^M10[49]\s+S([\d.]+)", raw, re.M)}
+              assert temperatures <= {0, 195} and 195 in temperatures, temperatures
+              preview = generated_preview(raw)
+              assert first_z in preview["layers"] and preview["estimated_time_seconds"] > 0
+              assert preview["filament_mm"] > 0 and preview["feature_counts"]["WALL-OUTER"] > 0
+              assert any(overview_family(seg[5]) == "shell"
+                         for seg in exact_layer_toolpaths(raw, first_z)["segments"])
+              results[quality] = {
+                  "sources": run["profile_sources"], "layers": preview["layer_count"],
+                  "filament_mm": preview["filament_mm"],
+                  "estimated_time_seconds": preview["estimated_time_seconds"],
+                  "head_c": 195, "bed_c": 60,
+              }
+          assert results["super"]["layers"] > results["draft"]["layers"] > 0
+
+          from unittest.mock import patch
+          from backend.core.slicer_placed_stl import build_placed_stl
+          from slicer_worker import combined_service
+          from slicer_worker.cura_placed_plate import signed_cura_plate
+          from slicer_worker.cura_version_store import read_qualified_cura_version
+          runtime, release = read_qualified_cura_version(store, version)
+          plate = signed_cura_plate(runtime, version, "creality_ender3")
+          source = Path("slicer_worker/fixtures/tetrahedron.stl").read_bytes()
+          models = tuple(build_placed_stl([(dict(x_mm=x, y_mm=y, rotation_deg=angle,
+                                                  scale_percent=scale), source)],
+                                           bed_width=plate.width, bed_depth=plate.depth)
+                         for x, y, angle, scale in [(-50, -33, 0, 100), (48, 37, 37, 70)])
+          scratch = base / "profile-placed"
+          scratch.mkdir(mode=0o700)
+          # This fixture runs under the Actions UID unlike the split-UID
+          # Compose deployment. All sealed resource checks still execute.
+          with patch.object(combined_service, "INSTALLER_UID", os.geteuid()):
+              placed = run_qualified_cura_offline(
+                  store, version, scratch, machine_id="creality_ender3",
+                  quality_path="quality/creality/base/base_global_super.inst.cfg",
+                  material_paths={0: "materials/eryone_pla.xml.fdm_material"},
+                  _preview_receipt=release["source_receipt_sha256"], _placed_models=models,
+              )
+          assert placed["models"] == 2
+          walls = [row for row in generated_preview((scratch / "output.gcode").read_text())["segments"]
+                   if row[5] == "WALL-OUTER"]
+          deposited = [sum(abs(row[2]-x) < 15 and abs(row[3]-y) < 15 for row in walls)
+                       for x, y in [(67.5, 84.5), (165.5, 154.5)]]
+          assert all(count > 50 for count in deposited), deposited
+          results["placed"] = {"models": 2, "outer_wall_moves_by_requested_location": deposited}
+          # Verify the actual model/tool association, not just whether T1
+          # deposited somewhere. The S5's second nozzle is offset by 22 mm.
+          machine = "ultimaker_s5"
+          plate = signed_cura_plate(runtime, version, machine,
+                                    receipt=release["source_receipt_sha256"])
+          models = tuple(build_placed_stl([(dict(x_mm=x, y_mm=y, rotation_deg=angle,
+                                                  scale_percent=scale), source)],
+                                           bed_width=plate.width, bed_depth=plate.depth)
+                         for x, y, angle, scale in [(-52, -30, 0, 100), (55, 36, 37, 70)])
+          for tools in ((0, 1), (1, 0)):
+              scratch = base / ("profile-dual-" + "".join(map(str, tools)))
+              scratch.mkdir(mode=0o700)
+              with patch.object(combined_service, "INSTALLER_UID", os.geteuid()):
+                  dual = run_qualified_cura_offline(
+                      store, version, scratch, machine_id=machine, extruder_count=2,
+                      quality_path="quality/ultimaker_s5/um_s5_global_Normal_Quality.inst.cfg",
+                      material_paths={0: "materials/generic_pla.xml.fdm_material",
+                                      1: "materials/generic_tough_pla.xml.fdm_material"},
+                      _preview_receipt=release["source_receipt_sha256"],
+                      _placed_models=models, _placed_tools=tools,
+                  )
+              evidence = dual["placed_tool_evidence"]
+              assert [row["tool"] for row in evidence] == list(tools)
+              assert all(row["outer_wall_moves"] > 50 for row in evidence)
+              assert dual["placed_tool_offsets"] == ((0, 0), (22, 0))
+              results["dual-" + "".join(map(str, tools))] = evidence
+          print(json.dumps(results, sort_keys=True))
+          PY
+      - name: Verify qualified dual-tool printer previews and moved prime towers
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_multimodel_preview.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-multimodel-preview.json
+      - name: Measure signed cross-vendor profile output and stock nozzle geometry
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_native_profiles.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-profile-matrix.json
+      - name: Measure signed Cura nozzle shell, skin, infill, support and adhesion geometry
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_nozzle_variant.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-nozzle-variant.json
+      - name: Verify receipt-bound signed Cura nozzle placement over authenticated loopback
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_prepared_nozzle.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-prepared-nozzle.json
+      - name: Verify signed Cura single and combined nozzle paint and positive extrusion
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 220s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_nozzle_support_paint.py --combined --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-nozzle-support-paint.json
+      - name: Verify normal supports and adhesion in signed prepared native G-code
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 320s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_nozzle_plate_controls.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-nozzle-plate-controls.json
+      - name: Verify real signed Cura support and adhesion on two prepared models
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 220s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_nozzle_plate_controls.py --pair --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-nozzle-pair-controls.json
+      - name: Verify native Brim and None retain signed Cura seam paint
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 230s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_nozzle_seam_adhesion.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-nozzle-seam-adhesion.json
+      - name: Verify signed Artillery and Sovol nozzle choices and deposited toolpaths
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          MAKERVAULT_CURA_TEST_STORE=/tmp/mv-cura/cura-versions \
+            /tmp/mv-cura/profile-binding-venv/bin/python -m unittest -v slicer_worker.tests.test_cura_nozzle_catalogue
+          timeout 220s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_cross_brand_nozzles.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-cross-brand-nozzles.json
+      - name: Audit signed Cura firmware startup, toolpaths and shutdown (no printer traffic)
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          /tmp/mv-cura/profile-binding-venv/bin/python -m unittest -v slicer_worker.tests.test_cura_firmware_evidence
+          timeout 120s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_firmware_evidence.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-firmware-evidence.json
+      - name: Measure the signed S5 colour and regional-infill limitation
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_colour_infill.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-colour-infill-limit.json
+      - name: Verify runtime leases before the signed queue round-trip
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        run: |
+          /tmp/mv-cura/profile-binding-venv/bin/python -m unittest -v \
+            slicer_worker.tests.test_cura_runtime_lock slicer_worker.tests.test_cura_qualified_runner
+      - name: Verify native negative-volume subtraction in the Workbench preview
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_negative_preview.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-negative-preview.json
+      - name: Verify rounded negative cutters and their overlap with regional infill
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_rounded_cutters.py --mixed --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-rounded-cutters.json
+      - name: Verify native box infill modifiers preserve exterior walls
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_positive_modifier.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-infill-preview.json
+      - name: Verify all shared regional infill shapes on one representative signed model
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 150s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_positive_modifier.py --stock-shapes --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-infill-shapes.json
+      - name: Verify native combined negative cutters and regional infill
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 240s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_mixed_volumes.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-mixed-volumes.json
+      - name: Check native limits of regional wall-loop modifiers
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 90s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_wall_modifier.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-wall-modifier-limit.json
+      - name: Verify Cura CLI colour, seam and support painting
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .:backend
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 240s /tmp/mv-cura/profile-binding-venv/bin/python -m unittest -v \
+            core.tests.test_slicer_cura_paint_native core.tests.test_slicer_cura_brush_regions \
+            2>&1 | tee /tmp/mv-cura/native-cura-brush-preview.txt
+      - name: Verify Cura seam and support individually and together through the prepared-plate worker
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_brush_preview.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-brush-worker.json
+      - name: Verify signed Cura seam and support on additional single-tool profiles
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 300s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_brush_preview.py --cross-brand --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-cross-brand-brush.json
+      - name: Compare native painted support paths with and without a negative cutter
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_support_cutter.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-support-cutter.json
+      - name: Verify native Cura colour brush routing on six signed printer profiles
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_colour_preview.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-colour-worker.json
+      - name: Document the native shared adaptive layer schedule
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_layer_schedule.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-layer-schedule.json
+      - name: Verify Cura colour paint with manual or automatic supports on the signed S5
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_colour_support_preview.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-colour-support.json
+      - name: Check native limits of selective fuzzy-skin painting
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        env:
+          PYTHONPATH: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120s /tmp/mv-cura/profile-binding-venv/bin/python \
+            scripts/check_cura_fuzzy_modifier.py --store /tmp/mv-cura/cura-versions \
+            | tee /tmp/mv-cura/native-cura-fuzzy-limit.json
+      - name: Diagnose failed minimal native runtime
+        if: ${{ failure() && steps.minimal-runtime-baseline.outcome == 'failure' }}
+        shell: bash
+        run: |
+          set +e
+          set -u
+          runtime="/tmp/mv-cura/installer-qualification/$CURA_VERSION"
+          full=/tmp/mv-cura/squashfs-root
+          loader=/lib64/ld-linux-x86-64.so.2
+          for root in "$runtime" "$full"; do
+            echo "Native dependencies for $root"
+            "$loader" --library-path "$root" --list "$root/CuraEngine" 2>&1
+          done | tee /tmp/mv-cura/minimal-loader-dependencies.txt
+          mkdir -p /tmp/mv-cura/minimal-diagnostics
+          cp slicer_worker/fixtures/tetrahedron.stl /tmp/mv-cura/minimal-diagnostics/input.stl
+          export CURA_ENGINE_SEARCH_PATH="$runtime/resources/definitions:$runtime/resources/extruders"
+          timeout 45s "$loader" --library-path "$runtime" "$runtime/CuraEngine" slice \
+            --force-read-parent -j "$runtime/resources/definitions/fdmprinter.def.json" \
+            -s machine_extruder_count=1 -s layer_height=0.2 \
+            -e0 -l /tmp/mv-cura/minimal-diagnostics/input.stl \
+            -o /tmp/mv-cura/minimal-diagnostics/output.gcode \
+            > /tmp/mv-cura/minimal-engine-diagnostics.txt 2>&1
+          echo "Native exit code: $?"
+          head -c 16384 /tmp/mv-cura/minimal-engine-diagnostics.txt
+          exit 0
+      - name: Inspect actual signed Cura machine and quality catalogue
+        id: real-profile-preview
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/mv-cura/profile-venv
+          /tmp/mv-cura/profile-venv/bin/python -m pip install -q 'defusedxml==0.7.1' 'Pillow>=10,<13'
+          PYTHONPATH=backend /tmp/mv-cura/profile-venv/bin/python - <<'PY'
+          from pathlib import Path
+          from os import environ
+          from core.slicer_cura_catalogue_search import search_cura_catalogue
+          from core.slicer_cura_installed_catalogue import (
+              inspect_cura_installed_catalogue, inspect_cura_installed_printer,
+          )
+          root = Path("/tmp/mv-cura/installer-qualification") / environ["CURA_VERSION"]
+          result = inspect_cura_installed_catalogue(root, environ["CURA_VERSION"])
+          ids = {item["definition_id"] for item in result.printers}
+          assert len(ids) > 100
+          page = search_cura_catalogue(result, query="creality_ender3", limit=1)
+          assert page.items[0]["version"] == environ["CURA_VERSION"]
+          assert page.items[0]["status"] == "preview_only"
+          assert "creality_ender3" in ids
+          assert "anycubic_kobra3v2_ACE_PRO" in ids
+          print("Official Cura visible printers:", len(result.printers))
+          print("Official Cura quality/variant instances:", len(result.instance_candidates))
+          print("Official Cura material profiles:", len(result.material_candidates))
+          for machine in ("creality_ender3", "anycubic_kobra3v2_ACE_PRO"):
+              candidate = inspect_cura_installed_printer(
+                  root, environ["CURA_VERSION"], machine,
+              )
+              print("Official Cura machine candidate:", machine,
+                    candidate.extruders, candidate.status,
+                    candidate.needs_procedural_artwork)
+              assert candidate.status == "preview_only"
+          ender = inspect_cura_installed_printer(
+              root, environ["CURA_VERSION"], "creality_ender3",
+          )
+          assert ender.compatible_quality_paths
+          selected_quality = sorted(ender.compatible_quality_paths)[0]
+          quality = inspect_cura_installed_printer(
+              root, environ["CURA_VERSION"], "creality_ender3",
+              quality_path=selected_quality,
+          )
+          assert quality.quality_path == selected_quality
+          print("Signed Cura Ender quality:", selected_quality,
+                "literal controls", sorted(quality.literal_settings),
+                "unresolved", quality.unresolved_settings)
+          material_path = sorted(result.material_candidates)[0]
+          material = inspect_cura_installed_printer(
+              root, environ["CURA_VERSION"], "creality_ender3",
+              material_path=material_path,
+          )
+          assert material.material_preview["path"] == material_path
+          assert material.literal_settings == ender.literal_settings
+          print("Signed Cura material preview:", material_path,
+                material.material_preview["status"],
+                "exact_machine_match", material.material_preview["exact_machine_match"])
+          PY
+      - name: Inspect signed bundled ELF loader and shared libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=/tmp/mv-cura/squashfs-root
+          readelf -l "$root/CuraEngine" | grep -F 'Requesting program interpreter' > /tmp/mv-cura/elf-interpreter.txt || true
+          find "$root" -type f \( -name 'ld-linux*' -o -name 'libArcus.so*' -o -name 'libpolyclipping.so*' -o -name 'libcura-formulae-engine.so*' -o -name 'libssl.so.3' -o -name 'libtbb.so*' \) -print > /tmp/mv-cura/native-library-paths.txt
+          find "$root" -maxdepth 3 -type d > /tmp/mv-cura/package-directories.txt
+      - name: Try signed AppImage compatibility loader directly
+        id: loader-probe
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=/tmp/mv-cura/squashfs-root
+          # CuraEngine needs GLIBC >= 2.38; the AppImage compatibility
+          # loader carries an older libc. Use the OS-owned modern loader,
+          # paired with the signature-verified application libraries.
+          loader=/lib64/ld-linux-x86-64.so.2
+          test -x "$loader"
+          timeout 30s "$loader" --library-path "$root" "$root/CuraEngine" --help > /tmp/mv-cura/loader-help.txt 2>&1
+          test -s /tmp/mv-cura/loader-help.txt
+      - name: Require genuine signed CuraEngine baseline G-code
+        id: actual-slice
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtime=/tmp/mv-cura/squashfs-root
+          test -x "$runtime/CuraEngine"
+          ldd "$runtime/CuraEngine" > /tmp/mv-cura/engine-dependencies.txt || true
+          cp -a "$runtime/share/cura/resources" "$runtime/resources"
+          mkdir /tmp/mv-cura/scratch
+          cp slicer_worker/fixtures/tetrahedron.stl /tmp/mv-cura/scratch/input.stl
+          python3 - <<'PY'
+          from pathlib import Path
+          from os import environ
+          from slicer_worker.cura_manifest_builder import build_cura_staging_manifest
+          from slicer_worker.cura_runtime_manifest import read_staged_cura_runtime
+          root = Path("/tmp/mv-cura/squashfs-root")
+          manifest = build_cura_staging_manifest(root, version=environ["CURA_VERSION"], machine_id="fdmprinter")
+          runtime = read_staged_cura_runtime(root)
+          print("Staged official runtime:", runtime.version, runtime.machine_id, manifest)
+          PY
+          # The staging reader and runner now require matching SHA-256 for
+          # bundled libraries and use the host ELF loader explicitly.
+          PYTHONPATH=. timeout 180s python3 -m slicer_worker.cura_acceptance --runtime "$runtime" --scratch /tmp/mv-cura/scratch | tee /tmp/mv-cura/native-slice.json
+      - name: Qualify cross-manufacturer native Creality and Anycubic printer definitions
+        id: cross-printers
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=/tmp/mv-cura/squashfs-root
+          for machine in creality_ender3 anycubic_kobra; do
+            mkdir "/tmp/mv-cura/scratch-$machine"
+            cp slicer_worker/fixtures/tetrahedron.stl "/tmp/mv-cura/scratch-$machine/input.stl"
+            python3 - "$machine" <<'PY'
+          import sys
+          from pathlib import Path
+          from os import environ
+          from slicer_worker.cura_manifest_builder import build_cura_staging_manifest
+          root = Path("/tmp/mv-cura/squashfs-root")
+          machine = sys.argv[1]
+          print("Cura official machine identity:", machine,
+                build_cura_staging_manifest(root, version=environ["CURA_VERSION"],
+                    machine_id=machine, machine_manifest=True))
+          PY
+            PYTHONPATH=. timeout 180s python3 -m slicer_worker.cura_acceptance \
+              --runtime "$root" --machine "$machine" \
+              --scratch "/tmp/mv-cura/scratch-$machine" \
+              | tee "/tmp/mv-cura/native-slice-$machine.json"
+          done
+      - name: Probe genuine two-object Ender-3 plate G-code
+        id: two-objects
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch=/tmp/mv-cura/scratch-two-objects
+          mkdir "$scratch"
+          cp slicer_worker/fixtures/tetrahedron.stl "$scratch/input.stl"
+          python3 - <<'PY'
+          from pathlib import Path
+          src = Path("slicer_worker/fixtures/tetrahedron.stl")
+          target = Path("/tmp/mv-cura/scratch-two-objects/model_1.stl")
+          translated = []
+          for line in src.read_text().splitlines():
+              cells = line.split()
+              if len(cells) == 4 and cells[0] == "vertex":
+                  translated.append("      vertex " + str(float(cells[1]) + 35)
+                                    + " " + cells[2] + " " + cells[3])
+              else:
+                  translated.append(line)
+          target.write_text("\n".join(translated) + "\n")
+          PY
+          PYTHONPATH=. timeout 180s python3 -m slicer_worker.cura_acceptance \
+            --runtime /tmp/mv-cura/squashfs-root --machine creality_ender3 \
+            --scratch "$scratch" --extra-mesh model_1.stl:0 \
+            | tee /tmp/mv-cura/native-slice-two-objects.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("/tmp/mv-cura/native-slice-two-objects.json").read_text())
+          assert report["models"] == 2 and report["extruders"] == 1
+          assert report["audit"]["candidate_extrusions"] > 1010
+          PY
+      - name: Verify actual signed UltiMaker S5 tool changes and deposition
+        id: two-extruders
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=/tmp/mv-cura/squashfs-root
+          scratch=/tmp/mv-cura/scratch-two-extruders
+          mkdir "$scratch"
+          cp slicer_worker/fixtures/tetrahedron.stl "$scratch/input.stl"
+          cp /tmp/mv-cura/scratch-two-objects/model_1.stl "$scratch/model_1.stl"
+          python3 - <<'PY'
+          from pathlib import Path
+          from os import environ
+          from slicer_worker.cura_manifest_builder import build_cura_staging_manifest
+          print(build_cura_staging_manifest(
+              Path("/tmp/mv-cura/squashfs-root"), version=environ["CURA_VERSION"],
+              machine_id="ultimaker_s5", machine_manifest=True))
+          PY
+          PYTHONPATH=. timeout 180s python3 -m slicer_worker.cura_acceptance \
+            --runtime "$root" --machine ultimaker_s5 \
+            --scratch "$scratch" --extruders 2 --extra-mesh model_1.stl:1 \
+            | tee /tmp/mv-cura/native-slice-two-extruders.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
+          result = inspect_cura_gcode_tools(
+              Path("/tmp/mv-cura/scratch-two-extruders/output.gcode"))
+          output = Path("/tmp/mv-cura/native-s5-tool-evidence.json")
+          output.write_text(json.dumps(result, sort_keys=True))
+          print("Native S5 toolpath evidence:", json.dumps(result, sort_keys=True))
+          assert result["deposition_moves"].get(0, 0) > 0
+          assert result["deposition_moves"].get(1, 0) > 0
+          PY
+      - name: Probe native Anycubic ACE Pro four-tool real deposition
+        id: four-tools
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=/tmp/mv-cura/squashfs-root
+          scratch=/tmp/mv-cura/scratch-ace-four-tools
+          mkdir "$scratch"
+          cp slicer_worker/fixtures/tetrahedron.stl "$scratch/input.stl"
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("slicer_worker/fixtures/tetrahedron.stl").read_text()
+          root = Path("/tmp/mv-cura/scratch-ace-four-tools")
+          for index in range(1, 4):
+              output = []
+              for line in source.splitlines():
+                  words = line.split()
+                  if len(words) == 4 and words[0] == "vertex":
+                      output.append("      vertex " + str(float(words[1]) + 35 * index)
+                                    + " " + words[2] + " " + words[3])
+                  else:
+                      output.append(line)
+              (root / ("model_" + str(index) + ".stl")).write_text("\n".join(output) + "\n")
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
+          from os import environ
+          from slicer_worker.cura_manifest_builder import build_cura_staging_manifest
+          print(build_cura_staging_manifest(
+              Path("/tmp/mv-cura/squashfs-root"), version=environ["CURA_VERSION"],
+              machine_id="anycubic_kobra3v2_ACE_PRO", machine_manifest=True))
+          PY
+          PYTHONPATH=. timeout 180s python3 -m slicer_worker.cura_acceptance \
+            --runtime "$root" --machine anycubic_kobra3v2_ACE_PRO \
+            --scratch "$scratch" --extruders 4 \
+            --extra-mesh model_1.stl:1 --extra-mesh model_2.stl:2 \
+            --extra-mesh model_3.stl:3 \
+            | tee /tmp/mv-cura/native-slice-four-tools.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
+          path = Path("/tmp/mv-cura/scratch-ace-four-tools/output.gcode")
+          evidence = inspect_cura_gcode_tools(path)
+          Path("/tmp/mv-cura/native-ace-tool-evidence.json").write_text(
+              json.dumps(evidence, sort_keys=True))
+          print("Native ACE four-tool evidence:", json.dumps(evidence, sort_keys=True))
+          assert all(evidence["deposition_moves"].get(i, 0) > 0 for i in range(4))
+          PY
+      - name: Verify native infill and wall settings alter real Cura toolpaths
+        id: quality-controls
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          for selection in minimal dense; do
+            dir="/tmp/mv-cura/quality-$selection"
+            mkdir "$dir"
+            cp slicer_worker/fixtures/tetrahedron.stl "$dir/input.stl"
+            if [ "$selection" = minimal ]; then infill=0; walls=1; else infill=100; walls=4; fi
+            PYTHONPATH=. timeout 120s python3 -m slicer_worker.cura_acceptance \
+              --runtime /tmp/mv-cura/squashfs-root --machine creality_ender3 \
+              --scratch "$dir" --layer-height 0.2 \
+              --infill-density "$infill" --wall-count "$walls" --supports off \
+              | tee "/tmp/mv-cura/quality-$selection.json"
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          from hashlib import sha256
+          import json
+          from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
+          results = {}
+          for name in ("minimal", "dense"):
+              root = Path("/tmp/mv-cura/quality-" + name)
+              gcode = root / "output.gcode"
+              output = json.loads(Path(str(root) + ".json").read_text())
+              evidence = inspect_cura_gcode_tools(gcode)
+              results[name] = {
+                  "sha256": sha256(gcode.read_bytes()).hexdigest(),
+                  "bytes": gcode.stat().st_size,
+                  "deposition": evidence["deposition_moves"],
+                  "controls": output["controls"],
+              }
+          assert results["minimal"]["sha256"] != results["dense"]["sha256"]
+          assert results["minimal"]["controls"]["infill_sparse_density"] == 0
+          assert results["dense"]["controls"]["infill_sparse_density"] == 100
+          report = Path("/tmp/mv-cura/native-quality-controls.json")
+          report.write_text(json.dumps(results, sort_keys=True))
+          print("Native Cura settings effect:", json.dumps(results, sort_keys=True))
+          PY
+      - name: Probe native cutting-mesh modifier against genuine Ender-3 G-code
+        id: cutting-mesh
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=/tmp/mv-cura/cutting-mesh
+          mkdir "$dir"
+          cp slicer_worker/fixtures/tetrahedron.stl "$dir/input.stl"
+          python3 - <<'PY'
+          from pathlib import Path
+          source=Path("slicer_worker/fixtures/tetrahedron.stl").read_text()
+          lines=[]
+          for line in source.splitlines():
+              tokens=line.split()
+              if len(tokens)==4 and tokens[0]=="vertex":
+                  lines.append("      vertex "+str(float(tokens[1])+4)+" "+tokens[2]+" "+tokens[3])
+              else:
+                  lines.append(line)
+          Path("/tmp/mv-cura/cutting-mesh/model_1.stl").write_text("\n".join(lines)+"\n")
+          PY
+          PYTHONPATH=. timeout 120s python3 -m slicer_worker.cura_acceptance \
+            --runtime /tmp/mv-cura/squashfs-root --machine creality_ender3 \
+            --scratch "$dir" --extra-mesh model_1.stl:0 \
+            --mesh-role model_1.stl:cutting_mesh \
+            | tee /tmp/mv-cura/native-cutting-mesh.json
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          from slicer_worker.cura_toolpath_audit import inspect_cura_gcode_tools
+          report=json.loads(Path("/tmp/mv-cura/native-cutting-mesh.json").read_text())
+          evidence=inspect_cura_gcode_tools(Path("/tmp/mv-cura/cutting-mesh/output.gcode"))
+          Path("/tmp/mv-cura/native-cutting-tool-evidence.json").write_text(
+              json.dumps(evidence, sort_keys=True))
+          print("Native cutting-mesh result:", report["audit"], evidence)
+          # Real subtraction should not create deposition for a second
+          # independently printable tetrahedron.
+          assert 0 < report["audit"]["candidate_extrusions"] < 1600
+          PY
+      - name: Diagnose native CuraEngine settings if staged slice fails
+        if: ${{ steps.actual-slice.outcome == 'failure' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=/tmp/mv-cura/squashfs-root
+          loader=/lib64/ld-linux-x86-64.so.2
+          export CURA_ENGINE_SEARCH_PATH="$root/resources/definitions:$root/resources/extruders"
+          set +e
+          timeout 45s "$loader" --library-path "$root" "$root/CuraEngine" slice \
+            --force-read-parent -j "$root/resources/definitions/fdmprinter.def.json" \
+            -s machine_extruder_count=1 -s layer_height=0.2 \
+            -e0 -l /tmp/mv-cura/scratch/input.stl \
+            -o /tmp/mv-cura/scratch/direct.gcode \
+            > /tmp/mv-cura/native-cli.log 2>&1
+          result=$?
+          set -e
+          echo "Native CLI exit code: $result"
+          sed -n '1,55p' /tmp/mv-cura/native-cli.log
+          exit 0
+      - name: Record actual native slice outcome
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          if [ "${{ steps.actual-slice.outcome }}" = success ]; then
+            echo 'Verified-source CuraEngine staging slice passed (G-code audit applied).' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Verified-source staging slice is NOT qualified; see diagnostic logs and dependency report.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Publish metadata-only qualification report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: cura-official-${{ env.CURA_VERSION }}-qualification
+          path: |
+            /tmp/mv-cura/status.txt
+            /tmp/mv-cura/source-receipt.json
+            /tmp/mv-cura/source-receipt-sha256.txt
+            /tmp/mv-cura/minimal-runtime-baseline.json
+            /tmp/mv-cura/native-signed-profile-preview.json
+            /tmp/mv-cura/native-cura-multimodel-preview.json
+            /tmp/mv-cura/native-cura-firmware-evidence.json
+            /tmp/mv-cura/native-cura-profile-matrix.json
+            /tmp/mv-cura/native-cura-nozzle-variant.json
+            /tmp/mv-cura/native-cura-cross-brand-nozzles.json
+            /tmp/mv-cura/native-cura-prepared-nozzle.json
+            /tmp/mv-cura/native-cura-nozzle-seam-adhesion.json
+            /tmp/mv-cura/native-cura-nozzle-support-paint.json
+            /tmp/mv-cura/native-cura-nozzle-plate-controls.json
+            /tmp/mv-cura/native-cura-nozzle-pair-controls.json
+            /tmp/mv-cura/native-cura-negative-preview.json
+            /tmp/mv-cura/native-cura-rounded-cutters.json
+            /tmp/mv-cura/native-cura-brush-preview.txt
+            /tmp/mv-cura/native-cura-brush-worker.json
+            /tmp/mv-cura/native-cura-support-cutter.json
+            /tmp/mv-cura/native-cura-cross-brand-brush.json
+            /tmp/mv-cura/native-cura-layer-schedule.json
+            /tmp/mv-cura/native-cura-colour-worker.json
+            /tmp/mv-cura/native-cura-fuzzy-limit.json
+            /tmp/mv-cura/native-cura-infill-preview.json
+            /tmp/mv-cura/native-cura-infill-shapes.json
+            /tmp/mv-cura/native-cura-mixed-volumes.json
+            /tmp/mv-cura/native-cura-colour-support.json
+            /tmp/mv-cura/native-cura-colour-infill-limit.json
+            /tmp/mv-cura/native-cura-wall-modifier-limit.json
+            /tmp/mv-cura/minimal-loader-dependencies.txt
+            /tmp/mv-cura/minimal-engine-diagnostics.txt
+            /tmp/mv-cura/image-sha256.txt
+            /tmp/mv-cura/engines.txt
+            /tmp/mv-cura/engines-sha256.txt
+            /tmp/mv-cura/definitions.txt
+            /tmp/mv-cura/definitions-sha256.txt
+            /tmp/mv-cura/engine-dependencies.txt
+            /tmp/mv-cura/elf-interpreter.txt
+            /tmp/mv-cura/native-library-paths.txt
+            /tmp/mv-cura/package-directories.txt
+            /tmp/mv-cura/loader-help.txt
+            /tmp/mv-cura/native-slice.json
+            /tmp/mv-cura/native-slice-creality_ender3.json
+            /tmp/mv-cura/native-slice-anycubic_kobra.json
+            /tmp/mv-cura/native-slice-two-objects.json
+            /tmp/mv-cura/native-slice-two-extruders.json
+            /tmp/mv-cura/native-s5-tool-evidence.json
+            /tmp/mv-cura/native-slice-four-tools.json
+            /tmp/mv-cura/native-ace-tool-evidence.json
+            /tmp/mv-cura/native-quality-controls.json
+            /tmp/mv-cura/native-cutting-mesh.json
+            /tmp/mv-cura/native-cutting-tool-evidence.json
+            /tmp/mv-cura/native-cli.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  qualify-signed-cura-container:
+    name: qualify-signed-cura-container (shard ${{ matrix.shard }})
+    if: ${{ (inputs.version || '5.14.0') == '5.14.0' }}
+    runs-on: ubuntu-24.04
+    # Keep the full browser list while avoiding the combined native/browser
+    # job deadline. Each shard builds its own images and has a fresh store.
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      CURA_VERSION: '5.14.0'
+      TRUSTED_FINGERPRINT: '1889EAED2DB93BF7DFFB3CA6C1A1B91069C4AF59'
+      CURA_BROWSER_SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify complete and disjoint browser shard selection
+        run: python3 -m unittest scripts.tests.test_cura_container_shards -v
+      - name: Prepare independent exact official signed Cura and baseline
+        uses: ./.github/actions/stage-signed-cura
+        with:
+          version: ${{ env.CURA_VERSION }}
+          trusted_fingerprint: ${{ env.TRUSTED_FINGERPRINT }}
+      - name: Verify signed Cura queue and edited plates in matched containers
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Preserve the existing per-browser and outer harness deadlines.
+          timeout --kill-after=30s 2730s bash scripts/check_cura_container_staging.sh \
+            /tmp/mv-cura/cura-versions "$CURA_BROWSER_SHARD" 2>&1 | tee /tmp/mv-cura/native-cura-container-staging.txt
+          ! grep -Eq "opt-in (matched Cura container|signed Cura browser) test" /tmp/mv-cura/native-cura-container-staging.txt
+          scenarios=$(bash scripts/check_cura_container_staging.sh --list-browser-scenarios "$CURA_BROWSER_SHARD")
+          test -n "$scenarios"
+          while IFS= read -r scenario; do
+            grep -Fxq "Verified signed Cura browser scenario: $scenario" /tmp/mv-cura/native-cura-container-staging.txt
+          done <<< "$scenarios"
+      - name: Publish matched-container qualification evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: cura-official-${{ env.CURA_VERSION }}-container-qualification-${{ matrix.shard }}
+          path: |
+            /tmp/mv-cura/status.txt
+            /tmp/mv-cura/source-receipt-sha256.txt
+            /tmp/mv-cura/minimal-runtime-baseline.json
+            /tmp/mv-cura/native-cura-container-staging.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+  qualify-signed-cura-application:
+    name: qualify-signed-cura-application (${{ matrix.suite }})
+    if: ${{ (inputs.version || '5.14.0') == '5.14.0' }}
+    runs-on: ubuntu-24.04
+    # Application replay and the native witnesses exhausted the previous
+    # 70-minute shared job. Keep app replays separately bounded.
+    timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: library
+          - suite: workbench-strength
+            test_tag: signed_cura_workbench_strength
+            test_count: 9
+            timeout_seconds: 1550
+          - suite: workbench-motion
+            test_tag: signed_cura_workbench_motion
+            test_count: 14
+            timeout_seconds: 1800
+    env:
+      CURA_VERSION: '5.14.0'
+      TRUSTED_FINGERPRINT: '1889EAED2DB93BF7DFFB3CA6C1A1B91069C4AF59'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare independent exact official signed Cura and baseline
+        uses: ./.github/actions/stage-signed-cura
+        with:
+          version: ${{ env.CURA_VERSION }}
+          trusted_fingerprint: ${{ env.TRUSTED_FINGERPRINT }}
+      - name: Prepare the signed application test environment
+        id: signed-app-test-env
+        if: ${{ env.CURA_VERSION == '5.14.0' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv /tmp/mv-cura/profile-binding-venv
+          /tmp/mv-cura/profile-binding-venv/bin/python -m pip install -q -r requirements.txt
+          cat > /tmp/mv-cura/cura_native_ci_settings.py <<'PY'
+          from makervault.settings import *
+          DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}
+          MEDIA_ROOT = "/tmp/mv-cura/private-library-test"
+          PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+          PY
+          test -s "/tmp/mv-cura/cura-versions/$CURA_VERSION/qualification.json"
+      - name: Verify queued Cura output and Library reopen over authenticated loopback HTTP
+        if: ${{ matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          # Larger signed painted plates run separately. Keep per-slice deadlines unchanged.
+          timeout --kill-after=15s 2100s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --exclude-tag signed_cura_rounded_seam_infill \
+            --exclude-tag signed_cura_cross_brand_paint --exclude-tag signed_cura_kobra_brush_infill \
+            --exclude-tag signed_cura_extended_brush_infill --exclude-tag signed_cura_nozzle_jobs \
+            --exclude-tag signed_cura_large_paint_plates --exclude-tag signed_cura_nozzle_seam \
+            --exclude-tag signed_cura_nozzle_support --exclude-tag signed_cura_nozzle_plate_controls \
+            --exclude-tag signed_cura_nozzle_pair_controls --exclude-tag signed_cura_nozzle_seam_adhesion \
+            --exclude-tag signed_cura_cross_brand_nozzles --exclude-tag signed_cura_workbench_controls --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-library-tests.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-library-tests.txt
+      - name: Verify signed Cura large painted plates and private Library reopen
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 1200s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_large_paint_plates --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-large-paint-library-tests.txt
+          grep -q '^Ran 4 tests ' /tmp/mv-cura/native-cura-large-paint-library-tests.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-large-paint-library-tests.txt
+      - name: Verify signed Cura nozzle SliceJobs and private Library reopen
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 240s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_jobs --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-nozzle-library-tests.txt
+          grep -q '^Ran 2 tests ' /tmp/mv-cura/native-cura-nozzle-library-tests.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-library-tests.txt
+      - name: Verify signed Cura nozzle seam paint and private Library reopen
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 240s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_seam --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-nozzle-seam-library-tests.txt
+          grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-seam-library-tests.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-seam-library-tests.txt
+      - name: Verify signed Cura nozzle support and combined paint in the private Library
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 240s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_support --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-nozzle-support-library-tests.txt
+          grep -q '^Ran 2 tests ' /tmp/mv-cura/native-cura-nozzle-support-library-tests.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-support-library-tests.txt
+      - name: Verify signed Cura plain plate controls and private Library reopen
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 240s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_plate_controls --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-nozzle-plate-controls-library.txt
+          grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-plate-controls-library.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-plate-controls-library.txt
+      - name: Verify signed two-model plate controls and private Library reopen
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 240s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_pair_controls --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-nozzle-pair-controls-library.txt
+          grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-nozzle-pair-controls-library.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-pair-controls-library.txt
+      - name: Verify signed Cura model adhesion with seam and support painting in private Library jobs
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 230s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_nozzle_seam_adhesion --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
+          grep -q '^Ran 2 tests ' /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
+      - name: Verify signed Cura manual Tree supports and painted rafts in private Library jobs
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 360s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_manual_support_adhesion --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-manual-support-adhesion-library.txt
+          grep -q '^Ran 2 tests ' /tmp/mv-cura/native-cura-manual-support-adhesion-library.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-manual-support-adhesion-library.txt
+      - name: Verify a dense signed Cura painted plate through the queue and private Library
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 360s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_dense_paint --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-dense-paint-library.txt
+          grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-dense-paint-library.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-dense-paint-library.txt
+      - name: Verify two cross-brand signed nozzle families through Workbench and private Library
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 230s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_cross_brand_nozzles --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-cross-brand-nozzles-library.txt
+          grep -q '^Ran 3 tests ' /tmp/mv-cura/native-cura-cross-brand-nozzles-library.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-cross-brand-nozzles-library.txt
+      - name: Verify signed Cura rounded cutters, seam and infill in private jobs
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 600s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_rounded_seam_infill --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-rounded-seam-infill-tests.txt
+          grep -q '^Ran 1 test ' /tmp/mv-cura/native-cura-rounded-seam-infill-tests.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-rounded-seam-infill-tests.txt
+      - name: Verify signed Cura cross-brand brush and Kobra infill jobs and Library reopen
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 600s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_cross_brand_paint \
+            --tag signed_cura_kobra_brush_infill --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-cross-brand-brush-jobs.txt
+          grep -q '^Ran 4 tests ' /tmp/mv-cura/native-cura-cross-brand-brush-jobs.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-cross-brand-brush-jobs.txt
+      - name: Verify signed Cura A250 and K1 Max brush and infill in private jobs
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=15s 750s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag signed_cura_extended_brush_infill --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-extended-brush-infill.txt
+          grep -q '^Ran 2 tests ' /tmp/mv-cura/native-cura-extended-brush-infill.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-extended-brush-infill.txt
+      - name: Verify authenticated signed Cura artwork and procedural fallback
+        if: ${{ !cancelled() && matrix.suite == 'library' && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout --kill-after=10s 180s "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_native_artwork.SignedCuraArtworkTests --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-artwork-tests.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-artwork-tests.txt
+      - name: Verify signed Cura Workbench controls and private Library reopen
+        if: ${{ !cancelled() && startsWith(matrix.suite, 'workbench-') && steps.signed-app-test-env.outcome == 'success' }}
+        env:
+          CURA_TEST_TAG: ${{ matrix.test_tag }}
+          CURA_TEST_COUNT: ${{ matrix.test_count }}
+          CURA_SUITE_TIMEOUT_SECONDS: ${{ matrix.timeout_seconds }}
+          DJANGO_DEBUG: '1'
+          DJANGO_SETTINGS_MODULE: cura_native_ci_settings
+          PYTHONPATH: .:backend:/tmp/mv-cura
+          MAKERVAULT_CURA_TEST_STORE: /tmp/mv-cura/cura-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura/profile-binding-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          # Use observed hosted timings to bound the two complete replays.
+          # Do not change any worker request, engine or individual test deadline.
+          timeout --kill-after=15s "${CURA_SUITE_TIMEOUT_SECONDS}s" "$py" -u backend/manage.py test \
+            core.tests.test_slicer_cura_jobs --tag "$CURA_TEST_TAG" --verbosity 2 \
+            2>&1 | tee /tmp/mv-cura/native-cura-workbench-controls.txt
+          grep -q "^Ran ${CURA_TEST_COUNT} tests " /tmp/mv-cura/native-cura-workbench-controls.txt
+          # A matching count must also mean all cases passed without skips.
+          grep -qx 'OK' /tmp/mv-cura/native-cura-workbench-controls.txt
+          ! grep -q "signed Cura store not provided" /tmp/mv-cura/native-cura-workbench-controls.txt
+      - name: Publish signed application qualification logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: cura-official-${{ env.CURA_VERSION }}-application-qualification-${{ matrix.suite }}
+          path: |
+            /tmp/mv-cura/status.txt
+            /tmp/mv-cura/source-receipt-sha256.txt
+            /tmp/mv-cura/native-cura-artwork-tests.txt
+            /tmp/mv-cura/native-cura-cross-brand-brush-jobs.txt
+            /tmp/mv-cura/native-cura-cross-brand-nozzles-library.txt
+            /tmp/mv-cura/native-cura-extended-brush-infill.txt
+            /tmp/mv-cura/native-cura-large-paint-library-tests.txt
+            /tmp/mv-cura/native-cura-library-tests.txt
+            /tmp/mv-cura/native-cura-nozzle-library-tests.txt
+            /tmp/mv-cura/native-cura-nozzle-pair-controls-library.txt
+            /tmp/mv-cura/native-cura-nozzle-plate-controls-library.txt
+            /tmp/mv-cura/native-cura-nozzle-seam-adhesion-library.txt
+            /tmp/mv-cura/native-cura-manual-support-adhesion-library.txt
+            /tmp/mv-cura/native-cura-dense-paint-library.txt
+            /tmp/mv-cura/native-cura-nozzle-seam-library-tests.txt
+            /tmp/mv-cura/native-cura-nozzle-support-library-tests.txt
+            /tmp/mv-cura/native-cura-rounded-seam-infill-tests.txt
+            /tmp/mv-cura/native-cura-workbench-controls.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+  qualify-signed-cura-lifecycle:
+    if: ${{ (inputs.version || '5.14.0') == '5.14.0' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: cura_acceptance
+          POSTGRES_USER: cura_acceptance
+          POSTGRES_PASSWORD: disposable-test-password
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      REDIS_URL: redis://127.0.0.1:6379/14
+      DJANGO_DEBUG: '1'
+      DJANGO_SETTINGS_MODULE: makervault.settings
+      PYTHONPATH: .:backend
+      DATABASE_HOST: 127.0.0.1
+      DATABASE_PORT: '5432'
+      POSTGRES_DB: cura_acceptance
+      POSTGRES_USER: cura_acceptance
+      POSTGRES_PASSWORD: disposable-test-password
+      MAKERVAULT_CURA_LIFECYCLE_FIXTURE: /tmp/mv-cura-lifecycle-input
+      TRUSTED_FINGERPRINT: '1889EAED2DB93BF7DFFB3CA6C1A1B91069C4AF59'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare signed offline mirror and test-only database dependencies
+        env:
+          GITHUB_API_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$MAKERVAULT_CURA_LIFECYCLE_FIXTURE"
+          export GNUPGHOME=$(mktemp -d)
+          timeout 90s gpg --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys "$TRUSTED_FINGERPRINT"
+          actual=$(gpg --batch --with-colons --fingerprint "$TRUSTED_FINGERPRINT" | awk -F: '$1=="fpr" { print $10; exit }')
+          test "$actual" = "$TRUSTED_FINGERPRINT"
+          gpg --batch --export "$TRUSTED_FINGERPRINT" > "$MAKERVAULT_CURA_LIFECYCLE_FIXTURE/trusted.gpg"
+          for version in 5.13.0 5.14.0; do
+            curl -fsS --retry 3 --max-time 90 \
+              -H "Authorization: Bearer $GITHUB_API_TOKEN" -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/repos/Ultimaker/Cura/releases/tags/$version" \
+              -o "$MAKERVAULT_CURA_LIFECYCLE_FIXTURE/$version.json"
+            file="UltiMaker-Cura-$version-linux-X64.AppImage"
+            for asset in "$file" "$file.asc"; do
+              curl -fsSL --retry 3 --max-time 180 "https://github.com/Ultimaker/Cura/releases/download/$version/$asset" \
+                -o "$MAKERVAULT_CURA_LIFECYCLE_FIXTURE/$asset"
+            done
+          done
+          python3 -m venv /tmp/mv-cura-lifecycle-venv
+          /tmp/mv-cura-lifecycle-venv/bin/python -m pip install -q -r requirements.txt
+      - name: Execute authenticated signed lifecycle with Redis and PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=/tmp/mv-cura-lifecycle-venv/bin/python
+          export MAKERVAULT_STORAGE_KEY=$("$py" -c 'import secrets; print(secrets.token_hex(32))')
+          timeout 420s "$py" backend/manage.py test \
+            core.tests.test_cura_signed_lifecycle core.tests.test_slicer_cura_runtime \
+            core.tests.test_slicer_cura_removal core.tests.test_cura_removal_admin_api \
+            --noinput --verbosity 2 2>&1 | tee /tmp/mv-cura-native-lifecycle.txt
+          ! grep -q "signed lifecycle fixture not provided" /tmp/mv-cura-native-lifecycle.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cura-signed-runtime-lifecycle
+          path: /tmp/mv-cura-native-lifecycle.txt
+          if-no-files-found: warn
+          retention-days: 14

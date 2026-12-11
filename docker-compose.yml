@@ -95,6 +95,8 @@ services:
     volumes:
       - ${SLICER_ENGINE_STORAGE:-makervault_slicer_engines}:/opt/engine-store:rw
     environment:
+      MAKERVAULT_CURA_PREVIEW_SLICING: ${MAKERVAULT_CURA_PREVIEW_SLICING:-1}
+      MAKERVAULT_CURA_REMOVAL_ENABLED: ${MAKERVAULT_CURA_REMOVAL_ENABLED:-1}
       SLICER_WORKER_TOKEN: ${MAKERVAULT_SLICER_WORKER_TOKEN:?Set a unique worker token in .env}
       SLICER_INSTALLER_TOKEN: ${MAKERVAULT_SLICER_INSTALLER_TOKEN:?Set a different installer token in .env}
       MAKERVAULT_GITHUB_TOKEN: ${MAKERVAULT_GITHUB_TOKEN:-}

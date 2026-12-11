@@ -9,6 +9,7 @@ import math
 import re
 from collections import Counter
 from .slicer_preview_arcs import arc_points
+from .slicer_cura_gcode_metadata import CuraGcodeHeader
 
 ARC_PARAM = re.compile(r"([IJR])\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))", re.I)
 MOVE = re.compile(r"([XYZEF])\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))", re.I)
@@ -71,7 +72,10 @@ def generated_preview(text, *, truncated=False):
     counts = Counter()
     tool = None
     observed_tools = set()
-    for raw in (text.splitlines() if isinstance(text, str) else text):
+    cura_header = CuraGcodeHeader()
+    for raw in text.splitlines() if isinstance(text, str) else text:
+        if cura_header.active:
+            cura_header.feed(raw)
         if len(raw) > 4096:
             continue
         line = raw.strip()
@@ -166,6 +170,9 @@ def generated_preview(text, *, truncated=False):
                         stats["sampled"] = True
                     px,py,pz=ax,ay,az
             x, y, z, e = nx, ny, nz, ne
+    for key, value in cura_header.estimates().items():
+        if stats[key] is None:
+            stats[key] = value
     stats["segments"] = segments
     # Segments are exact native XY/Z moves within the bounded sample. Width
     # is reported only when declared in G-code, never invented server-side.

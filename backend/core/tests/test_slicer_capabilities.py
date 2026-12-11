@@ -29,8 +29,10 @@ class SlicerCapabilityTests(SimpleTestCase):
             caps = native_capabilities(engine, version)
             self.assertTrue(any(item["status"] == "test_only" for item in caps.values()))
             self.assertFalse(any(item["status"] == "verified" for item in caps.values()))
-        self.assertTrue(all(item["status"] == "incompatible"
-                            for item in native_capabilities("cura", "5.0").values()))
+        self.assertTrue(all(item["status"] == "draft_only"
+                            for item in native_capabilities("cura", "5.14.0").values()))
+        self.assertTrue(all("printer submission remain disabled" in item["reason"]
+                            for item in native_capabilities("cura", "5.14.0").values()))
 
     def test_pinned_prusa_verified_features_and_restricted_offline_painting(self):
         caps = native_capabilities("prusaslicer", "2.9.7")
@@ -113,7 +115,7 @@ class SlicerCapabilityTests(SimpleTestCase):
         import json
         request = RequestFactory().get("/api/printing/slicer/engines/")
         request.user = type("User", (), {
-            "is_authenticated": True, "is_superuser": False})()
+            "is_authenticated": True, "is_superuser": False, "has_perm": lambda self, perm: False})()
         with patch("core.slicer_api.verified_installation", return_value={
                 "anycubicslicernext": {
                     "version": "2.0.0.8", "binary_sha256": "a" * 64}}), patch(
@@ -153,7 +155,7 @@ class SlicerCapabilityTests(SimpleTestCase):
         import json
         request = RequestFactory().get("/api/printing/slicer/engines/")
         request.user = type("User", (), {
-            "is_authenticated": True, "is_superuser": False})()
+            "is_authenticated": True, "is_superuser": False, "has_perm": lambda self, perm: False})()
         status = {
             "installed_versions": {"anycubicslicernext": [{
                 "version": "2.0.0.8", "binary_sha256": "a" * 64,
@@ -210,7 +212,7 @@ class SlicerCapabilityTests(SimpleTestCase):
         from core.slicer_api import engines
         import json
         request = RequestFactory().get("/api/printing/slicer/engines/")
-        request.user = type("User",(),{"is_authenticated":True,"is_superuser":False})()
+        request.user = type("User",(),{"is_authenticated":True,"is_superuser":False,"has_perm":lambda self, perm: False})()
         with patch("core.slicer_api.verified_installation",return_value={
             "anycubicslicernext":{"version":"2.0.0.7","binary_sha256":"a"*64}
         }):
@@ -234,7 +236,7 @@ class SlicerCapabilityTests(SimpleTestCase):
         import json
 
         request = RequestFactory().get("/api/printing/slicer/engines/")
-        request.user = type("User", (), {"is_authenticated": True, "is_superuser": False})()
+        request.user = type("User", (), {"is_authenticated": True, "is_superuser": False, "has_perm": lambda self, perm: False})()
         with patch("core.slicer_api.verified_installation", return_value={
             "crealityprint": {"version": "7.3.1.6378"}
         }):
@@ -264,4 +266,4 @@ class SlicerCapabilityTests(SimpleTestCase):
         ])
         issues = native_compatibility_errors("cura", "5.0", plates)
         self.assertEqual(len(issues), 4)
-        self.assertTrue(all(row["status"] == "incompatible" for row in issues))
+        self.assertTrue(all(row["status"] == "draft_only" for row in issues))

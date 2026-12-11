@@ -16,8 +16,8 @@ test("setup is retained and a separate interactive Prepare workspace is availabl
   assert.match(workbench, /onClick=\{\(\) => saveDraft\("draft"\)\}/);
   assert.match(workbench, /editorOpen \? <SlicerPrepareWorkspace/);
   assert.match(workbench, /setEditorOpen\(true\)/);
-  assert.match(workbench, /onSaveDraft=\{\(\) => saveDraft\("draft"\)\}/);
-  assert.match(workbench, /onSlice=\{\(\) => saveDraft\("slice"\)\}/);
+  assert.match(workbench, /onSaveDraft=\{curaRecipe \? \(\) => slicePreparedCura\(\{draftOnly: true\}\) : \(\) => saveDraft\("draft"\)\}/);
+  assert.match(workbench, /onSlice=\{curaRecipe \? slicePreparedCura : \(\) => saveDraft\("slice"\)\}/);
   assert.doesNotMatch(workbench, /onSaveAndSlice=/);
 });
 
@@ -294,7 +294,7 @@ test("print settings scroll inside their own rail and expand into the same share
   const css = fs.readFileSync(path.resolve(root, "../styles.css"), "utf8");
   assert.match(scene, /createPortal/);
   assert.match(scene, /const settingsPanel =/);
-  assert.match(scene, /settingsExpanded \? createPortal/);
+  assert.match(scene, /settingsExpanded && !curaProjectPending \? createPortal/);
   assert.match(scene, /: settingsPanel/);
   assert.match(scene, /aria-modal="true"/);
   assert.match(scene, /Expand settings/);
@@ -337,11 +337,17 @@ test("expand settings lives next to Detail and conditional native fields use sch
   const header = scene.slice(scene.indexOf('className="slicerSettingsPanelHeader"'),
     scene.indexOf('className="slicerProcessQuickSelect"'));
   assert.doesNotMatch(header, /Expand settings/);
-  const searchStart = scene.indexOf('className="slicerSettingsSearchRow"');
+  const expandButton = scene.slice(scene.indexOf("const expandSettingsAction"), scene.indexOf("const settingsCategories"));
+  assert.match(expandButton, /slicerExpandSettingsAction/);
+  assert.match(expandButton, /Expand settings/);
+  const searchStart = scene.indexOf('className="slicerSettingsSearchRow"', scene.indexOf('aria-label="Process settings categories"'));
   assert.ok(searchStart >= 0);
   const searchRow = scene.slice(searchStart, scene.indexOf('{scope === "objects"', searchStart));
-  assert.match(searchRow, /slicerExpandSettingsAction/);
-  assert.match(searchRow, /Expand settings/);
+  assert.match(searchRow, /Detail/);
+  assert.match(searchRow, /expandSettingsAction/);
+  const curaPanel = scene.slice(scene.indexOf('aria-label="Signed Cura profiles"'), scene.indexOf('aria-label="Process settings categories"'));
+  assert.match(curaPanel, /expandSettingsAction/);
+  assert.match(curaPanel, /settingsScopeNavigation/);
   assert.match(scene, /spec\.enabled_when/);
   assert.match(scene, /editingOverrides\[condition\.key\]/);
   assert.match(css, /\.slicerSettingsSearchRow \.slicerExpandSettingsAction/);
@@ -847,7 +853,7 @@ test("multi-material slicing uses explicit offline admission with profile checks
   const prepare = read("SlicerPrepareWorkspace.jsx");
   assert.match(workbench, /const offlineMultiMaterial = sliceNow/);
   assert.match(workbench, /offlineMultiMaterial \? \{multi_material_test:true\}/);
-  assert.match(workbench, /onSlice=\{\(\) => saveDraft\("slice"\)\}/);
+  assert.match(workbench, /onSlice=\{curaRecipe \? slicePreparedCura : \(\) => saveDraft\("slice"\)\}/);
   assert.match(prepare, /requiredMultiSlots\.every\(compatibleSlotProfile\)/);
   assert.match(prepare, /materialRoutingPending/);
   assert.doesNotMatch(prepare, /Material changeover system/);

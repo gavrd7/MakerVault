@@ -28,11 +28,11 @@ const COLOUR_MODES = [
   { value: "acceleration", label: "Acceleration", supported: false },
 ];
 
-export default function SlicerGcodePreview({ fileId = null, preview, bedSize = null, file = null, canEdit = false, onSaved = null, startTemperatures = null, profileTemperatures = null, filamentColours = {} }) {
+export default function SlicerGcodePreview({ fileId = null, preview, bedSize = null, file = null, canEdit = false, onSaved = null, startTemperatures = null, profileTemperatures = null, filamentColours = {}, initialColourMode = "feature" }) {
   const [mobilePanel, setMobilePanel] = useState(null);
   const [layer, setLayer] = useState(null);
   const [step, setStep] = useState(null);
-  const [colourMode, setColourMode] = useState("feature");
+  const [colourMode, setColourMode] = useState(initialColourMode);
   const [renderMode, setRenderMode] = useState("solid");
   const manualRenderPreference = useRef(false);
   useEffect(() => {

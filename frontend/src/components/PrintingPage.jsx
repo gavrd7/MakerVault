@@ -466,6 +466,7 @@ export default function PrintingPage({ config, projects, searchTarget = null, on
       initialDraftId={searchTarget?.type === "slicer_job" ? searchTarget.id : null}
       files={data?.model_files || []}
       printers={data?.printers || []}
+      printerCatalogueModels={data?.printer_catalogue_models || []}
       spools={data?.spools || []}
       canPrepare={Boolean(config?.permissions?.add_file)}
       canPrint={Boolean(config?.permissions?.change_printer)}

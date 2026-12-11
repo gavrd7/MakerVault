@@ -26,10 +26,15 @@ def native_capabilities(engine, version, *, reviewed_anycubic_native=False,
         reason = ("Editable in MakerVault drafts; native Orca export is not "
                   "yet verified, so these edits cannot be sliced.")
     elif engine == "cura":
-        state = "incompatible"
-        reason = ("No accurate native conversion is implemented for this Cura "
-                  "adapter. Preserve the edit and use a compatible, verified "
-                  "engine when available.")
+        # Lack of a qualified MakerVault Arcus exporter is not evidence of
+        # intrinsic Cura incompatibility. Keep the native editor annotations
+        # available for drafts, without claiming working production painting.
+        state = "draft_only"
+        reason = ("Cura source interfaces for colour, seam and support UV "
+                  "textures have been inspected, but MakerVault has not yet "
+                  "qualified its native Arcus scene exporter or per-feature "
+                  "G-code effects. Edits can be preserved as drafts only; "
+                  "native slicing and printer submission remain disabled.")
     else:
         state = "unverified"
         reason = ("This engine/version has no verified native conversion for "

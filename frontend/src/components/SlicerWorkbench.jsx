@@ -8,13 +8,20 @@ import GcodeViewerModal from "./GcodeViewerModal";
 import SlicerPlateEditor, { newPlateInstance } from "./SlicerPlateEditor";
 import { threeMfGeometryToStl } from "./slicer3mfGeometry";
 import SlicerPrepareWorkspace from "./SlicerPrepareWorkspace";
+import {curaCataloguePrinterImage} from "./slicerPrinterCatalogueImage.js";
 import {movePrintablesPreservingVolumes} from "./slicerPlateVolumeTransfers.js";
 import {canonicalPlate, hydratePlateObjects, updateCanonicalPlate} from "./slicerPlateVolumes.js";
 import {anycubicIndependentLayerSchedules} from "./slicerAnycubicLayers.js";
 import SlicerEngineChoices from "./SlicerEngineChoices";
 import SlicerEngineManager from "./SlicerEngineManager";
+import SlicerGcodePreview from "./SlicerGcodePreview";
 import SlicerBedTypePicker from "./SlicerBedTypePicker";
 import {separatePaintedPlates, restorePaintedPlates} from "./slicerPaintAssets.js";
+import {CURA_COLOUR_SWATCHES, curaPaintedSwatches, curaSwatchKey} from "./slicerCuraColour.js";
+import {captureCuraProjectRecipe, restoreCuraProjectOptions} from "./slicerCuraProject.js";
+import {MAX_CURA_NOZZLE_MODELS, checkedCuraNozzleOptions, curaNozzleFields, curaNozzleLabel, curaNozzleOptionsPath, curaNozzleRequest, sameCuraNozzle, curaExteriorPatterns, CURA_EXTERIOR_SURFACES, curaPlateProcess, CURA_PLATE_PROCESS} from "./slicerCuraNozzle.js";
+import {signedCuraSelection} from "./slicerCuraOfficialSelection.js";
+import {restoreCuraDraftOptions, resumeCuraDraftRecipe} from "./slicerCuraDraft.js";
 import {ORCA_PLATE_TYPES,plateOptions} from "./slicerPlateOptions";
 import { engineCompatibilityIssues } from "./slicerEngineCompatibility";
 import { slicerSpoolHex, recolorUnmodifiedPlate } from "./slicerSpoolColour";
@@ -23,6 +30,11 @@ import { spoolMaterial, chooseSuggestedProfile, defaultOfficialSearch, suggestOf
 import { availableSlicerPrintConnections, preferredSlicerPrintConnection } from "./slicerPrintRouting";
 import { profilesForEngineVersion, isInternalNativeProfile, readableNativeProfile } from "./slicerSavedProfileFilter";
 
+import {curaToolStandby} from "./slicerCuraStandby.js";
+
+const isOfflineCuraJob = job => job.engine === "cura" || !!job.settings?.cura_offline;
+const isCuraSubmissionBlocked = job => isOfflineCuraJob(job) && !job.output_asset?.cura_submission_available;
+
 function SlicerJobThumbnail({ job }) {
   const [unavailable, setUnavailable] = useState(false);
   const objects = job.settings?.plate_objects;
@@ -30,6 +42,7 @@ function SlicerJobThumbnail({ job }) {
   const painted = singleModel && (
     (objects[0]?.colour_paint?.regions?.length || 0) > 0 ||
     (objects[0]?.support_paint?.regions?.length || 0) > 0 ||
+    !!job.settings?.cura_offline?.brush ||
     job.settings?.multi_material_test === true
   );
   // The source STL renderer creates a shaded 3D preview, unlike the printer's
@@ -85,7 +98,7 @@ function profileFacets(profile) {
   const provenance = String(profile.provenance || "");
   const pathVendor = provenance.match(/(?:@[^/]+\/|profiles\/)([^/]+)\/(?:machine|filament|process)\//i)?.[1];
   const libraryBrand = provenance.match(/\/OrcaFilamentLibrary\/filament\/([^/]+)\//i)?.[1];
-  const vendor = (libraryBrand && libraryBrand !== "base" ? libraryBrand : null) ||
+  const vendor = profile.cura_source?.vendor || (libraryBrand && libraryBrand !== "base" ? libraryBrand : null) ||
     pathVendor || PROFILE_VENDORS.find(name =>
     label.toLowerCase().startsWith(name.toLowerCase() + " ") ||
     label.toLowerCase().startsWith(name.toLowerCase() + "@")
@@ -119,9 +132,11 @@ const initialForm = {
  * Safe preparation-only entry point. A verified slicing worker, real engine-native
  * profile IDs and isolated execution are required before enabling a Slice action.
  */
-export default function SlicerWorkbench({ files = [], printers = [], spools = [], canPrepare = false, canPrint = false, onBack, onOpenGcode, onFilesUploaded, onOpenDevice = null, initialDraftId = null }) {
+export default function SlicerWorkbench({ files = [], printers = [], printerCatalogueModels = [], spools = [], canPrepare = false, canPrint = false, onBack, onOpenGcode, onFilesUploaded, onOpenDevice = null, initialDraftId = null }) {
   const [form, setForm] = useState(initialForm);
   const [engines, setEngines] = useState([]);
+  const curaEngine = engines.find(engine => engine.key === "cura");
+  const curaInstalled = curaEngine?.cura_installed_versions?.length > 0;
   const [jobs, setJobs] = useState([]);
   const [profiles, setProfiles] = useState([]);
   const [prusaProfileTopology, setPrusaProfileTopology] = useState(null);
@@ -164,6 +179,30 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
 
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   const [previewJobId, setPreviewJobId] = useState(null);
+  const [curaPreview, setCuraPreview] = useState(null);
+  const [curaSecondFilament, setCuraSecondFilament] = useState("");
+  const [curaProfileError, setCuraProfileError] = useState("");
+  const [curaProfileBusy, setCuraProfileBusy] = useState(false);
+  const [curaNozzleChoice, setCuraNozzleChoice] = useState(null);
+  const [curaNozzleLookup, setCuraNozzleLookup] = useState(null);
+  const [curaRecipe, setCuraRecipe] = useState(null);
+  const [curaModelTools, setCuraModelTools] = useState({});
+  const [curaTowers, setCuraTowers] = useState({});
+  const [curaStandby, setCuraStandby] = useState({});
+  const [curaAutoSupports, setCuraAutoSupports] = useState({});
+  const [curaAdaptiveLayers, setCuraAdaptiveLayers] = useState({});
+  const [curaSpiralVase, setCuraSpiralVase] = useState({});
+  const [curaSupportStructure, setCuraSupportStructure] = useState({});
+  const [curaSupportPlacement, setCuraSupportPlacement] = useState({});
+  const [curaIroning, setCuraIroning] = useState({});
+  const [curaSeamPosition, setCuraSeamPosition] = useState({});
+  const [curaSparseInfillPattern, setCuraSparseInfillPattern] = useState({});
+  const [curaExterior, setCuraExterior] = useState({});
+  const [curaProcess, setCuraProcess] = useState({});
+  const [curaAdhesion, setCuraAdhesion] = useState({});
+  const openedCuraDraft = useRef(null);
+  const [openedCuraProject, setOpenedCuraProject] = useState(null);
+  const [curaSwatchAssignments, setCuraSwatchAssignments] = useState({});
   const awaitingSlicePreviewRef = useRef(null);
   const [customBed, setCustomBed] = useState({ enabled: false, x: "220", y: "220" });
   const [flushSettings, setFlushSettings] = useState(null);
@@ -199,6 +238,40 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   const plateObjects=useMemo(()=>hydratePlateObjects(activePlate),[activePlate]);
   const plateLabel=activePlate?.name??"Plate 1";
   const primeTower=activePlate?.prime_tower||null;
+  const curaTower = curaTowers[activePlateId];
+  const curaTowerWidth = curaRecipe?.bed?.tower_width_mm;
+  function setCuraStandbyTool(tool, target) {
+    setCuraStandby(current => {
+      const next = [...(current[activePlateId] || [null, null])];
+      next[tool] = target;
+      return {...current, [activePlateId]: curaToolStandby(next)};
+    });
+  }
+  const setCuraTowerPosition = useCallback(position => {
+    setCuraTowers(current => current[activePlateId]?.enabled ? ({
+      ...current, [activePlateId]: {enabled: true, position: {
+        x: position.x, y: position.y,
+        ...(current[activePlateId].position?.tools ? {tools: current[activePlateId].position.tools} : {}),
+      }},
+    }) : current);
+  }, [activePlateId]);
+  const setCuraTowerTool = useCallback((tool, key, value) => {
+    setCuraTowers(current => {
+      const tower = current[activePlateId];
+      if (!tower?.enabled || !tower.position) return current;
+      const tools = [0, 1].map(index => ({...tower.position.tools?.[index]}));
+      if (value == null) delete tools[tool][key];
+      else tools[tool][key] = value;
+      const {x, y} = tower.position;
+      const position = Object.keys(tools[0]).length || Object.keys(tools[1]).length ? {x, y, tools} : {x, y};
+      return {...current, [activePlateId]: {...tower, position}};
+    });
+  }, [activePlateId]);
+  const toggleCuraTower = useCallback(enabled => {
+    setCuraTowers(current => ({...current, [activePlateId]: {
+      enabled, position: current[activePlateId]?.position || null,
+    }}));
+  }, [activePlateId]);
   const setPrimeTower=useCallback(position=>{
     setProjectPlates(current=>current.map(plate=>plate.id===activePlateId
       ?{...plate,...(position?{prime_tower:position}:{prime_tower:undefined})}:plate));
@@ -283,6 +356,23 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         const assetId=String(stored.asset_id);
         const plateId="plate-1";
         const instance=newPlateInstance(assetId, 0, selectedSpoolHex);
+        setOpenedCuraProject(null);
+        openedCuraDraft.current = null;
+        setCuraModelTools({});
+        setCuraAutoSupports({});
+        setCuraAdaptiveLayers({});
+        setCuraSpiralVase({});
+        setCuraSupportStructure({});
+        setCuraSupportPlacement({});
+        setCuraIroning({});
+        setCuraSeamPosition({});
+        setCuraSparseInfillPattern({});
+        setCuraExterior({});
+        setCuraProcess({});
+        setCuraAdhesion({});
+        setCuraSwatchAssignments({});
+        setCuraTowers({});
+        setCuraStandby({});
         setProjectPlates([{id:plateId,name:"Plate 1",objects:[instance],volumes:[]}]);
         setActivePlateId(plateId);
         setPlateValidation(null);
@@ -312,6 +402,40 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         plate.objects.map(item=>item.instance_id)));
       const config=result.configuration||{};
       setProjectName(config.project_name||"MakerVault project");
+      openedCuraDraft.current = null;
+      setOpenedCuraProject(null);
+      setCuraRecipe(null);
+      setCuraModelTools({});
+      setCuraAutoSupports({});
+      setCuraAdaptiveLayers({});
+      setCuraSpiralVase({});
+      setCuraSupportStructure({});
+      setCuraSupportPlacement({});
+      setCuraIroning({});
+      setCuraSeamPosition({});
+      setCuraSparseInfillPattern({});
+      setCuraExterior({});
+      setCuraProcess({});
+      setCuraAdhesion({});
+      setCuraSwatchAssignments({});
+      setCuraTowers({});
+      setCuraStandby({});
+      setFlushSettings(null);
+      setSlotFilamentProfiles([]);
+      setPrusaNativeTools(null);
+      if (config.engine === "cura") {
+        // Keep an already chosen local Library printer, never one from the file.
+        setForm(current => ({...initialForm, engine: "cura", engine_version: config.cura_project?.selection.version || "",
+          printer_id: printers.some(printer => String(printer.id) === String(current.printer_id)) ? current.printer_id : ""}));
+        setProcessOverrides({});
+        setOpenedCuraProject({recipe: config.cura_project, size: config.build_volume_mm});
+        setEditorOpen(true);
+        const selection = config.cura_project?.selection;
+        setNotice("Cura project opened with " + result.plates.length + " plates. " +
+          (selection ? "Saved source: Cura " + selection.version + " · " + selection.machine + ". " : "") +
+          "Choose signed Cura profiles before slicing. No jobs were queued.");
+        return;
+      }
       const allProfiles=[...profiles];
       const profileAvailable=(id,kind)=>allProfiles.some(profile=>
         String(profile.id)===String(id)&&profile.kind===kind);
@@ -485,6 +609,24 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     setMaterialProfileMatches(null);
     setProfileModal("");
     setShowDrafts(false);
+    openedCuraDraft.current = null;
+    setOpenedCuraProject(null);
+    setCuraRecipe(null);
+    setCuraTowers({});
+    setCuraStandby({});
+    setCuraModelTools({});
+    setCuraSwatchAssignments({});
+    setCuraAutoSupports({});
+    setCuraAdaptiveLayers({});
+    setCuraSpiralVase({});
+    setCuraSupportStructure({});
+    setCuraSupportPlacement({});
+    setCuraIroning({});
+    setCuraSeamPosition({});
+    setCuraSparseInfillPattern({});
+    setCuraExterior({});
+    setCuraProcess({});
+    setCuraAdhesion({});
     setPreviewJobId(null);
     awaitingSlicePreviewRef.current = null;
     setError("");
@@ -533,6 +675,86 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     profile.engine === form.engine && profile.engine_version === form.engine_version &&
     profile.kind === kind && !isInternalNativeProfile(profile)
   );
+  const profileChoiceLabel = (profile, choices, fallback = readableNativeProfile(profile).name) => profile.engine === "cura" && profile.cura_source?.path &&
+    choices.some(other => other.id !== profile.id && other.name === profile.name)
+    ? profile.name + " · " + profile.cura_source.path.split("/").pop()
+    : fallback;
+  const selectedCuraPrinter = form.engine === "cura" ? forKind("printer").find(p => p.id === form.printer_profile_id) : null;
+  let importedCuraSelection = null;
+  let importedCuraError = "";
+  if (selectedCuraPrinter) {
+    try {
+      importedCuraSelection = signedCuraSelection(form.engine_version, selectedCuraPrinter,
+        forKind("filament").find(p => p.id === form.filament_profile_id),
+        forKind("process").find(p => p.id === form.process_profile_id),
+        forKind("filament").find(p => p.id === curaSecondFilament));
+    } catch (err) { importedCuraError = err.message; }
+  }
+  const importedCuraKey = importedCuraSelection ? JSON.stringify(importedCuraSelection) : "";
+  const singleCuraTool = selectedCuraPrinter?.cura_source?.native_tools === 1;
+  const nozzleLookupKey = profileModal === "change" && singleCuraTool ? importedCuraKey : "";
+  useEffect(() => {
+    if (!nozzleLookupKey) return undefined;
+    const controller = new AbortController();
+    const {selection, receipt} = JSON.parse(nozzleLookupKey);
+    setCuraNozzleLookup(null);
+    apiFetch(curaNozzleOptionsPath, {
+      method: "POST", signal: controller.signal, body: curaNozzleRequest(selection, receipt),
+    }).then(reply => {
+      if (controller.signal.aborted) return;
+      const options = checkedCuraNozzleOptions(reply, selection, receipt);
+      setCuraNozzleLookup({key: nozzleLookupKey, options, catalogue: reply.catalogue_nozzle_options || []});
+    }).catch(err => {
+      if (!controller.signal.aborted) {
+        setCuraNozzleLookup({key: nozzleLookupKey, error: err.message || "Could not check nozzle sizes."});
+      }
+    });
+    return () => controller.abort();
+  }, [nozzleLookupKey]);
+  useEffect(() => {
+    setCuraNozzleChoice(null);
+    setCuraProfileError("");
+  }, [profileModal, importedCuraKey]);
+
+  const nozzleLookup = nozzleLookupKey && curaNozzleLookup?.key === nozzleLookupKey ? curaNozzleLookup : null;
+  const curaVariantOptions = nozzleLookup?.options || [];
+  const curaCatalogueVariants = nozzleLookup?.catalogue || [];
+  const appliedNozzle = importedCuraSelection && curaRecipe?.sourceReceipt === importedCuraSelection.receipt &&
+    Object.entries(importedCuraSelection.selection).every(([key, value]) => curaRecipe[key] === value)
+    ? curaRecipe.variant_path : "";
+  const selectedNozzle = curaNozzleChoice?.key === nozzleLookupKey ? curaNozzleChoice.path : appliedNozzle;
+  const curaVariant = curaVariantOptions.find(row => row.variant_path === selectedNozzle);
+  const curaNozzleStatus = !importedCuraSelection
+    ? "Select matching printer, filament and process profiles to check nozzle sizes."
+    : !singleCuraTool ? "This printer uses the nozzle sizes set by its Cura profile."
+    : !nozzleLookup ? "Checking nozzle sizes…"
+    : nozzleLookup.error ? "Could not check nozzle sizes: " + nozzleLookup.error
+    : !curaVariantOptions.length && curaCatalogueVariants.length
+      ? "Cura lists these nozzle sizes, but MakerVault has not verified slicing with this profile combination."
+      : !curaVariantOptions.length ? "No alternate nozzle sizes match the selected Cura printer, filament and process. The profile default is still available."
+      : "";
+  async function applyImportedCuraProfiles() {
+    if (!importedCuraSelection || curaProfileBusy || !canPrepare) return;
+    if (selectedNozzle && !curaVariant) {
+      setCuraProfileError("Check the selected nozzle, or choose Profile default before applying these profiles.");
+      return;
+    }
+    const {selection, receipt, labels} = importedCuraSelection;
+    const exact = {...selection, ...(curaVariant ? curaNozzleFields(curaVariant) : {})};
+    setCuraProfileBusy(true);
+    setCuraProfileError("");
+    try {
+      const placement = await apiFetch("/api/printing/slicer/cura-preview/placement/", {
+        method: "POST", body: {version:selection.version, machine:selection.machine},
+      });
+      const recipe = resumeCuraDraftRecipe({selection:exact, receipt, nozzle:curaVariant?.nozzle}, {
+        ...placement, verifiedNozzleOptions: curaVariant ? [curaVariant] : [],
+      }, {requireQueue: !!curaVariant});
+      configureCuraPlate({...recipe, ...labels});
+    } catch (err) {
+      setCuraProfileError(err.message || "Could not apply the selected profiles.");
+    } finally { setCuraProfileBusy(false); }
+  }
   // A named printer-specific filament may also be referenced as a native
   // inheritance parent elsewhere. That does not make it unsuitable when
   // the operator deliberately imports it for a physical feeder slot.
@@ -601,6 +823,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     setNotice("Printer selection changed. Choose compatible native profiles for the new printer before saving or slicing.");
   };
   const selectedPrinter = printers.find(item => String(item.id) === form.printer_id);
+  const curaPrinterCover = useMemo(
+    () => curaCataloguePrinterImage(curaRecipe, printerCatalogueModels, selectedPrinter?.catalogue),
+    [curaRecipe?.machine, curaRecipe?.printerLabel, printerCatalogueModels, selectedPrinter?.catalogue],
+  );
   const selectedSpool = spools.find(item => String(item.id) === String(form.spool_id));
   const selectedSpoolHex = slicerSpoolHex(selectedSpool);
   const materialHint = spoolMaterial(selectedSpool);
@@ -699,7 +925,14 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   const bedTypes = currentNativePlate?.bed_types;
   const printerBedX = Number(selectedPrinter?.build_volume?.x);
   const printerBedY = Number(selectedPrinter?.build_volume?.y);
-  const displayedPlate = customBed.enabled ? {size_mm: [Number(customBed.x), Number(customBed.y)]}
+  const displayedPlate = curaRecipe ? {
+    ...curaRecipe.bed,
+    artwork_url: "/api/printing/slicer/official-cura-artwork/?version=" +
+      encodeURIComponent(curaRecipe.version) + "&machine=" + encodeURIComponent(curaRecipe.machine),
+    artwork_source: "Official signed Cura " + curaRecipe.version,
+  }
+    : openedCuraProject && form.engine === "cura" ? {size_mm: openedCuraProject.size}
+    : customBed.enabled ? {size_mm: [Number(customBed.x), Number(customBed.y)]}
     : ["available", "partial"].includes(currentNativePlate?.status) ? currentNativePlate
     : printerBedX > 0 && printerBedY > 0 ? {...currentNativePlate, size_mm: [printerBedX, printerBedY]}
     : currentNativePlate;
@@ -781,6 +1014,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       setWorkerDeploymentEnabled(catalogue.deployment_enabled === true);
       setProfiles(native.profiles || []);
       setForm(current => {
+        // Cura recipes keep their exact signed version. Engine Manager's
+        // selection is a default for a new recipe, not a rebind.
+        if (current.engine === "cura") return current;
         const record = nextEngines.find(row => row.key === current.engine);
         const active = record?.available ? record.installed_version || "" : "";
         if (active === current.engine_version) return current;
@@ -800,6 +1036,96 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     const timer = window.setInterval(() => { refreshEngineInstallation(); }, 2500);
     return () => window.clearInterval(timer);
   }, [engineLifecyclePending, refreshEngineInstallation]);
+
+  function configureCuraPlate(recipe) {
+    const unchangedPrinter = curaRecipe?.machine === recipe.machine &&
+      curaRecipe?.version === recipe.version && curaRecipe?.sourceReceipt === recipe.sourceReceipt &&
+      curaRecipe?.bed.tools === recipe.bed.tools && curaRecipe?.variant_path === recipe.variant_path &&
+      curaRecipe?.variant_quality_path === recipe.variant_quality_path;
+    setCuraRecipe(recipe);
+    if (unchangedPrinter && (curaRecipe.material !== recipe.material ||
+        curaRecipe.material_2 !== recipe.material_2 || curaRecipe.quality !== recipe.quality)) setCuraStandby({});
+    const pending = openedCuraProject?.recipe;
+    let projectMatched = false;
+    if (openedCuraProject) {
+      const saved = restoreCuraProjectOptions(pending, recipe, projectPlates);
+      projectMatched = saved.matched;
+      setCuraModelTools(saved.tools);
+      setCuraAutoSupports(saved.supports);
+      setCuraAdaptiveLayers(saved.adaptive || {});
+      setCuraSpiralVase(saved.spiral || {});
+      setCuraSupportStructure(saved.supportStructure || {});
+      setCuraSupportPlacement(saved.supportPlacement || {});
+      setCuraIroning(saved.ironing || {});
+      setCuraSeamPosition(saved.seamPosition || {});
+      setCuraSparseInfillPattern(saved.sparseInfillPattern || {});
+      setCuraExterior(saved.exterior || {});
+      setCuraProcess(saved.process || {});
+      setCuraAdhesion(saved.adhesion || {});
+      setCuraSwatchAssignments(saved.swatches);
+      setCuraTowers(saved.towers);
+      setCuraStandby(saved.standby || {});
+      setOpenedCuraProject(null);
+    } else if (!unchangedPrinter) {
+      const restored = restoreCuraDraftOptions(openedCuraDraft.current, recipe, plateObjects);
+      setCuraModelTools(restored.tools);
+      setCuraAutoSupports(restored.autoSupports ? {[activePlateId]: true} : {});
+      setCuraAdaptiveLayers(restored.adaptiveLayers ? {[activePlateId]: true} : {});
+      setCuraSpiralVase(restored.spiralVase ? {[activePlateId]: true} : {});
+      setCuraSupportStructure(restored.supportStructure ? {[activePlateId]: restored.supportStructure} : {});
+      setCuraSupportPlacement(restored.supportPlacement ? {[activePlateId]: restored.supportPlacement} : {});
+      setCuraIroning(restored.ironingType ? {[activePlateId]: restored.ironingType} : {});
+      setCuraSeamPosition(restored.seamPosition ? {[activePlateId]: restored.seamPosition} : {});
+      setCuraSparseInfillPattern(restored.sparseInfillPattern ? {[activePlateId]: restored.sparseInfillPattern} : {});
+      setCuraExterior(restored.exterior ? {[activePlateId]: restored.exterior} : {});
+      setCuraProcess(restored.process ? {[activePlateId]: restored.process} : {});
+      setCuraAdhesion(restored.adhesion ? {[activePlateId]: restored.adhesion} : {});
+      setCuraSwatchAssignments(restored.swatches);
+      setCuraStandby(restored.standby ? {[activePlateId]: restored.standby} : {});
+      setCuraTowers(restored.tower ? {[activePlateId]: {enabled: true, position: restored.tower}} : {});
+    }
+    const changedReceipt = openedCuraDraft.current?.receipt &&
+      openedCuraDraft.current.receipt !== recipe.sourceReceipt;
+    openedCuraDraft.current = null;
+    setError("");
+    setNotice(pending && !projectMatched
+      ? "The saved project recipe did not match. Models and edits are intact, but review Cura tools, support options and tower positions."
+      : changedReceipt
+      ? "This is a different signed Cura source. Review tool assignments, paint options and tower placement before slicing."
+      : "");
+    setProfileModal("");
+    setEditorOpen(true);
+  }
+
+  async function resumeSignedCuraDraft() {
+    const saved = openedCuraDraft.current;
+    if (!saved || busy || !canPrepare || curaRecipe || form.engine !== "cura") return;
+    const {version, machine} = saved.selection;
+    setError("");
+    setBusy(true);
+    try {
+      const result = await apiFetch("/api/printing/slicer/cura-preview/placement/", {
+        method: "POST", body: {version, machine},
+      });
+      let verifiedNozzleOptions;
+      if (saved.selection.variant_path || saved.selection.variant_quality_path) {
+        if (result.source_receipt !== saved.receipt) throw new Error("The signed source changed.");
+        const options = await apiFetch(curaNozzleOptionsPath, {
+          method: "POST", body: curaNozzleRequest(saved.selection, saved.receipt),
+        });
+        verifiedNozzleOptions = checkedCuraNozzleOptions(options, saved.selection, saved.receipt);
+      }
+      if (openedCuraDraft.current !== saved) return;
+      configureCuraPlate(resumeCuraDraftRecipe(saved, {...result, verifiedNozzleOptions}));
+      setNotice("Saved signed Cura profiles restored. Review the plate before slicing.");
+    } catch {
+      if (openedCuraDraft.current === saved) {
+        setError("The exact signed Cura profiles for this draft are not available. Your edits are intact. Choose signed Cura profiles to continue.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function loadSavedDraft(job) {
     if (!job) return;
@@ -850,7 +1176,32 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       nozzle_mm: job.nozzle_mm,
       plate: job.plate || "default",
     }));
-    setNotice(job.status === "draft"
+    // A recipe in the current editor may belong to a different plate or
+    // runtime. Keep the loaded volumes; do not silently reuse that recipe.
+    setCuraRecipe(null);
+    setCuraAutoSupports({});
+    setCuraAdaptiveLayers({});
+    setCuraSpiralVase({});
+    setCuraSupportStructure({});
+    setCuraSupportPlacement({});
+    setCuraIroning({});
+    setCuraSeamPosition({});
+    setCuraSparseInfillPattern({});
+    setCuraExterior({});
+    setCuraProcess({});
+    setCuraAdhesion({});
+    setOpenedCuraProject(null);
+    const savedCura = job.settings?.cura_offline;
+    setCuraModelTools({});
+    setCuraSwatchAssignments({});
+    setCuraTowers({});
+    setCuraStandby({});
+    openedCuraDraft.current = job.engine === "cura" && savedCura?.selection ? {
+      ...savedCura, instances: savedObjects.map(item => item.instance_id),
+    } : null;
+    setNotice(job.engine === "cura"
+      ? "Cura plate loaded. Reuse its saved signed profiles or choose different ones. The original draft is unchanged."
+      : job.status === "draft"
       ? "Saved slicing draft loaded. Saving edits creates a new draft, preserving the original."
       : "Failed or interrupted job loaded for repair. Change profiles or settings, then create a new draft. The original is preserved.");
     // The editor-open effect restores the start of the slicer. Do not scroll
@@ -884,7 +1235,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     if (result?.status === "completed" && result.output_asset?.id) {
       awaitingSlicePreviewRef.current = null;
       setPreviewJobId(result.id);
-      setNotice("Slicing completed. Review the generated G-code before printing.");
+      setNotice(result.engine === "cura"
+        ? "Cura slice saved to the private Library."
+        : "Slicing completed. Review the generated G-code before printing.");
     } else if (result && ["failed", "cancelled", "stale"].includes(result.status)) {
       awaitingSlicePreviewRef.current = null;
     }
@@ -1043,6 +1396,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
 
   function requestPrint(job, action = "print") {
     if (job.status !== "completed" || !job.output_asset?.id) return;
+    if (isCuraSubmissionBlocked(job)) {
+      setError("This Cura slice does not match a verified submission target.");
+      return;
+    }
     const printer = printers.find(item => String(item.id) === String(job.printer?.id));
     if (!printer) {
       setError("The printer used for this slice is no longer available.");
@@ -1078,8 +1435,541 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     return painted || new Set(baseSlots).size > 1;
   }
 
+  const hasCuraAnnotation = (item, key) => !!(item[key]?.regions?.length ||
+    Object.keys(item[key]?.faces || {}).length || item[key]?.bands?.length);
+
+  function curaPlateAdmission(plateObjects, curaVolumes, curaTower, plateId = activePlateId) {
+    const curaNegativeVolumes = curaVolumes.filter(volume => volume.kind === "negative");
+    const curaPositiveVolumes = curaVolumes.filter(volume => volume.kind === "modifier");
+    const curaInfillVolume = curaPositiveVolumes.length === 1 ? curaPositiveVolumes[0] : null;
+    const baseCutterShapes = ["box", "cylinder"];
+    const hasBrush = plateObjects.some(item => item.paint_asset_id ||
+      ["seam_paint", "support_paint", "colour_paint", "fuzzy_skin_paint"]
+        .some(key => hasCuraAnnotation(item, key)));
+    const seamOnly = plateObjects.some(item => hasCuraAnnotation(item, "seam_paint")) &&
+      !plateObjects.some(item => ["support_paint", "colour_paint", "fuzzy_skin_paint"]
+        .some(key => hasCuraAnnotation(item, key)));
+    const roundedSeam = curaInfillVolume
+      ? curaRecipe?.bed.rounded_seam_cutters_infill : curaRecipe?.bed.rounded_seam_cutters;
+    const baseShapesOnly = hasBrush
+      ? !seamOnly || roundedSeam !== true
+      : !!curaInfillVolume && curaRecipe?.bed.rounded_cutters_infill !== true;
+    const cutterShapes = baseShapesOnly
+      ? baseCutterShapes : curaRecipe?.bed.negative_cutter_shapes || baseCutterShapes;
+    const curaVolumesFitScope = !curaVolumes.length || (
+      plateObjects.length === 1 && (curaRecipe?.bed.tools ?? 1) === 1 && !curaTower?.enabled &&
+      curaNegativeVolumes.length + (curaInfillVolume ? 1 : 0) === curaVolumes.length &&
+      (!curaNegativeVolumes.length || (curaNegativeVolumes.length <= (curaRecipe?.bed.negative_cutter_limit || 0) &&
+        curaNegativeVolumes.every(volume => cutterShapes.includes(volume.shape)))) &&
+      (!curaInfillVolume || (curaRecipe?.bed.infill_modifier &&
+        (curaRecipe.bed.infill_modifier_shapes ?? ["box"]).includes(curaInfillVolume.shape) &&
+        Object.keys(curaInfillVolume.settings || {}).join() === "sparse_infill_density"))
+    );
+
+    const otherCuraAnnotations = ["colour_paint", "fuzzy_skin_paint", "variable_layer_profile"];
+    const activeCuraSingleBrushes = ["seam", "support"].filter(mode =>
+      plateObjects.some(item => hasCuraAnnotation(item, mode + "_paint")));
+    const curaBrushInfill = curaVolumesFitScope && curaVolumes.length === 1 && !!curaInfillVolume &&
+      ((activeCuraSingleBrushes.length === 1 &&
+        ((activeCuraSingleBrushes[0] === "seam" && curaRecipe?.bed.seam_infill === true) ||
+         (activeCuraSingleBrushes[0] === "support" && curaRecipe?.bed.support_infill === true))) ||
+       (activeCuraSingleBrushes.length === 2 && curaRecipe?.bed.seam_support_infill === true));
+    const curaSeamCutters = curaVolumesFitScope && curaNegativeVolumes.length > 0 &&
+      (curaInfillVolume ? curaRecipe?.bed.seam_cutters_infill === true : curaRecipe?.bed.seam_cutters === true) &&
+      activeCuraSingleBrushes.length === 1 && activeCuraSingleBrushes[0] === "seam";
+    const curaManualSupportCutter = curaVolumesFitScope && curaRecipe?.nozzle?.plain_only !== true &&
+      curaRecipe?.bed.manual_support_cutter === true && !curaAutoSupports[plateId] &&
+      curaVolumes.length === 1 && baseCutterShapes.includes(curaNegativeVolumes[0]?.shape) &&
+      activeCuraSingleBrushes.length === 1 && activeCuraSingleBrushes[0] === "support";
+    const supportRegions = plateObjects[0]?.support_paint?.regions || [];
+    const curaAutoBlockerCutter = curaVolumesFitScope && curaRecipe?.nozzle?.plain_only !== true &&
+      curaRecipe?.bed.auto_blocker_cutter === true && !!curaAutoSupports[plateId] &&
+      curaVolumes.length === 1 && baseCutterShapes.includes(curaNegativeVolumes[0]?.shape) &&
+      activeCuraSingleBrushes.length === 1 && activeCuraSingleBrushes[0] === "support" &&
+      supportRegions.length > 0 && supportRegions.every(region => region.slot === 1);
+    const curaAutoEnforcerCutter = curaVolumesFitScope && curaRecipe?.nozzle?.plain_only !== true &&
+      curaRecipe?.bed.auto_enforcer_cutter === true && !!curaAutoSupports[plateId] &&
+      curaVolumes.length === 1 && baseCutterShapes.includes(curaNegativeVolumes[0]?.shape) &&
+      activeCuraSingleBrushes.length === 1 && activeCuraSingleBrushes[0] === "support" &&
+      supportRegions.length > 0 && supportRegions.every(region => region.slot === 0);
+    const curaAutomaticSupportCutter = curaAutoBlockerCutter || curaAutoEnforcerCutter;
+    const curaQueuedBrush = activeCuraSingleBrushes.length > 0 && plateObjects.length === 1 &&
+      (curaRecipe?.bed.tools ?? 1) === 1 && (!curaVolumes.length || curaBrushInfill || curaSeamCutters || curaManualSupportCutter || curaAutomaticSupportCutter) && !curaTower?.enabled &&
+      !otherCuraAnnotations.some(key => hasCuraAnnotation(plateObjects[0], key)) &&
+      activeCuraSingleBrushes.every(mode => curaRecipe?.bed.brush_modes?.includes(mode) &&
+        plateObjects[0][mode + "_paint"]?.regions?.length);
+
+    const brushLimit = curaRecipe?.bed.multi_model_brush_limit ||
+      (curaRecipe?.bed.two_model_brush ? 2 : 0);
+    const curaMultiModelBrush = (plateObjects.length >= 2 && plateObjects.length <= brushLimit &&
+      !curaVolumes.length && !curaTower?.enabled && activeCuraSingleBrushes.length > 0 &&
+      plateObjects.every(item => {
+        const seam = hasCuraAnnotation(item, "seam_paint");
+        const support = hasCuraAnnotation(item, "support_paint");
+        return (!seam || !!item.seam_paint?.regions?.length) &&
+          (!support || !!item.support_paint?.regions?.length) &&
+          (curaRecipe?.bed.multi_model_brush_limit || seam !== support) &&
+          !otherCuraAnnotations.some(key => hasCuraAnnotation(item, key));
+      }));
+    const colourBrushObject = plateObjects.length === 1 ? plateObjects[0] : null;
+    const colourWithSupport = colourBrushObject && hasCuraAnnotation(colourBrushObject, "support_paint");
+    const colourLimit = curaRecipe?.bed.multi_model_colour_limit || (curaRecipe?.bed.colour_pair ? 2 : 0);
+    const colourSupportLimit = curaRecipe?.bed.multi_model_colour_support_limit || (curaRecipe?.bed.colour_pair_support ? 2 : 0);
+    const multiColourSupport = plateObjects.some(item => hasCuraAnnotation(item, "support_paint"));
+    const curaMultiModelColour = !!(plateObjects.length >= 2 && plateObjects.length <= colourLimit &&
+      curaRecipe.material === curaRecipe.material_2 && !curaVolumes.length &&
+      (!curaTower?.enabled || curaRecipe.bed.colour_pair_tower) &&
+      (!multiColourSupport || (plateObjects.length <= colourSupportLimit &&
+        (!curaTower?.enabled || curaRecipe.bed.colour_pair_support_tower) &&
+        plateObjects.every(item => item.support_paint?.regions?.length ||
+          (curaRecipe.bed.mixed_model_colour_support && !hasCuraAnnotation(item, "support_paint"))))) &&
+      plateObjects.some(item => item.colour_paint?.regions?.length) &&
+      plateObjects.every(item => (item.colour_paint?.regions?.length ||
+        (!hasCuraAnnotation(item, "colour_paint") &&
+          (curaRecipe.bed.colour_support_companions && item.support_paint?.regions?.length ||
+           curaRecipe.bed.colour_plain_companions && !item.paint_asset_id && !hasCuraAnnotation(item, "support_paint")))) &&
+        !["seam_paint", "fuzzy_skin_paint", "variable_layer_profile"]
+          .some(key => hasCuraAnnotation(item, key))));
+    const curaQueuedColour = curaMultiModelColour || !!(curaRecipe?.bed.tools === 2 && curaRecipe.bed.colour_brush &&
+      colourBrushObject?.colour_paint?.regions?.length && !curaVolumes.length &&
+      !["seam_paint", "fuzzy_skin_paint", "variable_layer_profile"].some(key => hasCuraAnnotation(colourBrushObject, key)) &&
+      (!curaTower?.enabled || curaRecipe.bed.colour_tower) &&
+      (!colourWithSupport || (colourBrushObject.support_paint?.regions?.length && curaRecipe.bed.colour_support &&
+        curaRecipe.material === curaRecipe.material_2 &&
+        (!curaTower?.enabled || curaRecipe.bed.colour_support_tower))));
+
+    const nozzleBrush = curaQueuedBrush && curaRecipe?.nozzle?.plain_only !== true;
+    const nozzleSeamAuto = !!curaRecipe?.nozzle && nozzleBrush && seamOnly && !curaVolumes.length;
+    const nozzleSupport = nozzleBrush && (nozzleSeamAuto || activeCuraSingleBrushes.includes("support"));
+    const plainNozzleControls = !!curaRecipe?.nozzle && !curaRecipe.nozzle.plain_only && plateObjects.length > 0 &&
+      plateObjects.length <= MAX_CURA_NOZZLE_MODELS && !curaVolumes.length && !curaTower?.enabled &&
+      !activeCuraSingleBrushes.length && plateObjects.every(item => !item.paint_asset_id &&
+        !otherCuraAnnotations.some(key => hasCuraAnnotation(item, key)));
+    const nozzlePaintAdhesion = !!curaRecipe?.nozzle && nozzleBrush && !curaVolumes.length;
+    const nozzleAdhesionAvailable = plainNozzleControls || nozzlePaintAdhesion;
+    const adhesion = curaAdhesion[plateId] || "skirt";
+    const autoSupports = !!curaAutoSupports[plateId];
+    const adaptiveLayers = !!curaAdaptiveLayers[plateId];
+    const adaptiveAvailable = plainNozzleControls && curaRecipe?.bed.object_walls === true &&
+      (curaRecipe.bed.tools ?? 1) === 1 && !flushSettings;
+    const supportStructure = curaSupportStructure[plateId] || "normal";
+    const treeSupports = supportStructure === "tree";
+    const manualSupportPaint = nozzlePaintAdhesion && !autoSupports &&
+      activeCuraSingleBrushes.length === 1 && activeCuraSingleBrushes[0] === "support" &&
+      supportRegions.length > 0 && supportRegions.every(region => region.slot === 0);
+    const manualTreeAvailable = manualSupportPaint && adhesion === "none";
+    const manualTree = treeSupports && manualTreeAvailable;
+    const manualRaftAvailable = manualSupportPaint && !treeSupports && curaRecipe?.bed.object_walls === true;
+    const manualRaft = adhesion === "raft" && manualRaftAvailable;
+    const raftAvailable = adaptiveAvailable || manualRaftAvailable;
+    const treeSupportAvailable = adaptiveAvailable || manualTreeAvailable;
+    const treeSupportBlocked = treeSupports && !treeSupportAvailable;
+    const buildplateSupports = curaSupportPlacement[plateId] === "buildplate";
+    const supportPlacementBlocked = buildplateSupports && !adaptiveAvailable;
+    const ironingType = curaIroning[plateId] || "no ironing";
+    const ironing = ironingType !== "no ironing";
+    const ironingBlocked = ironing && !adaptiveAvailable;
+    const seamPosition = curaSeamPosition[plateId] || "";
+    const seamPositionBlocked = !!seamPosition && !adaptiveAvailable;
+    const process = curaPlateProcess(curaProcess[plateId]);
+    const customProcess = Object.keys(process).length > 0;
+    const processBlocked = customProcess && !adaptiveAvailable;
+    const exterior = curaExteriorPatterns(curaExterior[plateId]);
+    const customExterior = Object.keys(exterior).length > 0;
+    const exteriorBlocked = customExterior && !adaptiveAvailable;
+    const sparseInfillPattern = curaSparseInfillPattern[plateId] || "";
+    const sparseInfillPatternBlocked = !!sparseInfillPattern && !adaptiveAvailable;
+    const spiralVase = !!curaSpiralVase[plateId];
+    const spiralAvailable = adaptiveAvailable && plateObjects.length === 1 && !autoSupports &&
+      adhesion === "skirt" && !adaptiveLayers && !treeSupports && !buildplateSupports && !ironing &&
+      !seamPosition && !sparseInfillPattern && !customExterior && !customProcess &&
+      !Object.keys(plateObjects[0].process_overrides || {}).length;
+    const spiralBlocked = spiralVase && !spiralAvailable;
+    const plateControls = spiralVase && spiralAvailable ? {adhesion: "skirt", auto_supports: false, spiral_vase: true} :
+      manualTree ? {adhesion: "none", auto_supports: false, support_structure: "tree"} :
+      manualRaft ? {adhesion: "raft", auto_supports: false} :
+      plainNozzleControls && (autoSupports || adhesion !== "skirt" ||
+      ((adaptiveLayers || treeSupports || buildplateSupports || ironing || seamPosition || sparseInfillPattern || customExterior || customProcess) && adaptiveAvailable)) ?
+      {adhesion, auto_supports: autoSupports, ...(adaptiveLayers && adaptiveAvailable ? {adaptive_layers: true} : {}),
+        ...(treeSupports && adaptiveAvailable ? {support_structure: "tree"} : {}),
+        ...(buildplateSupports && adaptiveAvailable ? {support_placement: "buildplate"} : {}),
+        ...(ironing && adaptiveAvailable ? {ironing_type: ironingType} : {}),
+        ...(seamPosition && adaptiveAvailable ? {seam_position: seamPosition} : {}),
+        ...(adaptiveAvailable ? {...exterior, ...process} : {}),
+        ...(sparseInfillPattern && adaptiveAvailable ? {sparse_infill_pattern: sparseInfillPattern} : {})} : null;
+    const modelAdhesion = !manualTree && !manualRaft && nozzlePaintAdhesion && ["brim", "none"].includes(adhesion) ? adhesion : null;
+    const objectSupportAvailable = plainNozzleControls && curaRecipe?.bed.object_walls === true &&
+      (curaRecipe.bed.tools ?? 1) === 1 && !flushSettings;
+    const objectWallAvailable = curaRecipe?.bed.object_walls === true && (curaRecipe.bed.tools ?? 1) === 1 &&
+      !curaRecipe.nozzle?.plain_only && !curaVolumes.length && !curaTower?.enabled &&
+      !flushSettings &&
+      plateObjects.every(item => !item.paint_asset_id &&
+        ![...otherCuraAnnotations, "support_paint", "seam_paint"].some(key => hasCuraAnnotation(item, key)));
+    const objectInfillAvailable = objectWallAvailable && !!curaRecipe?.nozzle;
+    const objectOverridesBlocked = plateObjects.some(item => Object.entries(item.process_overrides || {})
+      .some(([key, value]) => {
+        if (key === "fuzzy_skin") return !objectSupportAvailable || !["external", "disabled_fuzzy"].includes(value);
+        if (key === "enable_support") return !objectSupportAvailable || !["0", "1"].includes(value);
+        if (key === "wall_loops") return !objectWallAvailable || !Number.isInteger(value) || value < 1 || value > 12;
+        if (["top_shell_layers", "bottom_shell_layers"].includes(key)) {
+          return !objectInfillAvailable || !Number.isInteger(value) || value < 0 || value > 20;
+        }
+        if (key === "sparse_infill_density") {
+          return !objectInfillAvailable || !Number.isFinite(value) || (value !== 0 && (value < 1 || value > 100));
+        }
+        return true;
+      }));
+    const nozzleBlocked = !!curaRecipe?.nozzle && (!plateObjects.length || plateObjects.length > MAX_CURA_NOZZLE_MODELS || (curaVolumes.length > 0 && !(curaManualSupportCutter || curaAutomaticSupportCutter)) ||
+      !!curaTower?.enabled || (autoSupports && !nozzleSupport && !plainNozzleControls) ||
+      (adhesion !== "skirt" && !nozzleAdhesionAvailable) || (adhesion === "raft" && !raftAvailable) || plateObjects.some(item =>
+        (!nozzleBrush && (item.paint_asset_id || hasCuraAnnotation(item, "seam_paint") || hasCuraAnnotation(item, "support_paint"))) ||
+        item.modifier_volumes?.length || objectOverridesBlocked || Number(item.z_mm || 0) !== 0 ||
+        ["colour_paint", "fuzzy_skin_paint", "variable_layer_profile"]
+          .some(key => hasCuraAnnotation(item, key))));
+    const adaptiveBlocked = adaptiveLayers && !adaptiveAvailable;
+    const curaQueuedSlice = !!curaRecipe?.bed.offline_queue_available && !nozzleBlocked && !adaptiveBlocked && !spiralBlocked &&
+      curaVolumesFitScope && !objectOverridesBlocked && !treeSupportBlocked && !supportPlacementBlocked && !ironingBlocked && !seamPositionBlocked && !sparseInfillPatternBlocked && !exteriorBlocked && !processBlocked && (!curaTower?.enabled || curaRecipe.bed.tools === 2) &&
+      (curaQueuedBrush || curaMultiModelBrush || curaQueuedColour || plateObjects.every(item => !item.paint_asset_id &&
+        ![...otherCuraAnnotations, "support_paint", "seam_paint"].some(key => hasCuraAnnotation(item, key))));
+
+    return {curaVolumesFitScope, curaNegativeVolumes, curaInfillVolume,
+      curaBrushInfill, curaSeamCutters, curaManualSupportCutter, curaAutomaticSupportCutter, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice, nozzleBlocked, plateControls, spiralVase, spiralAvailable, spiralBlocked, plainNozzleControls, nozzleAdhesionAvailable, raftAvailable, modelAdhesion, nozzleSeamAuto, objectWallAvailable, objectInfillAvailable, objectSupportAvailable, adaptiveAvailable, adaptiveBlocked, treeSupportAvailable, treeSupportBlocked, supportPlacementBlocked, ironingBlocked, seamPositionBlocked, sparseInfillPatternBlocked, exteriorBlocked, processBlocked, objectOverridesBlocked};
+  }
+
+  const {curaQueuedSlice, curaAutomaticSupportCutter, nozzleBlocked, spiralVase, spiralAvailable, spiralBlocked, plainNozzleControls, nozzleAdhesionAvailable, raftAvailable, nozzleSeamAuto, objectWallAvailable, objectInfillAvailable, objectSupportAvailable, adaptiveAvailable, adaptiveBlocked, treeSupportAvailable, treeSupportBlocked, supportPlacementBlocked, ironingBlocked, seamPositionBlocked, sparseInfillPatternBlocked, exteriorBlocked, processBlocked, objectOverridesBlocked} = curaPlateAdmission(plateObjects, activePlate?.volumes || [], curaTower);
+
+  async function prepareCuraPlate(plate, plateObjects, {queueRequired = false} = {}) {
+    const volumes = plate.volumes || [];
+    const curaTower = curaTowers[plate.id];
+    const {curaVolumesFitScope, curaNegativeVolumes: negativeVolumes, curaInfillVolume: infillVolume,
+      curaBrushInfill, curaSeamCutters, curaManualSupportCutter, curaAutomaticSupportCutter, curaMultiModelBrush, curaMultiModelColour, curaQueuedSlice, nozzleBlocked, spiralBlocked, plateControls, modelAdhesion, nozzleSeamAuto, objectOverridesBlocked, adaptiveBlocked, treeSupportBlocked, supportPlacementBlocked, ironingBlocked, seamPositionBlocked, sparseInfillPatternBlocked, exteriorBlocked, processBlocked} = curaPlateAdmission(plateObjects, volumes, curaTower, plate.id);
+    if (objectOverridesBlocked) {
+      throw new Error("Reset unsupported object settings or return to a qualifying plain single-tool Cura plate.");
+    }
+    if (processBlocked) {
+      throw new Error("Clear the custom Cura plate process values or use a qualifying plain single-tool plate.");
+    }
+    if (exteriorBlocked) {
+      throw new Error("Choose Profile default for the exterior surface patterns to slice this Cura configuration.");
+    }
+    if (sparseInfillPatternBlocked) {
+      throw new Error("Choose Profile default for sparse infill pattern to slice this Cura configuration.");
+    }
+    if (seamPositionBlocked) {
+      throw new Error("Choose Profile default for seam position to slice this Cura configuration.");
+    }
+    if (ironingBlocked) {
+      throw new Error("Turn off ironing to slice this Cura configuration.");
+    }
+    if (supportPlacementBlocked) {
+      throw new Error("Choose Everywhere support placement to slice this Cura configuration.");
+    }
+    if (treeSupportBlocked) {
+      throw new Error("Choose Normal support structure to slice this Cura configuration.");
+    }
+    if (spiralBlocked) {
+      throw new Error("Spiral vase needs one plain model, default skirt, and no other Cura plate or object overrides.");
+    }
+    if (adaptiveBlocked) {
+      throw new Error("Turn off automatic adaptive layers to slice this Cura configuration.");
+    }
+    if (nozzleBlocked) {
+      throw new Error(curaRecipe?.nozzle?.plain_only
+        ? "This signed Cura nozzle is qualified for up to two plain models with default adhesion. Your other edits are unchanged."
+        : "This signed Cura nozzle is qualified for two plain models or one with seam paint, support paint or both. A qualified manual support plate can also use one disjoint negative box or cylinder. Return adhesion to Skirt and disable automatic supports if they are blocking another edit.");
+    }
+    if (!plateObjects.length || plateObjects.length > 12) {
+      throw new Error("Cura preview supports one to twelve saved STL models on the active plate.");
+    }
+    if (curaRecipe.bed.tools === 2 && infillVolume &&
+        plateObjects.some(item => hasCuraAnnotation(item, "colour_paint"))) {
+      throw new Error("Regional infill is not qualified with Cura colour paint. Remove the infill modifier or use another slicer.");
+    }
+    if (queueRequired && !curaQueuedSlice) {
+      throw new Error("This Cura plate is not qualified for a private draft.");
+    }
+    if (volumes.some(volume => Object.hasOwn(volume.settings || {}, "wall_loops"))) {
+      throw new Error("Cura does not support regional wall loops. Its volume roles add interior walls instead. Remove the wall override to slice this plate in Cura.");
+    }
+    if (!curaVolumesFitScope) {
+      throw new Error("Use one model and up to two negative cutters qualified for the selected Cura profiles. Rounded cutters with infill need a signed profile that qualifies the combination. Rounded cutters with seam paint, with or without infill, need separate signed qualification.");
+    }
+    const brushModes = ["seam", "support", "colour"].filter(mode =>
+      plateObjects.some(item => hasCuraAnnotation(item, mode + "_paint")));
+    const colourBrush = brushModes.includes("colour");
+    const colourSupport = colourBrush && brushModes.includes("support") && brushModes.length === 2;
+    const brushMode = colourSupport ? "colour+support" : brushModes.join("+");
+    const qualifiedBrush = colourBrush
+      ? curaRecipe.bed.colour_brush && (brushMode === "colour" || (colourSupport && curaRecipe.bed.colour_support))
+      : brushModes.every(mode => curaRecipe.bed.brush_modes?.includes(mode));
+    if (colourBrush && plateObjects.length > 1 && curaRecipe.bed.colour_pair && !curaMultiModelColour) {
+      throw new Error("Use the same signed material on both tools and no modifiers. Adding support paint requires a qualified plate, whose support masks must match the signed profile. Towers also require the signed combination.");
+    }
+    if (brushMode && !curaMultiModelBrush && !curaMultiModelColour && (plateObjects.length !== 1 || (volumes.length && !(!colourBrush && (curaBrushInfill || curaSeamCutters || curaManualSupportCutter || curaAutomaticSupportCutter))) || !qualifiedBrush ||
+        !brushModes.every(mode => plateObjects[0][mode + "_paint"]?.regions?.length))) {
+      throw new Error("This Cura combination isn't qualified for the selected printer. Use a qualified seam or support plate, with the models separated. Qualified seam and support paint can share one infill modifier; qualified support paint can use one negative box or cylinder away from the painted surface. Use enforcers with automatic supports off, or blockers with automatic supports on.");
+    }
+    if (colourSupport && curaRecipe.material !== curaRecipe.material_2) {
+      throw new Error("To combine Cura colour and support paint, choose the same signed material profile for both tools.");
+    }
+    if (colourSupport && curaTower?.enabled && !(plateObjects.length > 1
+      ? curaRecipe.bed.colour_pair_support_tower : curaRecipe.bed.colour_support_tower)) {
+      throw new Error("This Cura profile does not qualify for colour, support paint and a prime tower together.");
+    }
+    const swatchRows = colourBrush ? plateObjects.map(model => ({
+      instance_id: model.instance_id, swatches: curaPaintedSwatches(model, curaSwatchAssignments),
+    })) : [];
+    if (swatchRows.some(({swatches}, i) => {
+      if (curaMultiModelColour && curaRecipe.bed.colour_plain_companions &&
+          !hasCuraAnnotation(plateObjects[i], "colour_paint")) return swatches.length !== 0;
+      return swatches.some(entry => entry.tool !== 0 && entry.tool !== 1) ||
+        !swatches.some(entry => entry.tool === 1);
+    })) {
+      throw new Error("Assign each painted swatch to T0 or T1, with a T1 region on each painted model. T0 prints the base.");
+    }
+    const swatches = curaMultiModelColour ? swatchRows : swatchRows[0]?.swatches || [];
+    if (colourBrush && curaTower?.enabled && !curaRecipe.bed.colour_tower) {
+      throw new Error("Turn off the prime tower to preview Cura colour paint. That combination isn't qualified yet.");
+    }
+    if (flushSettings) {
+      throw new Error("Clear directional flushing before slicing. Native prime-tower controls are separate.");
+    }
+    if (plateObjects.some(item => Number(item.z_mm || 0) !== 0 || item.paint_asset_id ||
+          item.modifier_volumes?.some(volume => volume.coordinate_space !== "world" ||
+            !volumes.some(region => region.id === volume.id)) ||
+          ["fuzzy_skin_paint", "variable_layer_profile"].some(key => hasCuraAnnotation(item, key)))) {
+      throw new Error("Cura preview does not support fuzzy paint, per-model layer bands, local modifiers, or elevated models.");
+    } else if (brushMode && String(plateObjects[0].asset_id).startsWith("local:")) {
+      throw new Error("Save the source model to Files before previewing Cura brush paint.");
+    }
+    const dual = curaRecipe.bed.tools === 2;
+    const assignments = plateObjects.map(item => ({instance_id: item.instance_id, tool: curaModelTools[item.instance_id]}));
+    if (dual && !colourBrush && assignments.some(row => row.tool !== 0 && row.tool !== 1)) {
+      throw new Error("Assign every Cura model to T0 or T1.");
+    }
+    const bothTools = assignments.some(row => row.tool === 0) && assignments.some(row => row.tool === 1);
+    const standby = curaToolStandby(curaStandby[plate.id]);
+    if (standby && (!dual || curaRecipe.bed.tool_standby !== true || (!colourBrush && !bothTools))) {
+      throw new Error("Cura standby needs both signed tools in use. Clear both standby fields or assign both tools.");
+    }
+    if (curaTower?.enabled && !colourBrush && !bothTools) {
+      throw new Error("Use both Cura tools or turn off the prime tower.");
+    }
+    if (curaTower?.enabled && (!dual || !curaTowerWidth || !curaTower.position)) {
+      throw new Error("Place the Cura prime tower on a clear area of the build plate.");
+    }
+    if (!dual && new Set(plateObjects.map(item => item.material_slot?.slot_id).filter(Boolean)).size > 1) {
+      throw new Error("Choose one material for all models before using Cura preview.");
+    }
+    const brush = brushMode ? {mode: brushMode,
+      auto_supports: (nozzleSeamAuto || brushModes.includes("support")) && !!curaAutoSupports[plate.id],
+      ...(colourBrush ? {swatches} : {})} : null;
+    const models = volumes.length ? plateObjects.map(({modifier_volumes, ...model}) => model) : plateObjects;
+    const printableModels = brushMode
+      ? (await separatePaintedPlates([{objects: models}], {force: true}))[0].objects
+      : models;
+    const draft = {plate_label: plate.name.trim() || "Plate 1",
+      plate_objects: printableModels, ...(volumes.length ? {plate_volumes: volumes} : {}),
+      ...(brush ? {brush} : {}),
+      ...(plateControls ? {plate_controls: plateControls} : {}),
+      ...(modelAdhesion ? {model_adhesion: modelAdhesion} : {}),
+      ...(dual && !colourBrush ? {tool_assignments: assignments} : {}),
+      ...(curaTower?.enabled ? {prime_tower: curaTower.position} : {}),
+      ...(standby ? {tool_standby: standby} : {})};
+    return {draft, negativeVolumes, infillVolume, dual, colourBrush};
+  }
+
+  function curaBatchIdentity() {
+    const {version, machine, quality, material, material_2, sourceReceipt} = curaRecipe;
+    return {engine: "cura", printer_id: form.printer_id, source_receipt: sourceReceipt,
+      cura_selection: {version, machine, quality, material, ...(material_2 ? {material_2} : {}),
+        ...curaNozzleFields(curaRecipe)}};
+  }
+
+  function isCuraJobReply(job) {
+    return job?.engine === "cura" && job.engine_version === curaRecipe.version
+      && typeof job.id === "string" && job.id.length > 0;
+  }
+
+  function unconfirmedCuraSave() {
+    setShowDrafts(true);
+    return new Error("MakerVault could not confirm the Cura draft save. Refresh Saved drafts before retrying.");
+  }
+
+  async function submitCuraPlates({start}) {
+    if (!curaRecipe?.bed.offline_queue_available || !canPrepare || busy) return;
+    const plates = projectPlates.filter(plate => plate.objects.length || plate.volumes?.length);
+    if (!plates.length || !form.printer_id) {
+      setError("Choose an owned printer and add at least one saved model to slice with Cura.");
+      return;
+    }
+    setError("");
+    setNotice("Checking every Cura plate before saving…");
+    setBusy(true);
+    try {
+      const prepared = [];
+      for (const plate of plates) {
+        try {
+          const {draft} = await prepareCuraPlate(plate, hydratePlateObjects(plate), {queueRequired: true});
+          prepared.push(draft);
+        } catch (error) {
+          throw new Error(plate.name + ": " + error.message);
+        }
+      }
+      const result = await apiFetch("/api/printing/slicer/jobs/", {
+        method: "POST", body: {...curaBatchIdentity(), plates: prepared, start},
+      });
+      if (!Array.isArray(result?.jobs) || result.jobs.length !== prepared.length ||
+          !result.jobs.every(isCuraJobReply) || new Set(result.jobs.map(job => job.id)).size !== prepared.length ||
+          result.slicing_requested !== start || !Number.isInteger(result.dispatched) ||
+          result.dispatched < 0 || result.dispatched > prepared.length || (!start && result.dispatched !== 0)) {
+        throw unconfirmedCuraSave();
+      }
+      setJobs(current => [...result.jobs, ...current]);
+      awaitingSlicePreviewRef.current = null;
+      setPreviewJobId(null);
+      setShowDrafts(true);
+      const count = result.jobs.length;
+      setNotice(!start ? count + " Cura plates saved as separate private drafts. Nothing was sliced."
+        : result.dispatched === count ? count + " Cura plates queued to the private G-code Library."
+        : "The worker queue did not accept every plate. Check the saved entries before retrying any draft.");
+    } catch (error) {
+      setNotice("");
+      setError(error.message || "Could not prepare the Cura plates.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function slicePreparedCura({draftOnly = false} = {}) {
+    if (!curaRecipe || !canPrepare || busy) return;
+    setError("");
+    setNotice(draftOnly ? "Saving the active Cura plate…" :
+      curaQueuedSlice ? "Preparing the active plate for slicing…" : "Preparing the active plate for Cura preview…");
+    setBusy(true);
+    try {
+      const {draft, negativeVolumes, infillVolume, dual, colourBrush} =
+        await prepareCuraPlate(activePlate, plateObjects, {queueRequired: draftOnly});
+      if (curaQueuedSlice) {
+        if (!form.printer_id) throw new Error("Choose an owned printer for the private Cura Library record.");
+        const saved = await apiFetch("/api/printing/slicer/jobs/", {
+          method: "POST", body: {...curaBatchIdentity(), ...draft},
+        });
+        const job = saved?.job;
+        if (!isCuraJobReply(job) || job.status !== "draft") throw unconfirmedCuraSave();
+        setJobs(current => [job, ...current]);
+        if (draftOnly) {
+          setShowDrafts(true);
+          setNotice("Active Cura plate saved as a private draft. No slicing or printer command was run.");
+          return;
+        }
+        try {
+          const queued = await apiFetch("/api/printing/slicer/jobs/" + job.id + "/start/", {method: "POST", body: {}});
+          if (queued?.queued !== true || !isCuraJobReply(queued.job) || queued.job.id !== job.id) {
+            throw new Error("Refresh Saved drafts to check its status before retrying.");
+          }
+          setJobs(current => current.map(entry => entry.id === job.id ? queued.job : entry));
+          awaitingSlicePreviewRef.current = job.id;
+          setPreviewJobId(null);
+          setNotice("Cura slice queued. It will save to the private G-code Library.");
+        } catch (err) {
+          throw new Error("Cura draft saved, but slicing was not confirmed: " + (err.message || "Queue unavailable."));
+        } finally {
+          setShowDrafts(true);
+        }
+        return;
+      }
+      const result = await apiFetch("/api/printing/slicer/cura-preview/", {
+        method: "POST", body: {...curaBatchIdentity().cura_selection, plate_objects: draft.plate_objects,
+          ...(curaRecipe.nozzle || draft.tool_standby ? {source_receipt: curaRecipe.sourceReceipt} : {}),
+          ...(draft.tool_standby ? {tool_standby: draft.tool_standby} : {}),
+          ...(negativeVolumes.length ? {negative_volumes: negativeVolumes} : {}),
+          ...(infillVolume ? {infill_volume: infillVolume} : {}),
+          ...(draft.brush ? {brush: draft.brush} : {}),
+          ...(draft.plate_controls ? {plate_controls: draft.plate_controls} : {}),
+          ...(draft.model_adhesion ? {model_adhesion: draft.model_adhesion} : {}),
+          ...(dual && !colourBrush ? {tool_assignments: draft.tool_assignments} : {}),
+          ...(draft.prime_tower ? {prime_tower: draft.prime_tower} : {})},
+      });
+      if (result.preview_only !== true || result.engine !== "cura" || !Array.isArray(result.preview?.segments)) {
+        throw new Error("Unexpected Cura plate preview result.");
+      }
+      setNotice("");
+      if (curaRecipe.nozzle && (result.source_receipt !== curaRecipe.sourceReceipt ||
+          !sameCuraNozzle(result.preview.cura_nozzle, curaRecipe.nozzle))) {
+        throw new Error("The Cura preview did not retain the selected signed nozzle.");
+      }
+      if (draft.plate_controls && (result.preview.cura_plate_controls?.adhesion !== draft.plate_controls.adhesion ||
+          result.preview.cura_plate_controls?.auto_supports !== draft.plate_controls.auto_supports ||
+          result.preview.cura_plate_controls?.adaptive_layers !== draft.plate_controls.adaptive_layers ||
+          result.preview.cura_plate_controls?.spiral_vase !== draft.plate_controls.spiral_vase ||
+          result.preview.cura_plate_controls?.support_structure !== draft.plate_controls.support_structure ||
+          result.preview.cura_plate_controls?.support_placement !== draft.plate_controls.support_placement ||
+          result.preview.cura_plate_controls?.ironing_type !== draft.plate_controls.ironing_type ||
+          result.preview.cura_plate_controls?.seam_position !== draft.plate_controls.seam_position ||
+          result.preview.cura_plate_controls?.sparse_infill_pattern !== draft.plate_controls.sparse_infill_pattern ||
+          [...Object.keys(CURA_EXTERIOR_SURFACES), ...Object.keys(CURA_PLATE_PROCESS)]
+            .some(key => result.preview.cura_plate_controls?.[key] !== draft.plate_controls[key]))) {
+        throw new Error("The Cura preview did not retain the selected plate settings.");
+      }
+      if (draft.tool_standby && (result.source_receipt !== curaRecipe.sourceReceipt ||
+          JSON.stringify(result.preview.cura_tool_standby) !== JSON.stringify(draft.tool_standby))) {
+        throw new Error("The Cura preview did not confirm the selected standby temperatures.");
+      }
+      if (draft.model_adhesion && result.preview.cura_model_adhesion !== draft.model_adhesion) {
+        throw new Error("The Cura preview did not retain the selected model adhesion.");
+      }
+      setCuraPreview(result.preview);
+      setProfileModal("cura-preview");
+    } catch (err) {
+      setNotice("");
+      setError(err.message || "Could not slice the prepared Cura plate.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function exportCuraProject(name) {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const plates = await separatePaintedPlates(projectPlates.map(plate => ({
+        id: plate.id, name: plate.name, objects: plate.objects, volumes: plate.volumes || [],
+      })));
+      const recipe = captureCuraProjectRecipe(projectPlates, curaRecipe,
+        {tools: curaModelTools, swatches: curaSwatchAssignments, supports: curaAutoSupports, supportStructure: curaSupportStructure, supportPlacement: curaSupportPlacement, ironing: curaIroning, seamPosition: curaSeamPosition, sparseInfillPattern: curaSparseInfillPattern, exterior: curaExterior, process: curaProcess, adaptive: curaAdaptiveLayers, spiral: curaSpiralVase, towers: curaTowers, adhesion: curaAdhesion, standby: curaStandby},
+        openedCuraProject?.recipe);
+      const archive = await apiFetch("/api/printing/slicer/projects/export-cura/", {
+        method: "POST", responseType: "blob", compressJson: true,
+        body: {project_name: name, active_plate_id: activePlateId, plates,
+          build_volume_mm: curaRecipe?.bed.size_mm || openedCuraProject?.size || displayedPlate?.size_mm || [220, 220],
+          cura_project: recipe},
+      });
+      const filename = projectFilename(name);
+      const url = URL.createObjectURL(archive);
+      try {
+        const link = document.createElement("a");
+        link.href = url; link.download = filename;
+        document.body.appendChild(link); link.click(); link.remove();
+      } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+      setProjectName(name);
+      setNotice("Downloaded " + filename + " with all Cura plates. No jobs were queued.");
+    } catch (error) {
+      setError(error.message || "Could not export the Cura project.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function saveDraft(mode = "draft", namedProject = null) {
     if (busy || loading || !canPrepare) return;
+    if (curaRecipe || form.engine === "cura") {
+      if (mode === "project" || mode === "export-project") {
+        await exportCuraProject(namedProject || projectName);
+        return;
+      }
+      setError("Choose the signed engine version and profiles, then use Save draft or Slice.");
+      return;
+    }
     const exportingProject=mode==="project"||mode==="export-project";
     const sliceNow = !["draft","project","export-project","native-material"].includes(mode);
     const prusaNativeOffline = form.engine==="prusaslicer" && prusaNativeTools !== null;
@@ -1407,7 +2297,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
   // Catalogue models come from the pinned upstream index, never a guessed
   // printer list. Changing manufacturer or engine invalidates old results.
   useEffect(() => {
-    if (profileModal !== "search" || !officialVendor || importKind === "filament")
+    if (profileModal !== "search" || !officialProfileVersion || !officialVendor || importKind === "filament")
       return undefined;
     let active = true;
     setOfficialModelsBusy(true);
@@ -1422,7 +2312,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       // The known physical printer is a suggestion only. Match against
       // actual upstream catalogue entries rather than constructing a name.
       // Operators can still choose All models or any other real model.
-      setOfficialModel(suggestOfficialModel(selectedPrinter, models));
+      const nativeModel = form.engine === "cura" ? profiles.find(p => p.id === form.printer_profile_id)?.name : "";
+      setOfficialModel(models.includes(nativeModel) ? nativeModel : suggestOfficialModel(selectedPrinter, models));
     }).catch(err => {
       if (active) {
         setOfficialModels([]);
@@ -1432,9 +2323,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     }).finally(() => { if (active) setOfficialModelsBusy(false); });
     return () => { active = false; };
   }, [profileModal, officialVendor, officialProfileVersion, form.engine, importKind,
-      selectedPrinter?.id, selectedPrinter?.model, selectedPrinter?.name]);
+      selectedPrinter?.id, selectedPrinter?.model, selectedPrinter?.name, form.printer_profile_id]);
   useEffect(() => {
-    if (profileModal !== "search" || importKind !== "filament") {
+    if (profileModal !== "search" || !officialProfileVersion || importKind !== "filament") {
       setOfficialBrands([]);setOfficialBrand("");return undefined;
     }
     let active = true;
@@ -1445,8 +2336,17 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     return ()=>{active=false;};
   },[profileModal,form.engine,officialVendor,officialProfileVersion,importKind]);
 
+  const officialSearchRequest = useRef(null);
+  useEffect(() => () => {
+    officialSearchRequest.current?.abort();
+    officialSearchRequest.current = null;
+  }, [profileModal, form.engine, officialProfileVersion]);
+
   async function searchOfficialProfiles(event) {
     event.preventDefault();
+    officialSearchRequest.current?.abort();
+    const controller = new AbortController();
+    officialSearchRequest.current = controller;
     setOfficialError(""); setOfficialResults(null); setOfficialBusy(true);
     try {
       // A typed model search bypasses the catalogue model selection and
@@ -1463,13 +2363,15 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       }
       if (importKind!=="filament" && !officialManualModel.trim() && officialModel)
         params.set("model", officialModel);
-      const result = await apiFetch("/api/printing/slicer/official-profiles/?" + params.toString());
+      const result = await apiFetch("/api/printing/slicer/official-profiles/?" + params.toString(), {signal: controller.signal});
+      if (controller.signal.aborted) return;
+      if (!Array.isArray(result?.profiles)) throw new Error("The official profile catalogue returned an unreadable response. Try the search again.");
       setOfficialResults(result);
       setOfficialSearchParams(params.toString());
     } catch (err) {
-      setOfficialError(err.message || "Official profile search is unavailable. You can still import a local file.");
+      if (!controller.signal.aborted) setOfficialError(err.message || "Official profile search is unavailable.");
     } finally {
-      setOfficialBusy(false);
+      if (officialSearchRequest.current === controller || !officialSearchRequest.current) setOfficialBusy(false);
     }
   }
 
@@ -1484,6 +2386,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       const params = new URLSearchParams(officialSearchParams);
       params.set("page", String(page));
       const result = await apiFetch("/api/printing/slicer/official-profiles/?" + params.toString());
+      if (!Array.isArray(result?.profiles)) throw new Error("The official profile catalogue returned an unreadable response. Try the search again.");
       setOfficialResults(result);
     } catch (err) {
       setOfficialError(err.message || "Could not load that page of official presets.");
@@ -1518,6 +2421,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           kind: importKind, vendor: candidate.vendor || officialVendor, engine: form.engine,
           engine_version: form.engine_version,
           name: candidate.name, sub_path: candidate.sub_path,
+          ...(form.engine === "cura" ? {source_receipt: candidate.source_receipt} : {}),
         },
       });
       let imported = result.profile;
@@ -1536,7 +2440,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       // catalogue rather than hiding those newly imported parent presets.
       const loaded = await apiFetch("/api/printing/slicer/profiles/");
       setProfiles(loaded.profiles || []);
-      void cacheImportedPrinterArtwork(imported);
+      if (imported.engine !== "cura") void cacheImportedPrinterArtwork(imported);
       setForm(current => ({
         ...current, engine: imported.engine, engine_version: result.engine_version,
         [imported.kind + "_profile_id"]: imported.id,
@@ -1721,7 +2625,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     // All Prusa native printer, filament and process presets are discoverable.
     // Preserve the requested type instead of silently reopening printer search.
     setImportKind(kind);
-    setOfficialManualModel(defaultOfficialModelFilter(kind, selectedPrinter));
+    setOfficialManualModel(defaultOfficialModelFilter(kind, form.engine === "cura" ? null : selectedPrinter));
     setOfficialVendor("");
     // Open immediately: network catalogue/status discovery must never make the
     // profile-search button appear inert on a slow or unreachable installer.
@@ -1736,7 +2640,10 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     // The engine catalogue is already loaded and kept current by lifecycle
     // notifications. Avoid a second installer-status round trip on every click.
     // Only query the installer if no verified active version is cached.
-    let targetVersion = engines.find(row => row.key === form.engine && row.available)?.installed_version;
+    let targetVersion = form.engine === "cura"
+      ? ((curaEngine?.cura_installed_versions || []).includes(form.engine_version) ? form.engine_version
+        : curaEngine?.cura_selected_version || curaEngine?.cura_installed_versions?.[0])
+      : engines.find(row => row.key === form.engine && row.available)?.installed_version;
     if (!targetVersion) {
       try {
         const inventory = await apiFetch("/api/printing/slicer/engines/operations/");
@@ -1745,8 +2652,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         else {
           const catalogue = await apiFetch("/api/printing/slicer/engines/");
           setEngines(catalogue.engines || []);
-          targetVersion = catalogue.engines?.find(row =>
-            row.key === form.engine && row.available)?.installed_version;
+          const row = catalogue.engines?.find(row => row.key === form.engine);
+          targetVersion = form.engine === "cura" ? row?.cura_selected_version || row?.cura_installed_versions?.[0]
+            : row?.available ? row.installed_version : "";
         }
         if (!targetVersion) throw new Error("No active installed version. Install or switch this engine first.");
       } catch (err) {
@@ -1911,7 +2819,8 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     {editorOpen ? <SlicerPrepareWorkspace key={workspaceEpoch}
       plateLabel={plateLabel} onPlateLabelChange={setPlateLabel}
       plates={projectPlates} activePlateId={activePlateId}
-      primeTower={primeTower} onPrimeTowerChange={setPrimeTower}
+      primeTower={curaRecipe ? (curaTower?.enabled ? curaTower.position : null) : primeTower}
+      onPrimeTowerChange={curaRecipe ? setCuraTowerPosition : setPrimeTower}
       onChoosePlate={chooseProjectPlate} onAddPlate={addProjectPlate} onRemovePlate={removeProjectPlate}
        onMoveModelsToPlate={moveProjectModels}
       objects={plateObjects} plateVolumes={activePlate?.volumes || []}
@@ -1922,11 +2831,13 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       onPrimaryChange={id => update("input_asset_id", String(id))}
       onFilesUploaded={onFilesUploaded} defaultColor={selectedSpoolHex}
       onManualColorChange={instanceId => manuallyColouredModels.current.add(instanceId)}
-      plateType={form.plate} allowBundledArtwork={!customBed.enabled}
+      plateType={form.plate} allowBundledArtwork={!customBed.enabled && !curaRecipe && !openedCuraProject}
       plate={displayedPlate}
       canEdit={canPrepare} busy={busy || loading} error={error} notice={notice}
-      engine={form.engine + " " + form.engine_version} printer={selectedPrinter?.name}
-      printerDetails={selectedPrinter} nozzleMm={form.nozzle_mm} plateType={form.plate}
+      engine={curaRecipe ? "cura " + curaRecipe.version : form.engine + " " + form.engine_version}
+      printer={curaRecipe?.printerLabel || selectedPrinter?.name}
+      printerCatalogueImage={curaPrinterCover}
+      printerDetails={curaRecipe ? null : selectedPrinter} nozzleMm={curaRecipe ? (curaRecipe.nozzle?.diameter_mm ?? "0.40") : form.nozzle_mm} plateType={form.plate}
       printerId={form.printer_id}
       nativeToolTopology={nativePlate?.id === form.printer_profile_id ? nativePlate?.plate?.native_tool_topology : null}
       onOpenDevice={onOpenDevice}
@@ -1943,7 +2854,18 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       onChangeProfiles={() => setProfileModal("change")}
       selectedPlateType={ORCA_PLATE_TYPES.find(([id]) => id === form.plate)?.[1] || "Native / profile default"}
       workerConfigured={workerConfigured && engines.some(engine => engine.key === form.engine && engine.available)}
-      engineCapabilities={engines.find(item => item.key === form.engine)?.feature_capabilities?.[form.engine_version] || engines.find(item => item.key === form.engine)?.feature_capabilities?.default || {}}
+      engineCapabilities={curaRecipe
+        ? {
+            ...Object.fromEntries((curaRecipe.bed.brush_modes || (curaRecipe.bed.colour_support ? ["support"] : [])).map(mode =>
+              [mode + "_paint", {status: curaRecipe.bed.offline_queue_available ? "verified" : "test_only",
+                reason: "Available for supported Cura plate combinations."}])),
+            ...(curaRecipe.bed.colour_brush ? {colour_paint: {status: curaRecipe.bed.offline_queue_available ? "verified" : "test_only",
+              reason: "Available for supported Cura T0/T1 plate combinations."}} : {}),
+            fuzzy_skin_paint: {status: "unsupported", reason: "Cura cannot texture only the painted surface without changing other walls."},
+            variable_layer_profile: {status: "unsupported", reason: "Cura uses one layer schedule for the plate and cannot follow per-model layer bands."},
+          }
+        : (engines.find(item => item.key === form.engine)?.feature_capabilities?.[form.engine_version] ||
+           engines.find(item => item.key === form.engine)?.feature_capabilities?.default || {})}
       anycubicTowerFlushQualified={engines.some(item =>
         item.key==="anycubicslicernext" && item.installed_version===form.engine_version &&
         item.native_tower_flush_reviewed===true)}
@@ -2011,10 +2933,58 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         }
       }}
       onSaveCustomProcessProfile={saveInteractiveProcessProfile}
-      onBackToSetup={() => setEditorOpen(false)} onSaveDraft={() => saveDraft("draft")}
-      onSaveProject={()=>openProjectNameDialog("project")} onExportProject={()=>openProjectNameDialog("export-project")} onSliceAll={() => saveDraft("all")}
+      curaProjectPending={!curaRecipe && form.engine === "cura"}
+      onResumeCuraDraft={!curaRecipe && form.engine === "cura" && openedCuraDraft.current ? resumeSignedCuraDraft : undefined}
+      curaPreviewMode={curaRecipe ? {version: curaRecipe.version, printer: curaRecipe.printerLabel,
+        tools: curaRecipe.bed.tools ?? 1, material: curaRecipe.material, material2: curaRecipe.material_2,
+        standbyAvailable: curaRecipe.bed.tool_standby === true, standby: curaStandby[activePlateId],
+        towerWidth: curaTowerWidth, towerEnabled: !!curaTower?.enabled, towerPosition: curaTower?.position,
+        nozzle: curaRecipe.nozzle, nozzleBlocked, objectWallAvailable, objectInfillAvailable, objectSupportAvailable, objectOverridesBlocked, plainNozzleControls, nozzleAdhesionAvailable, nozzleSeamAuto, raftAvailable, adhesion: curaAdhesion[activePlateId] || "skirt",
+        queueAvailable: curaQueuedSlice, batchAvailable: curaRecipe.bed.offline_queue_available, qualityLabel: curaRecipe.qualityLabel, materialLabel: curaRecipe.materialLabel,
+        material2Label: curaRecipe.material2Label, brushModes: curaRecipe.bed.brush_modes || (curaRecipe.bed.colour_support ? ["support"] : []),
+        spiralVase, spiralAvailable, spiralBlocked, automaticSupportCutter: curaAutomaticSupportCutter,
+        autoSupports: !!curaAutoSupports[activePlateId], adaptiveLayers: !!curaAdaptiveLayers[activePlateId],
+        adaptiveAvailable, adaptiveBlocked, treeSupportAvailable, treeSupportBlocked, supportPlacementBlocked, ironingBlocked, seamPositionBlocked, sparseInfillPatternBlocked, exteriorBlocked, processBlocked,
+        exterior: curaExterior[activePlateId] || {}, processDefaults: curaRecipe.processDefaults, process: curaProcess[activePlateId] || {},
+        sparseInfillPattern: curaSparseInfillPattern[activePlateId] || "", seamPosition: curaSeamPosition[activePlateId] || "", ironingType: curaIroning[activePlateId] || "no ironing", supportPlacement: curaSupportPlacement[activePlateId] || "everywhere", supportStructure: curaSupportStructure[activePlateId] || "normal", colourBrush: !!curaRecipe.bed.colour_brush,
+        colourTower: !!curaRecipe.bed.colour_tower, multiModelColourLimit: curaRecipe.bed.multi_model_colour_limit || (curaRecipe.bed.colour_pair ? 2 : 0),
+        multiModelColourTower: !!curaRecipe.bed.colour_pair_tower,
+        mixedModelColourSupport: !!curaRecipe.bed.mixed_model_colour_support,
+        colourPlainCompanions: !!curaRecipe.bed.colour_plain_companions,
+        colourSupportCompanions: !!curaRecipe.bed.colour_support_companions,
+        multiModelColourSupportLimit: curaRecipe.bed.multi_model_colour_support_limit || (curaRecipe.bed.colour_pair_support ? 2 : 0),
+        colourSupportTower: !!curaRecipe.bed.colour_support_tower,
+        colourPairSupportTower: !!curaRecipe.bed.colour_pair_support_tower,
+        multiModelBrushLimit: curaRecipe.bed.multi_model_brush_limit || 0, twoModelBrush: !!curaRecipe.bed.two_model_brush} : null}
+      curaSwatchAssignments={curaSwatchAssignments}
+      onCuraSwatchAssignment={(model, slot, tool) => {
+        const key = curaSwatchKey(model, slot);
+        if (key) setCuraSwatchAssignments(current => ({...current, [key]: tool}));
+      }}
+      onCuraAutoSupports={enabled => setCuraAutoSupports(current => ({...current, [activePlateId]: enabled}))}
+      onCuraSupportStructure={structure => setCuraSupportStructure(current => ({...current, [activePlateId]: structure}))}
+      onCuraSupportPlacement={placement => setCuraSupportPlacement(current => ({...current, [activePlateId]: placement}))}
+      onCuraProcess={(key, value) => setCuraProcess(current => ({...current,
+        [activePlateId]: {...current[activePlateId], [key]: value}}))}
+      onCuraExterior={(surface, pattern) => setCuraExterior(current => ({...current,
+        [activePlateId]: {...current[activePlateId], [surface]: pattern}}))}
+      onCuraSparseInfillPattern={pattern => setCuraSparseInfillPattern(current => ({...current, [activePlateId]: pattern}))}
+      onCuraSeamPosition={seam => setCuraSeamPosition(current => ({...current, [activePlateId]: seam}))}
+      onCuraIroning={ironing => setCuraIroning(current => ({...current, [activePlateId]: ironing}))}
+      onCuraSpiralVase={enabled => setCuraSpiralVase(current => ({...current, [activePlateId]: enabled}))}
+      onCuraAdaptiveLayers={enabled => setCuraAdaptiveLayers(current => ({...current, [activePlateId]: enabled}))}
+      onCuraAdhesion={adhesion => setCuraAdhesion(current => ({...current, [activePlateId]: adhesion}))}
+      onCuraStandbyTool={setCuraStandbyTool}
+      onCuraTowerToggle={toggleCuraTower} onCuraTowerTool={setCuraTowerTool}
+      curaModelTools={curaModelTools}
+      onCuraModelTool={(id, tool) => setCuraModelTools(current => ({...current, [id]: tool}))}
+      onExitCuraPreview={() => {setCuraRecipe(null); setError(""); setNotice("");}}
+      onBackToSetup={() => {setCuraRecipe(null); setEditorOpen(false);}}
+      onSaveDraft={curaRecipe ? () => slicePreparedCura({draftOnly: true}) : () => saveDraft("draft")}
+      onSaveProject={()=>openProjectNameDialog("project")} onExportProject={()=>openProjectNameDialog("export-project")} onSliceAll={curaRecipe ? () => submitCuraPlates({start: true}) : () => saveDraft("all")}
+      onSaveCuraPlates={() => submitCuraPlates({start: false})}
        onImportProject={importProjectFile}
-      onSlice={() => saveDraft("slice")}
+      onSlice={curaRecipe ? slicePreparedCura : () => saveDraft("slice")}
     /> : <>
     <div className="slicerWorkbenchTop">
     <section className="panel printingSection" aria-labelledby="slicer-preparation-heading">
@@ -2030,7 +3000,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             selected={form.engine} printer={selectedPrinter || (printers.length === 1 ? printers[0] : null)} disabled={!canPrepare || busy || loading}
             onSelect={key => {
               const selectedEngine = engines.find(item => item.key === key);
-              const targetVersion = selectedEngine?.installed_version ||
+              const targetVersion = selectedEngine?.cura_selected_version || selectedEngine?.installed_version ||
                 profiles.find(profile => profile.engine === key)?.engine_version || "";
               const issues = engineCompatibilityIssues(selectedEngine,targetVersion,projectPlates);
               if (key !== form.engine && issues.length && !window.confirm(
@@ -2050,13 +3020,17 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
                 engine_version: targetVersion,
                 printer_profile_id: "", filament_profile_id: "", process_profile_id: "",
               }));
-            }} />
-          <button type="button" className="slicerEngineManageLink"
+             }} />
+           <button type="button" className="slicerEngineManageLink"
             onClick={() => setProfileModal("engines")}>View engine installations</button>
 
         </div>
         <p className="full slicerEngineStatus" role="status">
-          {engines.find(engine => engine.key === form.engine)?.available
+          {form.engine === "cura" && curaInstalled
+            ? "Cura is installed. Choose signed printer, quality and material profiles for the plate."
+            : form.engine === "cura" && curaEngine?.cura_inventory_unavailable
+              ? "Could not check the signed Cura installation. Reopen Engine Installations to refresh it."
+            : engines.find(engine => engine.key === form.engine)?.available
             ? "Engine installed and ready. Select matching native printer, filament and process profiles."
             : !workerDeploymentEnabled
               ? "Slicing execution is disabled in this deployment. The isolated slicer-worker Compose overlay must be included and execution enabled before slicing; native profiles alone do not enable an engine."
@@ -2064,7 +3038,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
                 ? "Slicing execution is enabled, but no pinned worker engine passed health, image digest and binary-version checks. Inspect the slicer-worker container and configured engine hashes."
                 : "The selected engine/version is not among the verified worker engines. Choose an installed matching engine or restore its verified configuration."}
         </p>
-        <label>Engine version
+        {form.engine !== "cura" && <label>Engine version
           <select required disabled={!canPrepare || busy || !engineVersions.length}
             value={form.engine_version} onChange={e => {
               const version = e.target.value;
@@ -2087,7 +3061,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
               </option>;
             })}
           </select>
-        </label>
+        </label>}
         <label>Printer
           <select required disabled={!canPrepare || busy} value={form.printer_id}
             onChange={e => changeSessionPrinter(e.target.value)}>
@@ -2134,7 +3108,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       <p>Choose engine-native profiles. Manage imported profiles through Saved profiles.</p>
       <div className="slicerProfileActions">
         <button type="button" onClick={() => openOfficialSearch()}><ProfileActionIcon name="search" />Search official profiles</button>
-        <button type="button" onClick={() => setProfileModal("import")}><ProfileActionIcon name="upload" />Import profile</button>
+        {form.engine !== "cura" && <button type="button" onClick={() => setProfileModal("import")}><ProfileActionIcon name="upload" />Import profile</button>}
         <button type="button" onClick={() => { setManagingSavedProfiles(false); setProfileModal("saved"); }}><ProfileActionIcon name="bookmark" />Saved profiles ({profiles.filter(item => item.engine === form.engine && !isInternalNativeProfile(item)).length})</button>
       </div>
       {materialHint && <div className="slicerMaterialMatch">
@@ -2156,7 +3130,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             onChange={event => selectNativeProfile(kind, event.target.value)}>
             <option value="">Select {kind} profile</option>
             {forKind(kind).map(profile => <option key={profile.id} value={profile.id}>
-              {readableNativeProfile(profile).name}{profile.is_default ? " · default" : ""}
+              {profileChoiceLabel(profile, forKind(kind))}{profile.is_default ? " · default" : ""}
             </option>)}
           </select>
         </label>)}
@@ -2164,6 +3138,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       {Object.keys(profileSuggestions).length > 0 && <p className="slicerProfileHint">
         Suggested from {Object.values(profileSuggestions).join(", ")}.
       </p>}
+      {form.engine === "cura" && <button type="button" onClick={() => setProfileModal("change")}>Change profiles</button>}
       <h4>Build plate</h4>
       <label className="checkRow"><input type="checkbox" checked={customBed.enabled} onChange={e => setCustomBed(current => ({ ...current, enabled: e.target.checked }))} /><span>Custom preview bed size</span></label>
       {customBed.enabled && <div className="formGrid">
@@ -2275,21 +3250,21 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
     </Modal>}
     {profileModal === "change" && <Modal title="Change slicing profiles"
       subtitle={"Engine: " + form.engine + " " + form.engine_version + " · Printer: " + (selectedPrinter?.name || "Not selected")}
-      onClose={() => setProfileModal("")} wide>
+      onClose={() => {if (!curaProfileBusy) setProfileModal("");}} wide>
       <p>Choose from installed native printer, filament and process profiles. These changes
         apply to this slicing session and will be recorded with the next saved draft or slice.</p>
       <div className="slicerChangeProfileGrid">
         <label>Printer
-          <select value={form.printer_id} disabled={!canPrepare || busy}
+          <select value={form.printer_id} disabled={!canPrepare || busy || curaProfileBusy}
             onChange={e => changeSessionPrinter(e.target.value)}>
             <option value="">Choose an owned printer</option>
             {printers.filter(item => item.is_active !== false).map(printer =>
               <option key={printer.id} value={printer.id}>{printer.name}</option>)}
           </select>
         </label>
-        <label>Nozzle diameter (mm)
+        {form.engine !== "cura" ? <><label>Nozzle diameter (mm)
           <input type="number" step="0.01" min="0.1" max="2"
-            value={form.nozzle_mm} disabled={!canPrepare || busy}
+            value={form.nozzle_mm} disabled={!canPrepare || busy || curaProfileBusy}
             onChange={e => update("nozzle_mm", e.target.value)} />
         </label>
         <div className="full" style={{minWidth:0}}>
@@ -2300,6 +3275,18 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         </div>
         <p className="full slicerChangePrinterHint">The plate type selects the matching native filament bed-temperature settings when slicing. It does not detect or change the physical build plate.</p>
         <p className="full slicerChangePrinterHint">Changing the printer resets the session's native printer, process and filament profiles to prevent incompatible selections. Select matching presets below before saving or slicing.</p>
+        </> : <label>Nozzle diameter (mm)
+          <select aria-describedby="cura-nozzle-status" disabled={!canPrepare || busy || curaProfileBusy || (!curaVariantOptions.length && !selectedNozzle)}
+            value={selectedNozzle || ""}
+            onChange={e => setCuraNozzleChoice({key: nozzleLookupKey, path:e.target.value})}>
+            <option value="">Profile default</option>
+            {selectedNozzle && !curaVariant && <option value={selectedNozzle} disabled>Previously selected nozzle</option>}
+            {curaVariantOptions.map(row => <option value={row.variant_path} key={row.variant_path}>{curaNozzleLabel(row, [...curaVariantOptions, ...curaCatalogueVariants])}</option>)}
+            {curaCatalogueVariants.map(row =>
+              <option key={row.variant_path} disabled>{curaNozzleLabel(row, [...curaVariantOptions, ...curaCatalogueVariants])} (catalogue only)</option>)}
+          </select>
+          <small id="cura-nozzle-status" role="status">{curaNozzleStatus}</small>
+        </label>}
         {["printer", "filament", "process"].map(kind => {
           const installed = forKind(kind);
           const term = changeProfileSearch[kind].trim().toLocaleLowerCase();
@@ -2313,33 +3300,46 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
                 placeholder={"Search installed " + kind + " profiles…"}
                 aria-label={"Search installed " + kind + " profiles"}
                 onChange={e => setChangeProfileSearch(current => ({...current, [kind]: e.target.value}))} />
-              <select value={form[kind + "_profile_id"]} disabled={!canPrepare || busy}
+              <select value={form[kind + "_profile_id"]} disabled={!canPrepare || busy || curaProfileBusy}
                 onChange={e => selectNativeProfile(kind, e.target.value)}>
                 <option value="">Choose {kind} profile</option>
                 {selected && !matching.some(profile => profile.id === selected.id) &&
-                  <option value={selected.id}>{selected.name} (selected)</option>}
-                {matching.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
+                  <option value={selected.id}>{profileChoiceLabel(selected, installed, selected.name)} (selected)</option>}
+                {matching.map(profile => <option key={profile.id} value={profile.id}>{profileChoiceLabel(profile, installed, profile.name)}</option>)}
               </select>
             </label>
             <small role="status">{matching.length} of {installed.length} installed {kind} profiles</small>
             {(installed.length === 0 || matching.length === 0) && <small>
               {installed.length === 0 ? "No installed profiles for this engine and version." : "No installed profiles match your search."}
             </small>}
-            <button type="button" disabled={busy}
+            <button type="button" disabled={busy || curaProfileBusy}
               onClick={() => openOfficialSearch(kind)}>Search official {kind} profiles</button>
           </div>;
         })}
+        {selectedCuraPrinter?.cura_source?.native_tools === 2 && <label>Second filament profile
+          <select value={curaSecondFilament} disabled={curaProfileBusy}
+            onChange={e => setCuraSecondFilament(e.target.value)}>
+            <option value="">Choose filament profile</option>
+            {forKind("filament").map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
+          </select>
+        </label>}
       </div>
+      {form.engine === "cura" && (curaProfileError || importedCuraError) &&
+        <p role="alert" className="integrationError">{curaProfileError || importedCuraError}</p>}
       <p className="projectUploadHint">Material slot assignments are separate from native filament presets.
         Changing these profiles does not modify printer hardware or loaded CFS/AMS slots.</p>
       <div className="settingsActions slicerChangeProfileActions">
-        <button type="button" onClick={() => setProfileModal("")}>Done</button>
+        <button type="button" disabled={curaProfileBusy}
+          onClick={() => {
+            if (form.engine !== "cura" || (!selectedCuraPrinter && curaRecipe)) setProfileModal("");
+            else if (importedCuraSelection) applyImportedCuraProfiles();
+            else setCuraProfileError(importedCuraError || "Select a printer, filament and process profile first.");
+          }}>Done</button>
       </div>
     </Modal>}
     {profileModal === "engines" && <Modal title="Slicer engine installations"
       subtitle="Optional self-hosted engines" onClose={() => { setProfileModal(""); refreshEngineInstallation(); }} wide>
-      <SlicerEngineManager engines={engines}
-        onChanged={refreshEngineInstallation} />
+      <SlicerEngineManager engines={engines} onChanged={refreshEngineInstallation} />
       <div style={{paddingTop:"0.75rem"}}>
         <a href="https://github.com/gavrd7/MakerVault/blob/main/docs/guide/3d-printing/slicer.md"
           target="_blank" rel="noopener noreferrer">
@@ -2347,9 +3347,40 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         </a>
       </div>
     </Modal>}
+    {profileModal === "cura-preview" && curaPreview && <Modal title="Cura toolpath preview"
+      subtitle="Staging only. This toolpath cannot be saved or sent to a printer."
+      onClose={() => {setCuraPreview(null); setProfileModal("");}} wide>
+      {Array.isArray(curaPreview.cura_tool_evidence) && <p role="status">
+        Verified model-wall deposition: {curaPreview.cura_tool_evidence.map((row, index) =>
+          "Model " + (index + 1) + ": T" + row.tool + " (" + row.outer_wall_moves + " moves)").join(" · ")}.
+        Use the Logical filament / tool view to inspect each tool’s paths.
+      </p>}
+      {curaPreview.cura_brush_modes?.length > 0 && <p role="status">
+        Cura {curaPreview.cura_brush_modes.map(mode => mode === "extruder" ? "colour" : mode).join(" and ")} brush preview.
+      </p>}
+      {typeof curaPreview.cura_infill_modifier_density === "number" && <p role="status">
+        Regional sparse infill: {curaPreview.cura_infill_modifier_density}%.
+      </p>}
+      {curaPreview.cura_negative_cutter_count > 0 && <p role="status">
+        Negative cutters applied: {curaPreview.cura_negative_cutter_count}.
+      </p>}
+      {Array.isArray(curaPreview.cura_prime_tower_evidence) && <p role="status">
+        Prime tower verified at the requested position for both tools.
+      </p>}
+      {Array.isArray(curaPreview.cura_painted_model_tool_wall_moves) && <p role="status">
+        Verified painted model walls: {curaPreview.cura_painted_model_tool_wall_moves.map(([t0, t1], index) =>
+          "Model " + (index + 1) + " · T0 " + t0 + ", T1 " + t1).join("; ")}.
+      </p>}
+      {!curaPreview.cura_painted_model_tool_wall_moves && Array.isArray(curaPreview.cura_painted_tool_walls) && <p role="status">
+        Verified outer-wall moves: T0 {curaPreview.cura_painted_tool_walls[0]} · T1 {curaPreview.cura_painted_tool_walls[1]}.
+      </p>}
+      <SlicerGcodePreview preview={curaPreview}
+        initialColourMode={curaPreview.cura_painted_tool_walls ? "filament" : "feature"}
+        filamentColours={Object.fromEntries(CURA_COLOUR_SWATCHES.map((swatch, tool) => [tool, swatch.color]))} />
+    </Modal>}
     {profileModal === "search" && <Modal title="Search official profiles" onClose={() => setProfileModal("")} wide>
       <div className="slicerProfileNavigation">
-        <button type="button" onClick={() => setProfileModal("")} disabled={officialBusy}>
+        <button type="button" onClick={() => setProfileModal(form.engine === "cura" ? "change" : "")} disabled={officialBusy}>
           ← Back to selected profiles
         </button>
         <button type="button" onClick={() => { setManagingSavedProfiles(false); setProfileModal("saved"); }} disabled={officialBusy}>
@@ -2378,7 +3409,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             <select aria-label="Profile type" value={importKind} disabled={officialBusy} onChange={e => {
                 const kind=e.target.value;
                 setImportKind(kind);setOfficialResults(null);setOfficialImportNotice("");setOfficialBrand("");
-                setOfficialQuery("");setOfficialModel("");setOfficialManualModel(defaultOfficialModelFilter(kind, selectedPrinter));
+                setOfficialQuery("");setOfficialModel("");setOfficialManualModel(defaultOfficialModelFilter(kind, form.engine === "cura" ? null : selectedPrinter));
                 if(form.engine==="orcaslicer" && kind==="filament" &&
                     officialVendors.some(v=>v.id==="OrcaFilamentLibrary"))
                   setOfficialVendor("OrcaFilamentLibrary");
@@ -2442,7 +3473,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             </button>
           </div>
         </form>
-        <div className="full settingsActions slicerOfficialImportAlternative"><button type="button" onClick={() => { setProfileModal("import"); setOfficialError(""); }}>Import native profile file instead</button></div>
+        {form.engine !== "cura" && <div className="full settingsActions slicerOfficialImportAlternative"><button type="button" onClick={() => { setProfileModal("import"); setOfficialError(""); }}>Import native profile file instead</button></div>}
         {officialError && <p className="integrationError" role="alert">{officialError}</p>}
         {officialImportNotice && <p role="status" className="slicerProfileImportNotice">{officialImportNotice}</p>}
         {importKind==="filament" &&
@@ -2543,7 +3574,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
         <button type="button" onClick={() => setManagingSavedProfiles(current => !current)}>
           <ProfileActionIcon name="settings" /><span>{managingSavedProfiles ? "Done managing" : "Manage"}</span>
         </button>
-        {managingSavedProfiles && <button type="button" onClick={() => setProfileModal("import")}>
+        {managingSavedProfiles && form.engine !== "cura" && <button type="button" onClick={() => setProfileModal("import")}>
           <ProfileActionIcon name="upload" /><span>Import profile</span>
         </button>}
         {managingSavedProfiles && <label className="checkRow slicerDependencyToggle">
@@ -2647,7 +3678,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
       {previewJob ? <>
         <div className="slicerMobileJobActions">
           <button type="button" className="slicerMobileActionsToggle" aria-expanded={mobileActionsOpen}
-            onClick={() => setMobileActionsOpen(value => !value)}>File &amp; printer actions</button>
+            onClick={() => setMobileActionsOpen(value => !value)}>
+              {isCuraSubmissionBlocked(previewJob) ? "File actions" : <>File &amp; printer actions</>}
+            </button>
         <div className={"formActions slicerMobileActionContents" + (mobileActionsOpen ? " mobileOpen" : "")}
           style={{ justifyContent: "flex-start" }}>
           <button type="button" onClick={() => setPreviewJobId(null)}>← Back to slicing jobs</button>
@@ -2655,7 +3688,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
           {previewJob.settings?.workflow !== "quick" && !previewJob.gcode_in_library && <button type="button" disabled={busy}
             onClick={() => saveOutputToLibrary(previewJob)}>Add G-code to library</button>}
           {previewJob.settings?.workflow !== "quick" && previewJob.gcode_in_library && <button type="button" onClick={onOpenGcode}>Open G-code library</button>}
-          {canPrint && previewJob.settings?.workflow !== "quick" && <>
+          {canPrint && !isCuraSubmissionBlocked(previewJob) && previewJob.settings?.workflow !== "quick" && <>
             <button type="button"
               onClick={() => requestPrint(previewJob, "upload")}>Upload to printer</button>
             <button type="button" className="primary"
@@ -2732,7 +3765,9 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
               {job.settings.plate_label || "Plate 1"}: {job.settings.plate_objects.length} model instance{job.settings.plate_objects.length === 1 ? "" : "s"} · preparation-only
             </small>}
             <small>{job.spool?.name ? "Spool " + job.spool.name + " · " : ""}
-              {job.status === "completed" ? "G-code saved privately; inspect before printing" :
+              {job.status === "completed" ? (isCuraSubmissionBlocked(job)
+                ? "G-code saved privately. Printer submission requires a matching single-tool profile."
+                : "G-code saved privately; inspect before printing") :
                 job.status === "draft" ? "Configuration saved; not sliced" :
                 job.message || "Waiting for job update"}</small>
             {job.status === "failed" && <details className="slicerSlicingHelp">
@@ -2798,7 +3833,7 @@ export default function SlicerWorkbench({ files = [], printers = [], spools = []
             {mayCancel && (job.status === "draft" || job.status === "queued") && <button type="button" disabled={busy} onClick={() => cancelPending(job)}>Cancel {job.status === "queued" ? "queued slice" : "draft"}</button>}
             {job.status === "completed" && job.output_asset?.id &&
               <button type="button" onClick={() => setPreviewJobId(job.id)}>Preview G-code</button>}
-            {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset?.id && canPrint && <button type="button" className="primary" disabled={busy} onClick={() => requestPrint(job)}>Print from slicer</button>}
+            {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset?.id && canPrint && !isCuraSubmissionBlocked(job) && <button type="button" className="primary" disabled={busy} onClick={() => requestPrint(job)}>Print from slicer</button>}
             {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset_id && !job.gcode_in_library &&
               <button type="button" disabled={busy} onClick={() => saveOutputToLibrary(job)}>Add G-code to library</button>}
             {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset_id && job.gcode_in_library &&

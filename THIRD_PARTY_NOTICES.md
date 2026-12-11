@@ -65,8 +65,8 @@ MakerVault acknowledges the developers and contributors of Slic3r, PrusaSlicer, 
 | PrusaSlicer | [AGPL-3.0](https://github.com/prusa3d/PrusaSlicer/blob/version_2.9.7/LICENSE) | Publisher-signed Flathub application and matching runtime |
 | Snapmaker Orca | [AGPL-3.0](https://github.com/Snapmaker/OrcaSlicer/blob/v2.4.1/LICENSE.txt) | Upstream-direct downloads |
 | ElegooSlicer | [AGPL-3.0](https://github.com/elegooofficial/ElegooSlicer/blob/v1.5.3.5/LICENSE.txt) | Upstream-direct downloads |
-| Anycubic Slicer Next | [AGPL-3.0](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext/blob/main/LICENSE.txt) | Planned integration; no binary distributed by this integration |
-| UltiMaker Cura | [LGPL-3.0](https://github.com/Ultimaker/Cura/blob/main/LICENSE); [CuraEngine AGPL](https://github.com/Ultimaker/CuraEngine/blob/main/LICENSE) | Planned integration; no binary distributed by this integration |
+| Anycubic Slicer Next | [AGPL-3.0](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext/blob/main/LICENSE.txt) | Official signed Linux AMD64 package downloaded from UltiMaker; the runtime is not bundled in MakerVault images |
+| UltiMaker Cura | [LGPL-3.0](https://github.com/Ultimaker/Cura/blob/main/LICENSE); [CuraEngine AGPL](https://github.com/Ultimaker/CuraEngine/blob/main/LICENSE) | Official signed Linux AMD64 package downloaded from UltiMaker; the runtime is not bundled in MakerVault images |
 
 The upstream code licences above do not automatically determine the terms of every logo, font, proprietary extension or packaged dependency. Imported native profiles retain their original source and version; their upstream notices and asset-specific terms continue to apply. Local extraction of user-requested official downloads is distinct from MakerVault publishing a binary. The modified Orca AppImages and the GHCR layers containing them are redistribution.
 

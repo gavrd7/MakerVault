@@ -160,3 +160,70 @@ G1 X10 Y20 E2.0
         output = generated_preview("G90\nM83\nG1 X0 Y0 Z0.2\nG1 X10 Y0 E1\n")
         self.assertEqual(output["observed_tools"], [])
         self.assertEqual(output["segments"][0][7], None)
+
+    def test_cura_native_header_and_preview_keep_original_feature_labels(self):
+        from core.slicer_preview_features import overview_family, overview_priority
+        from core.slicer_layer_preview import exact_layer_toolpaths
+        native = (
+            ";FLAVOR:Marlin\n;TIME:286\n;Filament used: 0.0817279m\n"
+            ";TARGET_MACHINE.NAME:Creality Ender-3\n;Generated with Cura_SteamEngine 5.14.0\n"
+            "G90\nM83\nG0 X10 Y10 Z0.12\n"
+            ";TYPE:WALL-INNER\nG1 X15 E1\n"
+            ";TYPE:WALL-OUTER\nG1 Y15 E1\n"
+            ";TYPE:SKIN\nG1 X10 E1\n"
+        )
+        report = generated_preview(iter(native.splitlines()))
+        self.assertEqual(report["estimated_time_seconds"], 286)
+        self.assertEqual(report["filament_mm"], 81.73)
+        self.assertEqual(report["layers"], [0.12])
+        self.assertEqual(report["feature_counts"], {"WALL-INNER": 1, "WALL-OUTER": 1, "SKIN": 1})
+        self.assertEqual(overview_family("WALL-OUTER"), "shell")
+        self.assertEqual(overview_priority("WALL-OUTER"), 0)
+        self.assertEqual(overview_family("WALL-INNER"), "inner")
+        self.assertEqual(overview_family("SKIN"), "skin")
+        exact = exact_layer_toolpaths(native, 0.12)
+        self.assertEqual({segment[5] for segment in exact["segments"]},
+                         {"WALL-INNER", "WALL-OUTER", "SKIN"})
+
+    def test_only_native_cura_headers_accept_short_time_and_metre_values(self):
+        source = ";TIME:19\n;Filament used: 0.21m, 0.192m\n"
+        self.assertIsNone(generated_preview(source)["filament_mm"])
+        self.assertIsNone(generated_preview(source)["estimated_time_seconds"])
+        late_label = source + "G90\n;Generated with Cura_SteamEngine 5.14.0\n"
+        self.assertIsNone(generated_preview(late_label)["filament_mm"])
+        result = generated_preview(source + ";Generated with Cura_SteamEngine 5.14.0\n")
+        self.assertEqual(result["estimated_time_seconds"], 19)
+        self.assertEqual(result["filament_mm"], 402)
+
+    def test_cura_malformed_filament_token_is_ignored(self):
+        raw = ";Filament used: 0.21m0.192m\n;Generated with Cura_SteamEngine 5.14.0\n"
+        self.assertIsNone(generated_preview(raw)["filament_mm"])
+
+    def test_cura_header_after_makervault_thumbnails_recovers_benchy_estimates(self):
+        thumbnail = "; thumbnail begin 300x300 24852\n" + ("; " + "A" * 76 + "\n") * 327 + "; thumbnail end\n"
+        source = thumbnail + (";FLAVOR:Marlin\n;TIME:7842\n;Filament used: 4.52351m\n"
+                              ";Generated with Cura_SteamEngine 5.14.0\nG90\n;TIME_ELAPSED:7842.5\n")
+        for candidate in (source, iter(source.splitlines())):
+            result = generated_preview(candidate)
+            self.assertEqual(result["estimated_time_seconds"], 7842)
+            self.assertEqual(result["filament_mm"], 4523.51)
+            self.assertIsNone(result["filament_g"])
+        from core.slicer_cura_gcode_metadata import native_cura_material_estimates
+        self.assertEqual(native_cura_material_estimates(source.encode(), {
+            0: {"diameter_mm": 1.75, "density_g_cm3": 1.24},
+        }), {"filament_mm": 4523.51, "filament_cm3": 10.88, "filament_g": 13.49})
+
+    def test_cura_griffin_weight_uses_the_density_of_the_correct_tool(self):
+        from core.slicer_cura_gcode_metadata import native_cura_material_estimates
+        source = (b";FLAVOR:Griffin\n;GENERATOR.NAME:Cura_SteamEngine\n"
+                  b";EXTRUDER_TRAIN.1.MATERIAL.VOLUME_USED:2100\n"
+                  b";EXTRUDER_TRAIN.0.MATERIAL.VOLUME_USED:400\n;PRINT.TIME:86\nG90\n")
+        result = generated_preview(source.decode())
+        self.assertEqual(result["estimated_time_seconds"], 86)
+        self.assertEqual(result["filament_cm3"], 2.5)
+        props = {0: {"diameter_mm": 2.85, "density_g_cm3": 1.24},
+                 1: {"diameter_mm": 2.85, "density_g_cm3": 1.05}}
+        self.assertEqual(native_cura_material_estimates(source, props)["filament_g"], 2.7)
+        self.assertNotIn("filament_g", native_cura_material_estimates(source, {0: props[0]}))
+        only_second = source.replace(b";EXTRUDER_TRAIN.0.MATERIAL.VOLUME_USED:400\n", b"")
+        self.assertEqual(native_cura_material_estimates(only_second, props)["filament_g"], 2.21)

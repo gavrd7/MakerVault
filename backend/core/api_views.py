@@ -2414,6 +2414,7 @@ def file_gcode_layer(request, asset_id):
     from .slicer_layer_preview import (
         MAX_LAYER_SOURCE_BYTES, exact_layer_toolpaths,
     )
+    from .slicer_cura_library_preview import library_visualisation, orient_layer
 
     asset = FileAsset.objects.filter(owner=request.user, pk=asset_id).first()
     if asset is None:
@@ -2451,6 +2452,9 @@ def file_gcode_layer(request, asset_id):
                 source = raw.decode("utf-8")
                 result = (layer_batch_toolpaths(source, [layer_z], page_start=page_start)["layers"][0]
                           if page_start is not None else exact_layer_toolpaths(source, layer_z))
+        visualisation = library_visualisation(asset)
+        if visualisation is not None:
+            result = orient_layer(result, visualisation["tool_offsets"])
     except (UnicodeDecodeError, ValueError) as exc:
         return _error("Invalid UTF-8 or binary G-code in source.", status=400)
     except OSError:
@@ -2470,7 +2474,14 @@ def file_gcode_layers(request, asset_id):
     """
     import time
     begin = time.monotonic()
+    from .slicer_cura_library_preview import library_visualisation, orient_batch
+
     def respond(data, cache_status):
+        try:
+            if visualisation is not None:
+                data = orient_batch(data, visualisation["tool_offsets"])
+        except ValueError:
+            return _error("Cura toolpath coordinates could not be verified.", status=400)
         response = JsonResponse(data)
         response["Cache-Control"] = "private, no-store"
         response["X-MakerVault-Preview-Cache"] = cache_status
@@ -2494,6 +2505,10 @@ def file_gcode_layers(request, asset_id):
     filename = str((asset.metadata or {}).get("original_name") or asset.name or "")
     if (asset.metadata or {}).get("extension") != ".gcode" and not filename.lower().endswith(".gcode"):
         return _error("Only plain-text G-code can be inspected.", status=400)
+    try:
+        visualisation = library_visualisation(asset)
+    except ValueError:
+        return _error("Invalid Cura Library visualisation data.", status=400)
     raw_heights = request.GET.get("zs", "").split(",")
     if not 1 <= len(raw_heights) <= MAX_BATCH_LAYERS:
         return _error("Choose between 1 and 64 extrusion layers.", status=400)
@@ -2661,6 +2676,8 @@ def file_gcode_source(request, asset_id):
 def file_gcode_inspect(request, asset_id):
     """Authenticated, owner-scoped read-only G-code report and source preview."""
     from .gcode_analysis import inspect_asset, compare_printer_metadata
+    from .slicer_cura_library_preview import is_offline_cura_asset, library_visualisation, orient_layer
+    from .slicer_cura_submission import cura_target_review
 
     asset = FileAsset.objects.filter(owner=request.user, pk=asset_id).first()
     if not asset:
@@ -2669,6 +2686,10 @@ def file_gcode_inspect(request, asset_id):
         return _error("Only plain-text G-code is supported.", status=400)
     try:
         result = inspect_asset(asset)
+        visualisation = library_visualisation(asset)
+        if visualisation is not None and "slicer_preview" in result["analysis"]:
+            current = orient_layer(result["analysis"]["slicer_preview"], visualisation["tool_offsets"])
+            result["analysis"]["slicer_preview"] = {**current, "signed_bed_size_mm": visualisation["bed_size_mm"]}
     except (OSError, ValueError, UnicodeError) as exc:
         return _error(str(exc), status=400)
     links = ModelRevisionAsset.objects.filter(
@@ -2690,6 +2711,8 @@ def file_gcode_inspect(request, asset_id):
     )
     selected_id = str(request.GET.get("printer_id") or "").strip()
     compatibility = None
+    cura = is_offline_cura_asset(asset)
+    cura_ready = cura and not cura_target_review(asset)["blocking"]
     if selected_id:
         try:
             requested_id = uuid.UUID(selected_id)
@@ -2699,11 +2722,14 @@ def file_gcode_inspect(request, asset_id):
         if not printer:
             return _error("Printer not found.", status=404)
         compatibility = compare_printer_metadata(result["analysis"], printer)
+        if cura and compatibility["status"] != "mismatch":
+            compatibility = cura_target_review(asset, printer)
         compatibility["printer_id"] = str(printer.pk)
     return JsonResponse({
         "file_id": str(asset.id),
         "sha256": asset.sha256,
         # Owner-scoped native identity only, never private connection data.
+        **({"cura_offline": True, "cura_submission_available": cura_ready} if cura else {}),
         "snapmaker_native": bool((asset.metadata or {}).get("engine") == "snapmakerorca"
                                  and (asset.metadata or {}).get("snapmaker_offline_native") is True),
         "linked_models": linked_models,
@@ -2895,6 +2921,10 @@ def file_versions(request, asset_id):
             current = current.supersedes
         return JsonResponse({"versions": versions})
 
+    from .slicer_cura_library_preview import is_offline_cura_asset
+
+    if is_offline_cura_asset(asset):
+        return _error("Offline Cura output is read-only. Slice the source plate again for changes.", status=409)
     denied = _require_permission(request, "core.change_fileasset")
     if denied:
         return denied

@@ -76,6 +76,8 @@ MAX_OUTPUT_BYTES = MAX_GCODE_BYTES
 # One bounded slice at a time. Threaded health checks remain responsive while
 # the one approved job is executing, without concurrent CPU/memory spikes.
 SLICE_SLOT = BoundedSemaphore(value=1)
+# Set only by the combined supervisor after its outbound filter succeeds.
+CURA_PREVIEW_SANDBOXED = False
 
 # A thread-per-connection HTTP server must also bound idle/slow request
 # connections, independently of the single active slicer subprocess.
@@ -849,6 +851,15 @@ class Handler(BaseHTTPRequestHandler):
         })
 
     def do_POST(self):
+        if self.path == "/v1/cura-preview":
+            # Legacy single-engine workers cannot run the Cura protocol.
+            if not CURA_PREVIEW_SANDBOXED:
+                return self._json(404, {"error": "Cura slicing is not available on this worker."})
+            from backend.core.slicer_cura_preview_contract import cura_workbench_enabled
+            if not cura_workbench_enabled():
+                return self._json(404, {"error": "Cura preview is not enabled."})
+            from .cura_preview_service import serve_cura_preview
+            return serve_cura_preview(self, SLICE_SLOT)
         if self.path != "/v1/slice":
             return self._json(404, {"error": "Not found."})
         engines = configured_engines()

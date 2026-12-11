@@ -69,12 +69,21 @@ def _clip(poly, a, edge, normal, inside):
     return cleaned
 
 
-def _pieces(source, cutter, normal):
+def _pieces(source, cutter, normal, charge=None):
     """Convex subtraction returns outside cells and the painted intersection."""
+    if charge is not None:
+        # Inspecting separated bounds is cheaper than visiting every cutter
+        # edge. Keep near-touching pairs on the exact, tolerance-aware path.
+        charge(len(source) + len(cutter))
+        for left, right in zip(zip(*source), zip(*cutter)):
+            if max(left) + 0.0001 < min(right) or max(right) + 0.0001 < min(left):
+                return [source], []
     remaining = source
     outside = []
     for i, a in enumerate(cutter):
         edge = _minus(cutter[(i+1)%len(cutter)], a)
+        if charge is not None:
+            charge(2 * len(remaining))  # One vertex pass for each side of the cut.
         cutout = _clip(remaining, a, edge, normal, False)
         if len(cutout)>=3 and _area(cutout, normal)>1e-8:
             outside.append(cutout)
@@ -197,11 +206,12 @@ PAINT_CHANNELS = (
 
 
 def native_combined_paint_triangles(triangles, support=None, seam=None, fuzzy=None, *,
-                                    colour=None, colour_tool_indices=None):
+                                    colour=None, colour_tool_indices=None, clipping_budget=None,
+                                    omit_empty_faces=(), union_support_patches=False):
     """Split each *original* STL facet once into disjoint cells carrying all
     native paint attributes. Overlap between different painting modes is legal;
-    overlap within one mode is rejected. No channel may silently disappear.
-    This path is intended only for offline Orca 2.5 testing.
+    overlap within one mode is rejected unless the caller opts into unioning
+    identical support instructions. Contradictory instructions still fail.
     """
     paints = (support, seam, fuzzy)
     active = [(kind, attribute, paint) for (kind, _field, attribute), paint
@@ -246,9 +256,23 @@ def native_combined_paint_triangles(triangles, support=None, seam=None, fuzzy=No
                 indexed.setdefault(face, []).append((slot, patch["polygon"]))
         channel_faces[attribute] = indexed
 
+    def charge(vertices):
+        nonlocal clipping_budget
+        clipping_budget -= vertices
+        if clipping_budget < 0:
+            raise ValueError("Cura painting exceeds the clipping work limit for this model.")
+
+    charge_clip = charge if clipping_budget is not None else None
     output = []
     painted_counts = {attribute: 0 for _kind, attribute, _paint in active}
     for index, source in enumerate(local):
+        # The caller has checked these exact zero-area source indices and
+        # verified that omitting them keeps model bounds unchanged. Check the
+        # original fingerprint and all paint indices before omitting anything.
+        if index in omit_empty_faces:
+            if any(index in channel_faces[attr] for attr in channel_faces):
+                raise ValueError("Paint refers to a zero-area STL triangle.")
+            continue
         normal = _normal(source)
         length = math.sqrt(_dot(normal, normal))
         if length <= 1e-10:
@@ -261,9 +285,9 @@ def native_combined_paint_triangles(triangles, support=None, seam=None, fuzzy=No
         cells = [(source, {})]
         for kind, attribute, _paint in active:
             patches = channel_faces[attribute].get(index, ())
-            # Paints within the same channel must not overlap, even though
-            # overlap across *different* channels is intentionally supported.
+            merge_support = union_support_patches and kind == "support"
             previous_patches = []
+            support_by_slot = ([], []) if merge_support else None
             for slot, polygon in patches:
                 cutter = [tuple(float(v) for v in point) for point in polygon]
                 if _dot(_normal(cutter[:3]), unit) < 0:
@@ -276,14 +300,21 @@ def native_combined_paint_triangles(triangles, support=None, seam=None, fuzzy=No
                             _minus(pt, source[i])), unit) >= -0.0001
                             for i in range(3)):
                         raise ValueError(kind + " patch lies outside its source face.")
-                for prev in previous_patches:
-                    _outside, intersection = _pieces(prev, cutter, unit)
+                conflicts = support_by_slot[1 - slot] if merge_support else previous_patches
+                for prev in conflicts:
+                    _outside, intersection = _pieces(prev, cutter, unit, charge_clip)
                     if intersection and _area(intersection, unit) > 1e-6:
                         raise ValueError("Overlapping " + kind + " patches must be resolved in the editor.")
-                previous_patches.append(cutter)
+                (support_by_slot[slot] if merge_support else previous_patches).append(cutter)
                 next_cells = []
                 for cell, attributes in cells:
-                    outside, inside = _pieces(cell, cutter, unit)
+                    if merge_support and attributes.get(attribute) == ("4" if slot == 0 else "8"):
+                        # Already in the union, including any other channel tags.
+                        if charge_clip is not None:
+                            charge_clip(1)
+                        next_cells.append((cell, attributes))
+                        continue
+                    outside, inside = _pieces(cell, cutter, unit, charge_clip)
                     next_cells.extend((part, attributes) for part in outside)
                     if inside:
                         if attribute in attributes:

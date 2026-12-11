@@ -238,7 +238,7 @@ def complete_preview_inventory(asset):
     """
     from .slicer_preview import generated_preview
     from .slicer_layer_preview import streamed_gcode_lines
-    key = preview_index_key(asset, "complete-summary-v1")
+    key = preview_index_key(asset, "complete-summary-v2")
     try:
         packed = cache.get(key)
         if packed is not None:

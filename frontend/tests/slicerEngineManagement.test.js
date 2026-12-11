@@ -15,12 +15,12 @@ test("engine installer shows actual approved releases and worker status",()=>{
   assert.match(manager,/installed_version/);
   assert.match(manager,/Recent engine operations/);
   assert.match(manager,/Installation package not yet available/);
-  assert.match(manager,/state\?\.can_manage !== false/);
+  assert.match(manager,/state\?\.can_manage === true/);
 });
 
 test("user-initiated engine installation uses a pinned release and confirmation",()=>{
   assert.match(manager,/window\.confirm/);
-  assert.match(manager,/release_sha256:action===/);
+  assert.match(manager,/release_sha256:\s*curaSelect\s*\|\|\s*action==="uninstall"\s*\|\|\s*action==="activate"\s*\?\s*"0"\.repeat\(64\)\s*:\s*digest/);
   assert.match(manager,/method:"POST"/);
   assert.match(manager,/installation_available/);
   assert.match(manager,/!operation/);
@@ -69,9 +69,21 @@ test("engine cards use a compact two-row version and action layout",()=>{
   assert.doesNotMatch(manager,/CLI integration in testing/);
 });
 
+test("Cura uses the same version picker and operation controls as all other engines",()=>{
+  assert.equal(manager.match(/<EngineReleasePicker\b/g)?.length, 1);
+  assert.doesNotMatch(manager,/CuraPreviewDownload|Find official Cura releases|Download signed preview|Select preview/);
+  assert.match(manager,/\?catalogue=cura-preview.*signal:controller.signal/);
+  assert.match(manager,/source:"official-cura-signed"/);
+  assert.match(manager,/removeVersion=\{cura \? version=>changeCuraRemoval\(version,"remove"\)/);
+  assert.match(manager,/removalAvailable=\{!cura \|\| state\?\.cura_removal_enabled === true\}/);
+  assert.doesNotMatch(manager,/CuraCandidateBrowser|Search official profiles/);
+  assert.match(workbench,/aria-label="Profile management"[\s\S]*?openOfficialSearch\(\)[\s\S]*?Search official profiles/);
+  assert.match(workbench,/profileModal === "search" && <Modal title="Search official profiles"/);
+});
+
 
 test("completed private slices can print without first joining G-code library",()=>{
-  assert.match(workbench,/job\.settings\?\.workflow !== "quick" && job\.status === "completed" && job\.output_asset\?\.id && canPrint && <button/);
+  assert.match(workbench,/job\.settings\?\.workflow !== "quick" && job\.status === "completed" && job\.output_asset\?\.id && canPrint && !isCuraSubmissionBlocked\(job\) && <button/);
   assert.doesNotMatch(workbench,/job\.output_asset\?\.id && job\.gcode_in_library && canPrint/);
   assert.match(workbench,/if \(job\.status !== "completed" \|\| !job\.output_asset\?\.id\) return;/);
   assert.match(workbench,/availableSlicerPrintConnections\(printer\)/);

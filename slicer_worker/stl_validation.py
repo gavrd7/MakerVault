@@ -40,7 +40,10 @@ def stl_triangle_budget(*, max_triangles=MAX_STL_TRIANGLES):
     return min(FALLBACK_STL_TRIANGLES if available is None else available, max_triangles)
 
 
-def validate_stl(data: bytes, *, max_triangles=MAX_STL_TRIANGLES) -> dict:
+def validate_stl(data: bytes, *, max_triangles=MAX_STL_TRIANGLES,
+                 max_coordinate_mm=MAX_COORDINATE_MM) -> dict:
+    if type(max_coordinate_mm) not in (int, float) or not 0 < max_coordinate_mm <= MAX_COORDINATE_MM:
+        raise StlValidationError("Invalid bounded STL coordinate limit.")
     if not isinstance(data, bytes) or not data:
         raise StlValidationError("An STL model is required.")
     if len(data) > model_input_budget():
@@ -54,7 +57,7 @@ def validate_stl(data: bytes, *, max_triangles=MAX_STL_TRIANGLES) -> dict:
         if expected == len(data) and triangles > 0:
             finite_vertices = 0
             for record in struct.iter_unpack("<12fH", memoryview(data)[84:]):
-                if not all(math.isfinite(value) and abs(value) <= MAX_COORDINATE_MM for value in record[:12]):
+                if not all(math.isfinite(value) and abs(value) <= max_coordinate_mm for value in record[:12]):
                     raise StlValidationError("STL contains non-finite or extreme coordinates.")
                 if any(value != 0 for value in record[3:12]):
                     finite_vertices += 1
@@ -84,13 +87,13 @@ def validate_stl(data: bytes, *, max_triangles=MAX_STL_TRIANGLES) -> dict:
             state = "done"
             continue
         if state == "facet" and (match := _FACET.fullmatch(line)):
-            if not all(math.isfinite(float(n)) and abs(float(n)) <= MAX_COORDINATE_MM for n in match.groups()):
+            if not all(math.isfinite(float(n)) and abs(float(n)) <= max_coordinate_mm for n in match.groups()):
                 raise StlValidationError("STL normal is not finite.")
             state = "outer"
         elif state == "outer" and lowered == "outer loop":
             state = "vertex1"
         elif state in {"vertex1", "vertex2", "vertex3"} and (match := _VERTEX.fullmatch(line)):
-            if not all(math.isfinite(float(n)) and abs(float(n)) <= MAX_COORDINATE_MM for n in match.groups()):
+            if not all(math.isfinite(float(n)) and abs(float(n)) <= max_coordinate_mm for n in match.groups()):
                 raise StlValidationError("STL has non-finite or extreme coordinates.")
             state = {"vertex1": "vertex2", "vertex2": "vertex3", "vertex3": "endloop"}[state]
         elif state == "endloop" and lowered == "endloop":

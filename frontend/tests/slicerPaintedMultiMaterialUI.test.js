@@ -26,7 +26,7 @@ test("single Slice action chooses offline multi-colour automatically", () => {
   assert.match(workbench, /function plateNeedsMultiMaterial\(objects\)/);
   assert.match(workbench, /offlineMultiMaterial \? \{multi_material_test:true\}/);
   assert.match(workbench, /Any printer upload or start still requires a supported connection and separate confirmation/);
-  assert.match(workspace, /onClick=\{onSlice\}>Slice/);
+  assert.match(workspace, /onClick=\{onSlice\}>Slice</);
   assert.doesNotMatch(workspace, /Slice multi-colour \(test\)/);
 });
 

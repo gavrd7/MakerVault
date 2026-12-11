@@ -5,6 +5,9 @@ from . import slicer_api
 from . import slicer_job_bulk
 from . import slicer_engine_management_api
 from . import slicer_material_preferences
+from . import slicer_cura_catalogue_api
+from . import slicer_cura_artwork_api
+from . import slicer_cura_preview_api
 from . import api_views, printed_parts, camera_views, reusable_spools, reusable_spool_discovery, api_key_views, device_api_views, device_pairing, device_measurements, device_tag_registration, device_tag_lookup, weight_history_views, tag_ndef, device_ndef_write, device_cfs_lookup, device_makertag_operations, device_pending_work
 
 urlpatterns = [
@@ -25,6 +28,11 @@ urlpatterns = [
     path("printing/slicer/profiles/<uuid:profile_id>/save-process/", slicer_api.save_process_profile, name="api-slicer-save-process-profile"),
     path("printing/slicer/profiles/<uuid:profile_id>/default/", slicer_api.set_default_profile, name="api-slicer-default-profile"),
     path("printing/slicer/official-profiles/", slicer_api.official_profiles, name="api-slicer-official-profiles"),
+    path("printing/slicer/official-cura-profiles/", slicer_cura_catalogue_api.installed_cura_profiles, name="api-slicer-official-cura-profiles"),
+    path("printing/slicer/cura-preview/placement/", slicer_cura_preview_api.cura_preview_placement, name="api-slicer-cura-preview-placement"),
+    path("printing/slicer/cura-preview/nozzles/", slicer_cura_preview_api.cura_preview_nozzle_options, name="api-slicer-cura-preview-nozzles"),
+    path("printing/slicer/cura-preview/", slicer_cura_preview_api.cura_slice_preview, name="api-slicer-cura-preview"),
+    path("printing/slicer/official-cura-artwork/", slicer_cura_artwork_api.installed_cura_artwork, name="api-slicer-official-cura-artwork"),
     path("printing/slicer/profiles/<uuid:profile_id>/dependencies/", slicer_api.profile_dependencies, name="api-slicer-profile-dependencies"),
     path("printing/slicer/profiles/<uuid:profile_id>/settings/", slicer_api.profile_process_settings, name="api-slicer-profile-process-settings"),
     path("printing/slicer/profiles/<uuid:profile_id>/flush-defaults/", slicer_api.profile_flush_defaults, name="api-slicer-profile-flush-defaults"),
@@ -36,6 +44,7 @@ urlpatterns = [
     path("printing/slicer/jobs/<uuid:job_id>/start/", slicer_api.job_start, name="api-slicer-job-start"),
     path("printing/slicer/jobs/<uuid:job_id>/export-project/", slicer_api.export_project_3mf, name="api-slicer-export-project"),
     path("printing/slicer/jobs/<uuid:job_id>/export-native-materials/", slicer_api.export_native_multimaterial_3mf, name="api-slicer-export-native-materials"),
+    path("printing/slicer/projects/export-cura/", slicer_api.export_cura_project_3mf, name="api-slicer-export-cura-project"),
     path("printing/slicer/projects/import/", slicer_api.import_project_3mf, name="api-slicer-import-project"),
     path("printing/slicer/jobs/<uuid:job_id>/save-gcode/", slicer_api.save_job_gcode_to_library, name="api-slicer-save-job-gcode"),
     path("printing/slicer/jobs/<uuid:job_id>/cancel/", slicer_api.job_cancel, name="api-slicer-job-cancel"),

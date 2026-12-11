@@ -1,0 +1,12 @@
+# Test image only. Debian installs Chromium and its matching runtime resources.
+FROM node:22-trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends chromium-headless-shell \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /test/frontend
+COPY frontend/package.json ./
+RUN npm install --no-audit --no-fund && npm install --no-audit --no-fund --no-save playwright-core@1.65.2
+COPY frontend/ ./
+COPY slicer_worker/fixtures/tetrahedron.stl /test/slicer_worker/fixtures/
+ENV MAKERVAULT_CHROMIUM=/usr/lib/chromium/chromium-headless-shell
+USER node
+ENTRYPOINT ["node", "tests/browser/cura-workbench-smoke.mjs", "--live"]

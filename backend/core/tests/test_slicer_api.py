@@ -800,6 +800,32 @@ class SliceJobApiTests(TestCase):
             self.assertFalse(result.json()["worker_configured"])
             self.assertFalse(result.json()["deployment_enabled"])
 
+    def test_slicer_reports_signed_cura_inventory_without_generic_worker_admission(self):
+        from unittest.mock import patch
+        url = "/api/printing/slicer/engines/"
+        self.owner.is_superuser = True
+        self.owner.save(update_fields=["is_superuser"])
+        self.client.force_login(self.owner)
+        receipt = "a" * 64
+        inventory = {"engine": "cura", "status": "preview_only", "versions": [
+            {"version": "5.14.1", "status": "baseline_qualified", "candidate_only": True,
+             "source_receipt_sha256": receipt},
+            {"version": "5.14.0", "status": "invalid", "candidate_only": True},
+        ]}
+        selected = {"engine": "cura", "status": "preview_only", "selection": {
+            "version": "5.14.1", "candidate_only": True, "source_receipt_sha256": receipt,
+        }}
+        with patch.dict("os.environ", {"MAKERVAULT_CURA_PREVIEW_SLICING": "1",
+                                      "MAKERVAULT_SLICER_WORKER_URL": ""}), patch(
+            "core.slicer_cura_catalogue_api.installer_request", side_effect=[inventory, selected],
+        ):
+            result = self.client.get(url).json()
+        cura = next(row for row in result["engines"] if row["key"] == "cura")
+        self.assertEqual(cura["cura_installed_versions"], ["5.14.1"])
+        self.assertEqual(cura["cura_selected_version"], "5.14.1")
+        self.assertFalse(cura["available"])
+        self.assertFalse(result["worker_configured"])
+
     def test_optional_slicer_deployment_reports_absent_or_unavailable(self):
         from unittest.mock import patch
 
@@ -1323,14 +1349,14 @@ class SliceJobApiTests(TestCase):
         self.assertNotEqual(job.filament_profile_id, main.pk)
         self.assertEqual(job.settings["slot_filament_profiles"][0]["profile_id"], str(slot_abs.pk))
 
-    def test_slot_profile_inheritance_is_engine_agnostic_at_draft_creation(self):
+    def test_slot_profile_inheritance_for_generic_drafts_never_bypasses_cura_admission(self):
         source = FileAsset.objects.create(
             owner=self.owner, name="Engine native profiles", category="source",
             metadata={"extension": ".json"},
         )
         self.client.force_login(self.owner)
-        # All catalogue entries share the same draft/profile inheritance
-        # contract. This does NOT claim that their engines can execute yet.
+        # Generic draft/profile inheritance cannot create a signed Cura job.
+        # This does NOT claim that all generic engines can execute yet.
         for engine, version in (
             ("orcaslicer", "2.5.0"),
             ("crealityprint", "7.3.0"),
@@ -1377,6 +1403,10 @@ class SliceJobApiTests(TestCase):
                     },
                 }
                 response = self.post(payload)
+                if engine == "cura":
+                    self.assertEqual(response.status_code, 400, response.content)
+                    self.assertFalse(SliceJob.objects.filter(engine="cura").exists())
+                    continue
                 self.assertEqual(response.status_code, 201, response.content)
                 job = SliceJob.objects.get(pk=response.json()["job"]["id"])
                 self.assertEqual(job.filament_profile_id, slot.pk)

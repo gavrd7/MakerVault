@@ -118,7 +118,7 @@ class EngineManagementAPITests(TestCase):
             if path == "/catalog":
                 return {"releases": []}
             return {"operations": [{
-                "id": str(record.pk), "engine": "crealityprint",
+                "id": str(record.pk), "engine": "crealityprint", "version": "7.3.1",
                 "status": "completed", "progress": 100,
                 "message": "Installed and activated",
             }]}
@@ -298,6 +298,12 @@ class EngineManagementAPITests(TestCase):
                 return {"releases": releases}
             if path == "/status":
                 return {"operations": []}
+            if (method, path) == ("POST", "/cura-profiles"):
+                self.assertEqual(payload.get("engine"), "cura")
+                if payload == {"engine": "cura", "action": "versions"}:
+                    return {"engine": "cura", "status": "preview_only", "versions": []}
+                if payload == {"engine": "cura", "action": "preview-selection"}:
+                    return {"engine": "cura", "status": "preview_only", "selection": None}
             raise AssertionError("Unsupported download must not reach installer")
         with patch("core.slicer_engine_management_api.installer_request", side_effect=installer), \
                 patch("core.slicer_official_release_resolver._get_json", side_effect=__import__("core.slicer_official_profiles", fromlist=["OfficialProfileError"]).OfficialProfileError("Unavailable")):
@@ -310,3 +316,109 @@ class EngineManagementAPITests(TestCase):
                             "engine": engine, "version": "99.99.99", "action": action,
                             "release_sha256": "a" * 64}, content_type="application/json")
                         self.assertEqual(response.status_code, 409)
+
+    @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
+    @patch("core.slicer_engine_management_api.installer_request")
+    def test_cura_signed_preview_is_admin_only_and_never_an_active_engine(self, installer):
+        import uuid
+        op_id = str(uuid.uuid4())
+        selected = {"version": "5.14.0", "candidate_only": True, "source_receipt_sha256": "b" * 64}
+
+        def respond(method, path, payload=None):
+            if (method, path) == ("GET", "/status"):
+                return {"cura_preview_install_available": True, "operations": []}
+            if (method, path) == ("GET", "/catalog"):
+                return {"releases": []}
+            if (method, path) == ("POST", "/cura-profiles"):
+                if payload == {"engine": "cura", "action": "versions"}:
+                    return {"engine": "cura", "status": "preview_only",
+                            "versions": [{**selected, "status": "baseline_qualified"}]}
+                if payload == {"engine": "cura", "action": "preview-selection"}:
+                    return {"engine": "cura", "status": "preview_only", "selection": selected}
+            if (method, path) == ("POST", "/cura-preview-select"):
+                self.assertEqual(payload, {"version": "5.14.0"})
+                return {"engine": "cura", "status": "preview_only", "selection": selected}
+            if (method, path) == ("POST", "/cura-preview-install"):
+                assert payload == {"version": "5.14.0"}
+                return {"operation": {"id": op_id, "engine": "cura",
+                                      "version": "5.14.0", "status": "queued"}}
+            raise AssertionError("Unexpected installer request")
+        installer.side_effect = respond
+        data = {"engine": "cura", "version": "5.14.0", "action": "install",
+                "release_sha256": "0" * 64}
+        def post(**overrides):
+            return self.client.post(self.endpoint, data={**data, **overrides},
+                                    content_type="application/json")
+        self.client.force_login(self.user)
+        self.assertFalse(self.client.get(self.endpoint).json()["cura_preview_install_available"])
+        self.assertEqual(post().status_code, 403)
+        self.assertEqual(post(action="activate").status_code, 403)
+        self.client.force_login(self.admin)
+        listing = self.client.get(self.endpoint).json()
+        self.assertTrue(listing["cura_preview_install_available"])
+        self.assertEqual(listing["cura_preview_selected_version"], "5.14.0")
+        def stale_selection(method, path, payload=None):
+            result = respond(method, path, payload)
+            if payload == {"engine": "cura", "action": "preview-selection"}:
+                return {**result, "selection": {**selected, "source_receipt_sha256": "c" * 64}}
+            return result
+        installer.side_effect = stale_selection
+        stale = self.client.get(self.endpoint).json()
+        self.assertIsNone(stale["cura_preview_selected_version"])
+        self.assertEqual(stale["cura_preview_versions"][0]["version"], "5.14.0")
+        installer.side_effect = respond
+
+        self.assertFalse(listing["installation_available"])
+        self.assertNotIn("cura", listing["installed_versions"])
+        for overrides in ({"action": "uninstall"}, {"version": "5.14.0-beta"},
+                          {"release_sha256": "a" * 64}):
+            with self.subTest(overrides=overrides):
+                self.assertEqual(post(**overrides).status_code, 400)
+        for action in ("activate", "rollback"):
+            result = post(action=action)
+            self.assertEqual(result.status_code, 200, result.content)
+            self.assertEqual(result.json(), {"engine": "cura", "status": "preview_only", "selection": selected})
+        self.assertFalse(SlicerEngineOperation.objects.filter(engine="cura").exists())
+        for action in ("install", "update"):
+            with self.subTest(action=action):
+                result = post(action=action)
+                self.assertEqual(result.status_code, 202, result.content)
+                self.assertEqual(result.json()["operation"]["id"], op_id)
+                self.assertTrue(SlicerEngineOperation.objects.filter(pk=op_id, engine="cura", action=action).exists())
+                self.assertEqual(post().status_code, 409)
+                SlicerEngineOperation.objects.filter(pk=op_id).delete()
+
+    @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
+    @patch("core.slicer_engine_management_api.installer_request")
+    def test_cura_preview_catalogue_is_only_read_on_explicit_admin_request(self, installer):
+        endpoint = self.endpoint + "?catalogue=cura-preview"
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(endpoint).status_code, 403)
+        installer.assert_not_called()
+        self.client.force_login(self.admin)
+        installer.return_value = {"versions": ["5.14.0"]}
+        self.assertEqual(self.client.get(endpoint).json(), {"versions": ["5.14.0"]})
+        installer.assert_called_once_with("GET", "/cura-preview-releases")
+        installer.return_value = {"versions": ["5.14.0-test"]}
+        self.assertEqual(self.client.get(endpoint).status_code, 503)
+
+    def test_installer_progress_rejects_mismatched_identity_and_regression(self):
+        from core.models import SlicerEngineOperation
+        from core.slicer_engine_management_api import _sync_operations
+        record = SlicerEngineOperation.objects.create(
+            requested_by=self.user, engine="crealityprint", version="7.3.1",
+            action="install", release_sha256="a" * 64, progress=50,
+            status="downloading")
+        row = {"id": str(record.pk), "engine": record.engine,
+               "version": record.version, "status": "completed", "progress": 100}
+        for change in ({"engine": "cura"}, {"version": "7.3.2"}):
+            _sync_operations([{**row, **change}])
+            record.refresh_from_db()
+            self.assertEqual(record.status, "downloading")
+        _sync_operations([{**row, "status": "verifying", "progress": 20}])
+        record.refresh_from_db()
+        self.assertEqual(record.progress, 50)
+        _sync_operations([row])
+        record.refresh_from_db()
+        self.assertEqual(record.status, "completed")
+        self.assertEqual(record.progress, 100)

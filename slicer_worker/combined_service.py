@@ -64,8 +64,9 @@ def run_worker():
     # Running this inside the worker subprocess, rather than the parent,
     # avoids restricting the installer or the health-monitoring parent.
     block_worker_outbound_connections()
-    from .service import main
-    main()
+    from . import service
+    service.CURA_PREVIEW_SANDBOXED = True
+    service.main()
 
 
 def run_installer():

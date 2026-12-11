@@ -84,7 +84,11 @@ def generated_slice_name(job):
     label = label[:56].rstrip(" ._") or "Model"
     return label + ".gcode"
 
-def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fallback=True):
+def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fallback=True,
+                          cura_visualisation=None, cura_nozzle=None, cura_plate_controls=None, cura_model_adhesion=None,
+                          cura_tool_standby=None, cura_material_estimates=None,
+                          cura_object_walls=None, cura_object_infill=None, cura_object_support=None, cura_object_fuzzy=None, cura_object_shells=None,
+                          cura_machine_name=None, cura_machine_manufacturer=None):
     """Called by the approved worker dispatcher after a verified slice result.
 
     Idempotence: only an owned, running job with no existing output is accepted.
@@ -111,9 +115,41 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
             # An offline Prusa native-printer research slice is not a claim
             # that the user's registered physical device can run that G-code.
             # Still validate text, motion, size and forbidden firmware control.
+            cura_offline = job.engine == "cura"
             report = inspect_generated_gcode(
-                raw, None if prusa_offline else job.printer)
-            if prusa_offline:
+                raw, None if prusa_offline or cura_offline else job.printer)
+            if cura_offline:
+                from .slicer_cura_jobs import validate_cura_job
+                from .slicer_cura_library_preview import validate_visualisation
+                selection, provenance = validate_cura_job(job)
+                if cura_nozzle != provenance.get("nozzle"):
+                    raise SlicerOutputError("Cura nozzle provenance changed before saving the output.")
+                if cura_plate_controls != provenance.get("plate_controls"):
+                    raise SlicerOutputError("Cura plate controls changed before saving the output.")
+                if cura_tool_standby != provenance.get("tool_standby"):
+                    raise SlicerOutputError("Cura standby temperatures changed before saving the output.")
+                if cura_model_adhesion != provenance.get("model_adhesion"):
+                    raise SlicerOutputError("Cura model adhesion changed before saving the output.")
+                if cura_object_fuzzy != provenance.get("object_fuzzy"):
+                    raise SlicerOutputError("Cura object fuzzy skin changed before saving the output.")
+                if cura_object_support != provenance.get("object_support"):
+                    raise SlicerOutputError("Cura object supports changed before saving the output.")
+                if cura_object_shells != provenance.get("object_shells"):
+                    raise ValueError("Cura object shell provenance does not match the job.")
+                if cura_object_infill != provenance.get("object_infill"):
+                    raise SlicerOutputError("Cura object infill changed before saving the output.")
+                if cura_object_walls != provenance.get("object_walls"):
+                    raise SlicerOutputError("Cura object walls changed before saving the output.")
+                dual = "material_2" in selection
+                if dual != (cura_visualisation is not None):
+                    raise SlicerOutputError("Cura dual-tool output lacks its signed visualisation data.")
+                if dual:
+                    validate_visualisation(cura_visualisation)
+                report["target_review"] = {
+                    "status": "offline_native_only",
+                    "reason": "No physical Cura printer or firmware approval.",
+                }
+            elif prusa_offline:
                 report["target_review"] = {
                     "status": "offline_native_only",
                     "reason": "No physical Prusa printer/firmware compatibility approval.",
@@ -123,26 +159,37 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
             # previously validated, working printer toolpath.
             original_raw = raw
             thumbnail_sizes = ()
-            try:
-                enriched, candidate_sizes = add_gcode_thumbnails(raw, mesh_pngs=mesh_pngs, allow_path_fallback=allow_path_fallback)
-                if len(enriched) <= gcode_transport_budget():
-                    raw, thumbnail_sizes = enriched, candidate_sizes
-            except Exception:
-                # Optional image errors can never invalidate authenticated G-code.
-                raw = original_raw
+            # Cura carriage coordinates are not nozzle coordinates. Keep
+            # native bytes exact; a reopen restores offsets in view data only.
+            if not cura_offline or not dual:
+                try:
+                    enriched, candidate_sizes = add_gcode_thumbnails(raw, mesh_pngs=mesh_pngs, allow_path_fallback=allow_path_fallback)
+                    if len(enriched) <= gcode_transport_budget():
+                        raw, thumbnail_sizes = enriched, candidate_sizes
+                except Exception:
+                    # Optional image errors can never invalidate authenticated G-code.
+                    raw = original_raw
             ensure_storage_capacity(job.owner, len(raw))
             output_name = generated_slice_name(job)
             keep_in_library = (job.settings or {}).get("save_gcode_to_library") is True
-            variable_test = settings_use_paint_field(
-                job.owner, job.settings or {}, "variable_layer_profile")
-            support_test = settings_use_paint_field(
-                job.owner, job.settings or {}, "support_paint")
-            seam_test = settings_use_paint_field(
-                job.owner, job.settings or {}, "seam_paint")
-            fuzzy_test = settings_use_paint_field(
-                job.owner, job.settings or {}, "fuzzy_skin_paint")
-            colour_test = settings_use_paint_field(
-                job.owner, job.settings or {}, "colour_paint")
+            if cura_offline:
+                # The signed bridge already confirmed the exact brush modes;
+                # derive flags from the validated job, not mutable paint metadata.
+                modes = provenance.get("brush", {}).get("mode", "").split("+")
+                support_test, seam_test = "support" in modes, "seam" in modes
+                colour_test = "colour" in modes
+                variable_test = fuzzy_test = False
+            else:
+                variable_test = settings_use_paint_field(
+                    job.owner, job.settings or {}, "variable_layer_profile")
+                support_test = settings_use_paint_field(
+                    job.owner, job.settings or {}, "support_paint")
+                seam_test = settings_use_paint_field(
+                    job.owner, job.settings or {}, "seam_paint")
+                fuzzy_test = settings_use_paint_field(
+                    job.owner, job.settings or {}, "fuzzy_skin_paint")
+                colour_test = settings_use_paint_field(
+                    job.owner, job.settings or {}, "colour_paint")
             combined_native_test = sum(bool(flag) for flag in
                 (variable_test, support_test, seam_test, fuzzy_test)) > 1
             stored = FileAsset(
@@ -163,6 +210,30 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                     "input_asset_id": str(job.input_asset_id),
                     "printer_id": str(job.printer_id),
                     "source_review": report.get("target_review", {}),
+                    **({"cura_offline_native": True, "printer_submission_verified": False,
+                        "cura_recipe": selection, "cura_source_receipt": provenance["receipt"],
+                        **({"cura_machine_name": cura_machine_name} if cura_machine_name else {}),
+                        **({"cura_machine_manufacturer": cura_machine_manufacturer} if cura_machine_manufacturer else {}),
+                        **({"cura_material_estimates": cura_material_estimates} if cura_material_estimates else {}),
+                        **({"cura_nozzle": cura_nozzle} if cura_nozzle is not None else {}),
+                        **({"cura_tool_standby": cura_tool_standby} if cura_tool_standby is not None else {}),
+                        **({"cura_native_gcode_sha256": hashlib.sha256(original_raw).hexdigest()}
+                           if cura_nozzle is not None or cura_tool_standby is not None else {}),
+                        **({"cura_plate_volumes": job.settings["plate_volumes"],
+                            "cura_volume_sha256": provenance["volume_sha256"]}
+                           if "volume_sha256" in provenance else {}),
+                        **({"cura_brush_recipe": provenance["brush"],
+                            "cura_brush_sha256": provenance["brush_sha256"]}
+                           if "brush_sha256" in provenance else {}),
+                        **({"cura_plate_controls": cura_plate_controls} if cura_plate_controls is not None else {}),
+                        **({"cura_object_shells": cura_object_shells} if cura_object_shells is not None else {}),
+                        **({"cura_object_fuzzy": cura_object_fuzzy} if cura_object_fuzzy is not None else {}),
+                        **({"cura_object_support": cura_object_support} if cura_object_support is not None else {}),
+                        **({"cura_object_infill": cura_object_infill} if cura_object_infill is not None else {}),
+                        **({"cura_object_walls": cura_object_walls} if cura_object_walls is not None else {}),
+                        **({"cura_model_adhesion": cura_model_adhesion} if cura_model_adhesion is not None else {}),
+                        **({"cura_visualisation": cura_visualisation} if dual else {})}
+                       if cura_offline else {}),
                     **({"prusa_offline_native": True, "printer_submission_verified": False}
                        if prusa_offline else {}),
                     "embedded_thumbnail_sizes": [
@@ -187,6 +258,8 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
             job.status = "completed"
             job.progress = 100
             job.message = (
+                "Cura G-code saved to the private Library. Review the matching printer before submission."
+                if cura_offline else
                 "Elegoo native G-code generated and source-local toolpaths audited. "
                 "Inspect the file and choose a compatible enabled printer connection "
                 "before any separately confirmed upload or print start. "
