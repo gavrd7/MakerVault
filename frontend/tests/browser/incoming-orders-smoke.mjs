@@ -18,7 +18,7 @@ try {
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   const base = "/api/inventory/orders/";
   browser = await launchFormBrowser(playwright);
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 390, 320]) {
     const page = await browser.newPage({viewport: {width, height: 850}, hasTouch: width < 500, isMobile: width < 500});
     const browserErrors = [];
     page.on("pageerror", error => browserErrors.push(error.message));
@@ -116,7 +116,15 @@ try {
     await page.getByRole("button", {name: "Confirm receipt"}).click();
     await page.getByRole("alert").filter({hasText: "Connection interrupted"}).waitFor();
     await page.getByRole("button", {name: "Back to orders"}).click();
-    await page.getByRole("button", {name: "Mark order as received: Workshop supplier"}).click();
+    const card = page.locator(".incomingOrderRows .incomingOrderLine").first();
+    const actions = card.getByRole("button");
+    assert.deepEqual(await actions.allTextContents(), ["Review", "Receive", "Cancel"]);
+    const boxes = await Promise.all((await actions.all()).map(button => button.boundingBox()));
+    const bounds = await card.boundingBox();
+    assert.ok(boxes.every(box => Math.abs(box.y - boxes[0].y) <= 1 &&
+      box.x >= bounds.x && box.x + box.width <= bounds.x + bounds.width), "order shortcuts fit side by side");
+    if (width < 700) assert.ok(boxes.every(box => box.height >= 44 && box.width >= 44), "shortcuts remain easy to tap");
+    await page.getByRole("button", {name: "Receive order: Workshop supplier"}).click();
     await page.getByRole("button", {name: "Retry same movement"}).click();
     await page.getByText("5 incoming · 1 received · 0 returned").waitFor();
     await page.getByRole("button", {name: "Return from OTH-0001"}).click();
@@ -135,8 +143,8 @@ try {
     await page.getByRole("button", {name: "Mark order as received", exact: true}).waitFor();
     await page.getByRole("button", {name: "Back", exact: true}).click();
     page.once("dialog", dialog => dialog.dismiss());
-    await page.getByRole("button", {name: "Mark order as cancelled: Workshop supplier"}).click();
-    await page.getByRole("button", {name: "Mark order as received: Workshop supplier"}).click();
+    await page.getByRole("button", {name: "Cancel order: Workshop supplier"}).click();
+    await page.getByRole("button", {name: "Receive order: Workshop supplier"}).click();
     for (const [name, quantity] of [["Washers", "2"], ["Clips", "1"]]) {
       await page.getByText(new RegExp(name + " · .*still incoming")).waitFor();
       assert.equal(await page.getByLabel("Quantity", {exact: true}).inputValue(), quantity);

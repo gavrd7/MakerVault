@@ -10,4 +10,6 @@
 @media(max-width:700px){
   .incomingOrdersModal .incomingOrderLine{grid-template-columns:minmax(0,1fr)}
   .incomingLineActions{justify-content:flex-start}
+  .incomingOrderListActions{gap:6px}
+  .incomingOrderListActions > button{min-width:44px;min-height:44px;padding:8px 10px}
 }

@@ -193,14 +193,14 @@ export default function IncomingOrdersModal({inventory, boards, components, proj
             <small>{states[row.state]} · {row.incoming_quantity} incoming · {cost(row.total, row.currency)}</small>
             {row.expected_on && <small>Expected {row.expected_on}</small>}
           </div>
-          <div className="incomingLineActions">
+          <div className="incomingLineActions incomingOrderListActions">
             <button type="button" disabled={busy} onClick={() => openListedOrder(row)}>Review</button>
             {(canAdd || canEdit) && row.incoming_quantity > 0 && <button type="button" className="incomingReceived" disabled={busy}
-              aria-label={`Mark order as received: ${row.supplier}${row.reference ? ` · ${row.reference}` : ""}`}
-              onClick={() => openListedOrder(row, "receive")}>Mark as received</button>}
+              aria-label={`Receive order: ${row.supplier}${row.reference ? ` · ${row.reference}` : ""}`}
+              onClick={() => openListedOrder(row, "receive")}>Receive</button>}
             {canEdit && row.incoming_quantity > 0 && <button type="button" className="dangerButton" disabled={busy}
-              aria-label={`Mark order as cancelled: ${row.supplier}${row.reference ? ` · ${row.reference}` : ""}`}
-              onClick={() => openListedOrder(row, "cancel")}>Mark as cancelled</button>}
+              aria-label={`Cancel order: ${row.supplier}${row.reference ? ` · ${row.reference}` : ""}`}
+              onClick={() => openListedOrder(row, "cancel")}>Cancel</button>}
           </div>
         </div>)}</div>
         {(page > 1 || next) && <nav className="formActions" aria-label="Stock order pages">
