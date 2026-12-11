@@ -1,0 +1,81 @@
+/** Local Chromium check; no deployment is contacted. Uses the same optional
+ * MAKERVAULT_PLAYWRIGHT_MODULE/MAKERVAULT_CHROMIUM as other browser smoke tests. */
+import assert from "node:assert/strict";
+import {mkdtemp, rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {fileURLToPath} from "node:url";
+import {createServer} from "vite";
+
+const {chromium} = await import(process.env.MAKERVAULT_PLAYWRIGHT_MODULE || "playwright-core");
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const cacheDir = await mkdtemp(join(tmpdir(), "mv-templates-vite-"));
+const server = await createServer({root, cacheDir, configLoader: "runner", server: {host: "127.0.0.1", port: 0}});
+let browser;
+try {
+  await server.listen();
+  const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+  browser = await chromium.launch({headless: true, executablePath: process.env.MAKERVAULT_CHROMIUM, args: ["--no-sandbox"]});
+  for (const width of [1440, 390]) {
+    const page = await browser.newPage({viewport: {width, height: 850}, hasTouch: width < 500});
+    const writes = [];
+    let updated;
+    const issues = [];
+    page.on("pageerror", error => issues.push(error.message));
+    await page.route("**/*", route => {
+      const path = new URL(route.request().url());
+      if (path.origin !== origin) return route.abort();
+      const method = route.request().method();
+      if (path.pathname === "/api/project-templates/" && method === "GET") return route.fulfill({json: {rows: []}});
+      if (!path.pathname.startsWith("/api/")) return route.continue();
+      const body = route.request().postDataJSON();
+      writes.push([method, path.pathname, body]);
+      if (path.pathname.endsWith("/clone/")) return route.fulfill({json: {project: {name: "Original copy"}}});
+      if (path.pathname.endsWith("/apply/")) return route.fulfill({json: {project: {name: "Original"}}});
+      updated = {id: "bom-test", name: body.name, kind: "bom", snapshot: body.snapshot,
+        updated_at: method === "PATCH" ? "later" : "first"};
+      return route.fulfill({json: {template: updated}});
+    });
+    await page.goto(origin + "/tests/browser/project-templates.html?mode=clone");
+    const copy = page.getByRole("checkbox", {name: "Build guide"});
+    assert.equal(await copy.isChecked(), false);
+    assert.equal(writes.length, 0);
+    await copy.check();
+    await page.getByRole("button", {name: "Clone project", exact: true}).click();
+    await page.waitForFunction(() => document.title === "Original copy");
+    assert.deepEqual(writes[0], ["POST", "/api/projects/existing/clone/", {
+      name: "Original copy", attachment_ids: ["guide"], copy_cover: false, expected_updated_at: "current",
+    }]);
+    await page.goto(origin + "/tests/browser/project-templates.html");
+    await page.getByRole("button", {name: "New BOM template"}).click();
+    await page.getByLabel("Template name").fill("Workshop stock");
+    await page.getByRole("button", {name: "Add requirement"}).click();
+    await page.getByLabel("Name", {exact: true}).fill("M3 screw");
+    await page.getByLabel("Required quantity").fill("2.125");
+    await page.getByRole("button", {name: "Save BOM item"}).click();
+    await page.getByRole("button", {name: "Save template"}).click();
+    await page.getByRole("dialog", {name: "Review template"}).waitFor();
+    assert.equal(updated.snapshot.bom[0].quantity, "2.125");
+    await page.getByRole("button", {name: "Edit template"}).click();
+    await page.getByRole("button", {name: "Edit requirement 1"}).click();
+    await page.getByLabel("Required quantity").fill("3.5");
+    await page.getByRole("button", {name: "Save BOM item"}).click();
+    await page.getByRole("button", {name: "Save template"}).click();
+    await page.getByRole("dialog", {name: "Review template"}).waitFor();
+    assert.equal(updated.snapshot.bom[0].quantity, "3.5");
+    await page.getByLabel("Add requirements to project").selectOption("existing");
+    assert.equal(writes.length, 3, "the preview has not written to the project");
+    await page.getByRole("button", {name: "Add BOM requirements"}).click();
+    await page.waitForFunction(() => document.title === "Original");
+    assert.deepEqual(writes[3], ["POST", "/api/project-templates/bom-test/apply/", {
+      expected_updated_at: "later", project_id: "existing",
+    }]);
+    assert.deepEqual(issues, []);
+    await page.close();
+    console.log(`Passed project template clone and BOM workflow at ${width}px`);
+  }
+} finally {
+  await browser?.close();
+  await server.close();
+  await rm(cacheDir, {force: true, recursive: true});
+}

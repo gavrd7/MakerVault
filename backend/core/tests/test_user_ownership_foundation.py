@@ -14,6 +14,7 @@ from core.models import (
     PrintingIntegrationSetting,
     PrintingLocation,
     Project,
+    ProjectTemplate,
     Spool,
     StorageSettings,
     UserStorageProfile,
@@ -234,6 +235,13 @@ class AdministratorUserManagementTests(TestCase):
             created_by=self.member,
             name="Secret member project",
         )
+        self.template = ProjectTemplate.objects.create(
+            owner=self.member, name="Secret member BOM template", kind="bom",
+            snapshot={"bom": []},
+        )
+        self.admin_template = ProjectTemplate.objects.create(
+            owner=self.admin, name="Admin template", kind="bom", snapshot={"bom": []},
+        )
         self.inventory = InventoryItem.objects.create(
             owner=self.member,
             inventory_id="OTH-0001",
@@ -253,10 +261,12 @@ class AdministratorUserManagementTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content)
         member = next(row for row in response.json()["rows"] if row["username"] == self.member.username)
         self.assertEqual(member["counts"]["projects"], 1)
+        self.assertEqual(member["counts"]["project_templates"], 1)
         self.assertEqual(member["counts"]["inventory"], 1)
         self.assertEqual(member["counts"]["files"], 1)
         body = response.content.decode("utf-8")
         self.assertNotIn("Secret member project", body)
+        self.assertNotIn("Secret member BOM template", body)
         self.assertNotIn("Secret member inventory", body)
         self.assertNotIn("secret-design-file.3mf", body)
 
@@ -351,6 +361,7 @@ class AdministratorUserManagementTests(TestCase):
         )
         self.assertEqual(rejected.status_code, 400)
         self.assertTrue(Project.objects.filter(pk=self.project.pk).exists())
+        self.assertTrue(ProjectTemplate.objects.filter(pk=self.template.pk).exists())
 
         purged = self.client.post(
             f"/api/settings/users/{self.member.pk}/purge/",
@@ -360,6 +371,9 @@ class AdministratorUserManagementTests(TestCase):
         self.assertEqual(purged.status_code, 200, purged.content)
         self.assertTrue(get_user_model().objects.filter(pk=self.member.pk).exists())
         self.assertFalse(Project.objects.filter(owner=self.member).exists())
+        self.assertFalse(ProjectTemplate.objects.filter(pk=self.template.pk).exists())
+        self.assertTrue(ProjectTemplate.objects.filter(pk=self.admin_template.pk).exists())
+        self.assertEqual(purged.json()["result"]["counts_removed"]["project_templates"], 1)
         self.assertFalse(InventoryItem.objects.filter(owner=self.member).exists())
         self.assertFalse(FileAsset.objects.filter(owner=self.member).exists())
         self.assertEqual(purged.json()["item"]["storage"]["used_bytes"], 0)
@@ -380,6 +394,8 @@ class AdministratorUserManagementTests(TestCase):
         self.assertEqual(deleted.status_code, 200, deleted.content)
         self.assertFalse(get_user_model().objects.filter(pk=self.member.pk).exists())
         self.assertFalse(Project.objects.filter(owner_id=self.member.pk).exists())
+        self.assertFalse(ProjectTemplate.objects.filter(pk=self.template.pk).exists())
+        self.assertTrue(ProjectTemplate.objects.filter(pk=self.admin_template.pk).exists())
 
 
 class UniversalSearchOwnershipTests(TestCase):

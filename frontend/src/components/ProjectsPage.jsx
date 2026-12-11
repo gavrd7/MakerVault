@@ -4,6 +4,7 @@ import { apiFetch } from "../api";
 import { Badge, BoardImage, ImageViewer, LoadingBlock, Modal } from "./Common";
 import PrintedPartsSection from "./PrintedPartsSection";
 import ProjectBomSection from "./ProjectBomSection";
+import ProjectTemplateModal from "./ProjectTemplateModal";
 import ProjectWiringSection from "./ProjectWiringSection";
 import FileVersionModal from "./FileVersionModal";
 import { FileModelViewerModal, ModelThumbnail, isViewableModelFile } from "./ModelViewer";
@@ -142,6 +143,7 @@ export default function ProjectsPage({ projects, setProjects, config, refreshDas
   const [selected, setSelected] = useState(null);
   const [loading, setLoading] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
+  const [templateAction, setTemplateAction] = useState(null);
   const [error, setError] = useState("");
 
   const filtered = useMemo(() => {
@@ -260,6 +262,7 @@ export default function ProjectsPage({ projects, setProjects, config, refreshDas
             <option value="name">Sort: name</option>
           </select>
           <button type="button" onClick={clearFilters} disabled={!filtersActive}>Clear filters</button>
+          <button type="button" onClick={() => setTemplateAction({mode: "manage"})}>Project templates</button>
           {config?.permissions?.add_project && <button className="primary" onClick={() => setShowCreate(true)}>Add project</button>}
         </div>
       </div>
@@ -297,6 +300,7 @@ export default function ProjectsPage({ projects, setProjects, config, refreshDas
       loading={loading}
       canEdit={config?.permissions?.change_project}
       canDelete={config?.permissions?.delete_project}
+      onTemplates={setTemplateAction}
       onOpenMakerTags={onOpenMakerTags}
       config={config}
       boards={boards}
@@ -317,6 +321,13 @@ export default function ProjectsPage({ projects, setProjects, config, refreshDas
       }}
     />}
 
+    {templateAction && <ProjectTemplateModal {...templateAction} projects={projects} boards={boards} components={components}
+      inventory={inventory} currency={config?.currency} permissions={config?.permissions || {}} onClose={() => setTemplateAction(null)}
+      onProjectSaved={async (project, created) => {
+        setProjects(rows => created ? [...rows, project] : rows.map(row => row.id === project.id ? project : row));
+        setSelected(project); setTemplateAction(null);
+        await refreshDashboard();
+      }}/>}
     {showCreate && <ProjectFormModal
       title="Create project"
       project={null}
@@ -331,7 +342,7 @@ export default function ProjectsPage({ projects, setProjects, config, refreshDas
   </div>;
 }
 
-function ProjectDetail({ project, loading, canEdit, canDelete, onOpenMakerTags, config, boards, components, inventory, refreshInventory, onClose, onRefresh, onUpdated, onComplete, onDeleted }) {
+function ProjectDetail({ project, loading, canEdit, canDelete, onOpenMakerTags, config, boards, components, inventory, refreshInventory, onClose, onRefresh, onUpdated, onComplete, onDeleted, onTemplates }) {
   const [editing, setEditing] = useState(false);
   const [coverOpen, setCoverOpen] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
@@ -384,6 +395,8 @@ function ProjectDetail({ project, loading, canEdit, canDelete, onOpenMakerTags, 
           <button type="button" onClick={() => onOpenMakerTags("project", project.id)}>MakerTags</button>
           {canEdit && !["complete", "archived"].includes(project.status) && <button className="projectCompleteButton" onClick={() => onComplete(project)}>✓ Completed</button>}
           {canEdit && <button onClick={() => setEditing(true)}>Edit</button>}
+          {config?.permissions?.add_project && <><button type="button" onClick={() => onTemplates({mode: "clone", source: project})}>Clone project</button>
+            <button type="button" onClick={() => onTemplates({mode: "capture", source: project})}>Save as template</button></>}
           {canEdit && <button onClick={() => setCoverOpen(true)}>Cover</button>}
           {canEdit && <button onClick={() => setGalleryOpen(true)}>Add photo</button>}
           {canEdit && <button onClick={() => setFileOpen(true)}>Add file</button>}

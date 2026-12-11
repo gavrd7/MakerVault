@@ -165,7 +165,7 @@ export default function ProjectBomSection({
   </section>;
 }
 
-function BomItemModal({ project, item, boards, components, currency, onClose, onSaved }) {
+export function BomItemModal({ project, item, boards, components, currency, onClose, onSaved, onSaveRequirement }) {
   const initialType = item?.source_type || "custom";
   const [sourceType, setSourceType] = useState(initialType);
   const [boardId, setBoardId] = useState(item?.board_id || "");
@@ -192,7 +192,8 @@ function BomItemModal({ project, item, boards, components, currency, onClose, on
         currency,
         notes,
       };
-      await apiFetch(
+      if (onSaveRequirement) await onSaveRequirement(body);
+      else await apiFetch(
         item ? `/api/projects/${project.id}/bom/${item.id}/` : `/api/projects/${project.id}/bom/`,
         { method: item ? "PATCH" : "POST", body },
       );
