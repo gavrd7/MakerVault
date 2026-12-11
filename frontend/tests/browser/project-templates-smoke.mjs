@@ -7,7 +7,9 @@ import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {createServer} from "vite";
 
-const {chromium} = await import(process.env.MAKERVAULT_PLAYWRIGHT_MODULE || "playwright-core");
+import {assertMobileFormScroll, launchFormBrowser} from "./mobile-form-dialog.mjs";
+
+const playwright = await import(process.env.MAKERVAULT_PLAYWRIGHT_MODULE || "playwright-core");
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const cacheDir = await mkdtemp(join(tmpdir(), "mv-templates-vite-"));
 const server = await createServer({root, cacheDir, configLoader: "runner", server: {host: "127.0.0.1", port: 0}});
@@ -15,9 +17,9 @@ let browser;
 try {
   await server.listen();
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-  browser = await chromium.launch({headless: true, executablePath: process.env.MAKERVAULT_CHROMIUM, args: ["--no-sandbox"]});
+  browser = await launchFormBrowser(playwright);
   for (const width of [1440, 390]) {
-    const page = await browser.newPage({viewport: {width, height: 850}, hasTouch: width < 500});
+    const page = await browser.newPage({viewport: {width, height: 850}, hasTouch: width < 500, isMobile: width < 500});
     const writes = [];
     let updated;
     const issues = [];
@@ -43,6 +45,7 @@ try {
       return route.fulfill({json: {template: updated}});
     });
     await page.goto(origin + "/tests/browser/project-templates.html?mode=clone");
+    await assertMobileFormScroll(page, "Clone project");
     const copy = page.getByRole("checkbox", {name: "Build guide"});
     const requirements = page.getByRole("heading", {name: "Requirements (2)"}).locator("..");
     const screws = await requirements.getByText("Screws", {exact: true}).locator("../..").boundingBox();
@@ -71,6 +74,7 @@ try {
     await toolbarButton.click();
     await page.getByLabel("Template name").fill("Workshop stock");
     await page.getByRole("button", {name: "Add requirement"}).click();
+    await assertMobileFormScroll(page, "Add BOM item");
     await page.getByLabel("Name", {exact: true}).fill("M3 screw");
     await page.getByLabel("Required quantity").fill("2.125");
     await page.getByRole("button", {name: "Save BOM item"}).click();
@@ -83,11 +87,13 @@ try {
     assert.ok(addRequirement.y - (requirementRow.y + requirementRow.height) >= 8,
       "Add requirement is separated from the last requirement card");
     await page.getByRole("button", {name: "Edit requirement 1"}).click();
+    await assertMobileFormScroll(page, "Edit BOM item");
     await page.getByLabel("Required quantity").fill("3.5");
     await page.getByRole("button", {name: "Save BOM item"}).click();
     await page.getByRole("button", {name: "Save template"}).click();
     await page.getByRole("dialog", {name: "Review template"}).waitFor();
     assert.equal(updated.snapshot.bom[0].quantity, "3.5");
+    await assertMobileFormScroll(page, "Review template");
     await page.getByLabel("Add requirements to project").selectOption("existing");
     assert.equal(writes.length, 3, "the preview has not written to the project");
     await page.getByRole("button", {name: "Add BOM requirements"}).click();

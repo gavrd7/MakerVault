@@ -147,7 +147,7 @@ export default function ProjectTemplateModal({mode, source, kind: initialKind, p
   const requirements = view === "clone" || view === "capture" ? (source?.bom || []) : snapshot.bom;
   const updateProject = (field, value) => setSnapshot(current => ({...current, project: {...current.project, [field]: value}}));
   const canApply = kind === "project" ? permissions.add_project : permissions.change_project;
-  return <Modal title={title} onClose={close} wide>
+  return <Modal title={title} onClose={close} wide mobileForm>
     {error && <p className="formError" role="alert">{error}</p>}
     {view === "list" ? <div className="projectTemplateList">
       <div className="formActions">

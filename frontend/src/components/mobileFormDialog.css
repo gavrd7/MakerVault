@@ -1,0 +1,31 @@
+/* Opt-in for inventory forms so long content has one scroll area on phones. */
+@media (max-width: 620px), (max-height: 500px) and (pointer: coarse) {
+  .modalBackdrop.mobileFormBackdrop {
+    align-items: flex-start;
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .mobileFormBackdrop > .modal {
+    max-height: 100%;
+    overflow: hidden;
+    padding-bottom: 0;
+    border: 1px solid #344052;
+    border-radius: 16px;
+  }
+
+  .mobileFormBackdrop > .modal > .modalHead {
+    position: static;
+  }
+
+  .mobileFormBackdrop > .modal > .modalBody {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    touch-action: pan-y;
+  }
+}
