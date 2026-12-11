@@ -168,7 +168,7 @@ export default function IncomingOrdersModal({inventory, boards, components, proj
 
   const title = pendingBody ? "Pending stock movement" : editor ? (order ? "Edit stock order" : "New stock order") :
     movement ? (movement.receipt ? "Return received stock" : movement.wholeOrder ? "Mark order as received" : "Receive stock") : order ? "Stock order" : "Incoming stock";
-  return <Modal title={title} onClose={back} wide className="incomingOrdersModal">
+  return <Modal title={title} onClose={back} wide mobileForm className="incomingOrdersModal">
     {error && <p className="formError" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {pendingBody ? <section>

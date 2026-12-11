@@ -6,7 +6,9 @@ import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {createServer} from "vite";
 
-const {chromium} = await import(process.env.MAKERVAULT_PLAYWRIGHT_MODULE || "playwright-core");
+import {assertMobileFormScroll, launchFormBrowser} from "./mobile-form-dialog.mjs";
+
+const playwright = await import(process.env.MAKERVAULT_PLAYWRIGHT_MODULE || "playwright-core");
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const cacheDir = await mkdtemp(join(tmpdir(), "mv-incoming-ui-"));
 const server = await createServer({root, cacheDir, configLoader: "runner", server: {host: "127.0.0.1", port: 0}});
@@ -15,9 +17,9 @@ try {
   await server.listen();
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   const base = "/api/inventory/orders/";
-  browser = await chromium.launch({headless: true, executablePath: process.env.MAKERVAULT_CHROMIUM, args: ["--no-sandbox"]});
+  browser = await launchFormBrowser(playwright);
   for (const width of [1440, 390]) {
-    const page = await browser.newPage({viewport: {width, height: 850}, hasTouch: width < 500});
+    const page = await browser.newPage({viewport: {width, height: 850}, hasTouch: width < 500, isMobile: width < 500});
     const browserErrors = [];
     page.on("pageerror", error => browserErrors.push(error.message));
     let order, receiptAttempts = 0, confirmed, returned;
@@ -93,6 +95,7 @@ try {
     await page.goto(origin + "/tests/browser/incoming-orders.html");
     await page.getByRole("button", {name: "Incoming stock", exact: true}).click();
     await page.getByRole("button", {name: "New stock order"}).click();
+    await assertMobileFormScroll(page, "New stock order");
     await page.getByLabel("Supplier", {exact: true}).fill("Workshop supplier");
     await page.getByRole("combobox", {name: "Item type", exact: true}).selectOption("other");
     await page.getByLabel("Item name", {exact: true}).fill("A workshop part");
@@ -107,6 +110,7 @@ try {
     await page.getByRole("button", {name: "Save stock order"}).click();
     await page.getByText("6 incoming · 0 received · 0 returned").waitFor();
     await page.getByRole("button", {name: "Mark as received: A workshop part"}).click();
+    await assertMobileFormScroll(page, "Receive stock");
     await page.getByLabel("Storage location", {exact: true}).fill("Bench drawer");
     await page.getByRole("button", {name: "Confirm receipt"}).click();
     await page.getByRole("alert").filter({hasText: "Connection interrupted"}).waitFor();
