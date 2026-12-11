@@ -120,6 +120,7 @@ from .models import (
     PrintJob,
     PrintMaterialUsage,
     Project,
+    ProjectTemplate,
     RepositoryLink,
     Spool,
     WiringDiagram,
@@ -3106,6 +3107,8 @@ def project_clone(request, project_id):
         return denied
     try:
         payload = _read_json(request)
+        if not isinstance(payload, dict):
+            return _error("Expected a JSON object.")
         name = str(payload.get("name") or "").strip()
         if not name:
             return _error("Project name is required.")
@@ -3132,8 +3135,133 @@ def project_clone(request, project_id):
         return JsonResponse({"project": result}, status=201)
     except ValidationError as exc:
         return _validation_response(exc)
+    except ValueError as exc:
+        return _error(str(exc))
     except IntegrityError:
         return _error("Could not clone project.", status=409)
+
+
+def _template_snapshot(project, kind):
+    rows = [
+        {"board_id": str(item.board_id) if item.board_id else None,
+         "component_id": str(item.component_id) if item.component_id else None,
+         "custom_name": item.custom_name, "quantity": str(item.quantity),
+         "unit": item.unit, "unit_cost": str(item.unit_cost) if item.unit_cost is not None else None,
+         "currency": item.currency, "notes": item.notes}
+        for item in project.bom_items.all()
+    ]
+    snapshot = {"bom": rows}
+    if kind == "project":
+        snapshot["project"] = {field: getattr(project, field) for field in
+                               ("summary", "description", "notes", "tags", "reference_url")}
+    return snapshot
+
+
+def _serialise_template(template):
+    return {"id": str(template.pk), "name": template.name,
+            "kind": template.kind, "snapshot": template.snapshot}
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def project_templates(request):
+    if request.method == "GET":
+        return JsonResponse({"rows": [_serialise_template(t) for t in
+                                      ProjectTemplate.objects.filter(owner=request.user)]})
+    denied = _require_permission(request, "core.add_project")
+    if denied:
+        return denied
+    try:
+        payload = _read_json(request)
+        if not isinstance(payload, dict):
+            return _error("Expected a JSON object.")
+        source = Project.objects.filter(owner=request.user, pk=payload.get("project_id")).first()
+        if not source:
+            return _error("Project not found.", status=404)
+        template = ProjectTemplate(owner=request.user,
+                                   name=str(payload.get("name") or "").strip(),
+                                   kind=payload.get("kind", "project"))
+        template.snapshot = _template_snapshot(source, template.kind)
+        template.full_clean()
+        template.save()
+        return JsonResponse({"template": _serialise_template(template)}, status=201)
+    except ValidationError as exc:
+        return _validation_response(exc)
+    except ValueError as exc:
+        return _error(str(exc))
+
+
+@login_required
+@require_http_methods(["GET", "PATCH", "DELETE"])
+def project_template_detail(request, template_id):
+    template = ProjectTemplate.objects.filter(owner=request.user, pk=template_id).first()
+    if not template:
+        return _error("Template not found.", status=404)
+    if request.method == "GET":
+        return JsonResponse({"template": _serialise_template(template)})
+    denied = _require_permission(request, "core.change_project" if request.method == "PATCH" else "core.delete_project")
+    if denied:
+        return denied
+    if request.method == "DELETE":
+        template.delete()
+        return JsonResponse({"deleted": True})
+    try:
+        payload = _read_json(request)
+        if not isinstance(payload, dict):
+            return _error("Expected a JSON object.")
+        template.name = str(payload.get("name") or "").strip()
+        template.full_clean()
+        template.save(update_fields=["name", "updated_at"])
+        return JsonResponse({"template": _serialise_template(template)})
+    except ValidationError as exc:
+        return _validation_response(exc)
+    except ValueError as exc:
+        return _error(str(exc))
+
+
+@login_required
+@require_http_methods(["POST"])
+def project_template_apply(request, template_id):
+    template = ProjectTemplate.objects.filter(owner=request.user, pk=template_id).first()
+    if not template:
+        return _error("Template not found.", status=404)
+    denied = _require_permission(request, "core.add_project" if template.kind == "project" else "core.change_project")
+    if denied:
+        return denied
+    try:
+        payload = _read_json(request)
+        if not isinstance(payload, dict):
+            return _error("Expected a JSON object.")
+        with transaction.atomic():
+            if template.kind == "project":
+                name = str(payload.get("name") or "").strip()
+                project = Project(owner=request.user, created_by=request.user,
+                                  name=name, status="planning", **template.snapshot["project"])
+                project.slug = (slugify(name) or "project")[:240] + "-" + project.id.hex
+                project.full_clean()
+                project.save()
+            else:
+                project = Project.objects.select_for_update().filter(
+                    owner=request.user, pk=payload.get("project_id")).first()
+                if not project:
+                    return _error("Project not found.", status=404)
+            for row in template.snapshot["bom"]:
+                board, component = _bom_catalogue_refs(row)
+                item = BOMItem(project=project, board=board, component=component,
+                               custom_name=row["custom_name"], quantity=Decimal(row["quantity"]),
+                               unit=row["unit"], unit_cost=Decimal(row["unit_cost"]) if row["unit_cost"] is not None else None,
+                               currency=row["currency"], notes=row["notes"])
+                item.full_clean()
+                item.save()
+            project.save(update_fields=["updated_at"])
+            result = _serialise_project(project, detailed=True)
+        return JsonResponse({"project": result}, status=201)
+    except ValidationError as exc:
+        return _validation_response(exc)
+    except ValueError as exc:
+        return _error(str(exc))
+    except IntegrityError:
+        return _error("Could not apply template.", status=409)
 
 
 def _bom_catalogue_refs(payload):
