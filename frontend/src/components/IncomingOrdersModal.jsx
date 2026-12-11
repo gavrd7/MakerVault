@@ -3,6 +3,7 @@ import {apiFetch} from "../api";
 import {createSubmissionId} from "../utils/submissionId";
 import {Badge, Modal} from "./Common";
 import "./incomingOrders.css";
+import OrderInvoice from "./OrderInvoice";
 
 const ROOT = "/api/inventory/orders/";
 const states = {ordered: "Ordered", partially_received: "Partially received", received: "Received", cancelled: "Cancelled"};
@@ -32,6 +33,7 @@ export default function IncomingOrdersModal({inventory, boards, components, proj
   const canAdd = !!config?.permissions?.add_inventory;
   const canEdit = !!config?.permissions?.change_inventory;
   const [rows, setRows] = useState([]);
+  const [couriers, setCouriers] = useState([]);
   const [page, setPage] = useState(1);
   const [next, setNext] = useState(false);
   const [order, setOrder] = useState(null);
@@ -48,7 +50,7 @@ export default function IncomingOrdersModal({inventory, boards, components, proj
     let live = true;
     setLoading(true);
     apiFetch(`${ROOT}?page=${page}`).then(data => {
-      if (live) {setRows(data.rows); setNext(data.has_next);}
+      if (live) {setRows(data.rows); setNext(data.has_next); setCouriers(data.tracking_couriers || []);}
     }).catch(err => { if (live) setError(errorMessage(err)); })
       .finally(() => { if (live) setLoading(false); });
     return () => {live = false;};
@@ -132,6 +134,13 @@ export default function IncomingOrdersModal({inventory, boards, components, proj
     });
   }
 
+  function changeInvoice(body) {
+    run(async () => {
+      accept(await apiFetch(`${ROOT}${order.id}/invoice/`, {method: body ? "POST" : "DELETE", body}));
+      setNotice(body ? "Invoice saved to Files." : "Invoice unlinked. The file is still in Files.");
+    });
+  }
+
   function postMovement(body) {
     run(async () => {
       // Resume the exact command after a dropped response, even after
@@ -178,11 +187,15 @@ export default function IncomingOrdersModal({inventory, boards, components, proj
       }}>Back to orders</button>
         <button type="button" className="primary" disabled={busy} onClick={() => postMovement(pendingBody)}>Retry same movement</button></div>
     </section> : editor ? <OrderEditor value={editor} setValue={setEditor} boards={boards} components={components}
-      projects={projects} busy={busy} onSave={saveOrder} onBack={back}/>
+      projects={projects} couriers={couriers} busy={busy} onSave={saveOrder} onBack={back}/>
       : movement ? <MovementEditor key={`${movement.line.id}:${movement.line.incoming_quantity}`} order={order} {...movement} inventory={inventory}
         canAdd={canAdd} canEdit={canEdit} busy={busy} onSave={postMovement} onBack={back}/>
       : order ? <OrderDetail order={order} inventory={inventory} canAdd={canAdd} canEdit={canEdit} busy={busy}
-        onBack={back} onEdit={() => openEditor(order)} onCancel={cancel} onMove={setMovement}/>
+        onBack={back} onEdit={() => openEditor(order)} onCancel={cancel} onMove={setMovement}
+        invoiceSection={<OrderInvoice key={order.invoice?.id || "no-invoice"} invoice={order.invoice}
+          canUpload={canEdit && !!config?.permissions?.add_file} canUnlink={canEdit}
+          canSaveWithProject={!!order.project_id && !!config?.permissions?.change_project}
+          busy={busy} onChange={changeInvoice}/>}/>
       : <>
         <p>Incoming purchases are separate from inventory until you receive them. Orders do not reserve stock.</p>
         {canAdd && <button type="button" className="primary incomingNewOrder" onClick={() => openEditor(null)}>New stock order</button>}
@@ -212,7 +225,7 @@ export default function IncomingOrdersModal({inventory, boards, components, proj
   </Modal>;
 }
 
-function OrderEditor({value, setValue, boards, components, projects, busy, onSave, onBack}) {
+function OrderEditor({value, setValue, boards, components, projects, couriers, busy, onSave, onBack}) {
   const received = !!value.movements?.length || value.lines.some(line => line.cancelled_quantity > 0);
   const [bom, setBom] = useState([]);
   const [bomError, setBomError] = useState("");
@@ -230,8 +243,9 @@ function OrderEditor({value, setValue, boards, components, projects, busy, onSav
   function submit(event) {
     event.preventDefault();
     const expected_on = value.expected_on || null;
-    if (received) {onSave({expected_on}); return;}
-    onSave({supplier: value.supplier, reference: value.reference, ordered_on: value.ordered_on, expected_on,
+    const delivery = {expected_on, tracking_courier: value.tracking_courier || "", tracking_number: value.tracking_number || ""};
+    if (received) {onSave(delivery); return;}
+    onSave({supplier: value.supplier, reference: value.reference, ordered_on: value.ordered_on, ...delivery,
       currency: value.currency, shipping: value.shipping, fees: value.fees, project_id: value.project_id || null,
       lines: value.lines.map(row => ({
         item_type: row.item_type, board_id: row.board_id || null, component_id: row.component_id || null,
@@ -246,6 +260,9 @@ function OrderEditor({value, setValue, boards, components, projects, busy, onSav
       <label>Date ordered<input type="date" required value={value.ordered_on} onChange={e => field("ordered_on", e.target.value)}/></label>
     </>}
     <label>Expected delivery<input type="date" value={value.expected_on || ""} min={value.ordered_on} onChange={e => field("expected_on", e.target.value)}/></label>
+    <label>Courier (optional)<input maxLength={80} list="incoming-tracking-couriers" value={value.tracking_courier || ""} onChange={e => field("tracking_courier", e.target.value)}/></label>
+    <datalist id="incoming-tracking-couriers">{couriers.map(name => <option key={name} value={name}/>)}</datalist>
+    <label>Tracking number (optional)<input maxLength={128} value={value.tracking_number || ""} onChange={e => field("tracking_number", e.target.value)}/></label>
     {!received && <>
       <label>Currency<input required maxLength={3} pattern="[A-Za-z]{3}" value={value.currency} onChange={e => field("currency", e.target.value)}/></label>
       <label>Shipping<input required type="number" min="0" step="0.01" value={value.shipping} onChange={e => field("shipping", e.target.value)}/></label>
@@ -283,7 +300,7 @@ function OrderEditor({value, setValue, boards, components, projects, busy, onSav
   </form>;
 }
 
-function OrderDetail({order, inventory, canAdd, canEdit, busy, onBack, onEdit, onCancel, onMove}) {
+function OrderDetail({order, inventory, canAdd, canEdit, busy, onBack, onEdit, onCancel, onMove, invoiceSection}) {
   const returned = new Map();
   for (const move of order.movements.filter(move => move.action === "return")) for (const row of move.inventory) {
     returned.set(row.receipt_delta_id, (returned.get(row.receipt_delta_id) || 0) + row.quantity);
@@ -292,6 +309,10 @@ function OrderDetail({order, inventory, canAdd, canEdit, busy, onBack, onEdit, o
     <h3>{order.supplier}{order.reference && ` · ${order.reference}`}</h3>
     <div className="badgeRow"><Badge>{states[order.state]}</Badge></div>
     <p>Ordered {order.ordered_on}{order.expected_on && ` · Expected ${order.expected_on}`}</p>
+    {(order.tracking_courier || order.tracking_number) && <p>
+      Tracking: {order.tracking_courier && `${order.tracking_courier} `}{order.tracking_number}
+      {order.tracking_url && <> · <a href={order.tracking_url} target="_blank" rel="noopener noreferrer">Open courier tracking</a></>}
+    </p>}
     <p>Total {cost(order.total, order.currency)} · Shipping {order.shipping} · Tax/fees {order.fees}</p>
     <p>{order.incoming_quantity} incoming · {order.received_quantity} received · {order.returned_quantity} returned{order.cancelled_quantity > 0 ? ` · ${order.cancelled_quantity} cancelled` : ""}</p>
     <section className="projectSection">
@@ -325,6 +346,7 @@ function OrderDetail({order, inventory, canAdd, canEdit, busy, onBack, onEdit, o
         })}
       </section>)}
     </section>}
+    {invoiceSection}
     <div className="formActions incomingOrderFooter">
       <button type="button" disabled={busy} onClick={onBack}>Back</button>
       {canEdit && order.state !== "cancelled" && <button type="button" disabled={busy} onClick={onEdit}>Edit order</button>}

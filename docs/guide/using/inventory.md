@@ -49,4 +49,8 @@ Open the order and choose **Mark as received** on the relevant line when items a
 
 **Mark order as received** opens the receipt form for each outstanding line in turn; each receipt still needs confirmation. You can stop between lines without undoing confirmed receipts. **Mark as cancelled** on a line or **Mark order as cancelled** in the footer cancels only the selected unreceived balance. Already received stock and receipt history stay intact. Use **Receive** or **Cancel** on an order in the Incoming stock list to open the same guided receipt or cancellation confirmation. To record a supplier return, use **Return** next to the corresponding receipt item. Only unreturned stock that is still available and unallocated can be removed. A return does not reopen the incoming balance; record a replacement as a separate order when appropriate.
 
+From an order's **Review** screen, **Upload invoice** saves a PDF or image to your private Files and links it to the order. By default it is a standalone file. For an order linked to a project, tick **Also save under the linked project** to file it there. Replacing or unlinking the invoice does not delete earlier uploads from Files.
+
 Incoming totals stay separate from physical and allocated stock. Review the received records in Inventory and allocate them to a project only when needed.
+
+Enter a courier and tracking number on the order if available. For supported couriers, **Open courier tracking** opens their official site; you may need to paste the saved number there. Other courier names and references can be recorded without a link. MakerVault does not contact couriers in the background.

@@ -13,3 +13,8 @@
   .incomingOrderListActions{gap:6px}
   .incomingOrderListActions > button{min-width:44px;min-height:44px;padding:8px 10px}
 }
+
+.incomingOrderInvoice p{overflow-wrap:anywhere}
+.incomingOrderInvoice > form + button{margin-top:10px}
+.formGrid label.incomingInvoiceProject{grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px}
+.formGrid label.incomingInvoiceProject input{width:auto;margin:0}

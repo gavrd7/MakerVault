@@ -28,17 +28,30 @@ try {
       const path = new URL(route.request().url());
       if (path.origin !== origin) return route.abort();
       const method = route.request().method();
-      if (path.pathname === base && method === "GET") return route.fulfill({json: {rows: [], has_next: false}});
+      if (path.pathname === base && method === "GET") return route.fulfill({json: {rows: [], has_next: false, tracking_couriers: ["Royal Mail"]}});
       if (path.pathname === base && method === "POST") {
         const body = route.request().postDataJSON();
         assert.equal(body.lines[0].item_type, "other");
         assert.equal(body.lines[0].quantity, "3");
-        order = {...body, id: "order", state: "ordered", total: "3.7500", incoming_quantity: 6,
+        assert.equal(body.tracking_courier, "Royal Mail");
+        assert.equal(body.tracking_number, "AB012345678GB");
+        order = {...body, id: "order", state: "ordered", tracking_url: "https://www.royalmail.com/track-your-item", total: "3.7500", incoming_quantity: 6,
           received_quantity: 0, returned_quantity: 0, movements: [],
           lines: body.lines.map((line, i) => ({...line, id: 7 + i, incoming_quantity: Number(line.quantity), quantity: Number(line.quantity)}))};
         return route.fulfill({json: {order}});
       }
       if (path.pathname === `${base}order/` && method === "GET") return route.fulfill({json: {order}});
+      if (path.pathname === `${base}order/invoice/`) {
+        if (method === "POST") {
+          assert.match(route.request().headers()["content-type"], /^multipart\/form-data/);
+          assert.match(route.request().postData(), /filename="invoice.pdf"/);
+          order = {...order, invoice: {id: "invoice", name: "invoice.pdf", url: "/media/private/test.blob", project_id: null}};
+          return route.fulfill({json: {order}});
+        }
+        assert.equal(method, "DELETE");
+        order = {...order, invoice: null};
+        return route.fulfill({json: {order}});
+      }
       if (path.pathname === `${base}order/cancel/` && method === "POST") {
         assert.deepEqual(route.request().postDataJSON(), {line_id: 7});
         order = {...order, incoming_quantity: 3, cancelled_quantity: 2,
@@ -97,6 +110,8 @@ try {
     await page.getByRole("button", {name: "New stock order"}).click();
     await assertMobileFormScroll(page, "New stock order");
     await page.getByLabel("Supplier", {exact: true}).fill("Workshop supplier");
+    await page.getByLabel("Courier (optional)", {exact: true}).fill("Royal Mail");
+    await page.getByLabel("Tracking number (optional)", {exact: true}).fill("AB012345678GB");
     await page.getByRole("combobox", {name: "Item type", exact: true}).selectOption("other");
     await page.getByLabel("Item name", {exact: true}).fill("A workshop part");
     await page.getByLabel("Quantity", {exact: true}).fill("3");
@@ -109,6 +124,9 @@ try {
     }
     await page.getByRole("button", {name: "Save stock order"}).click();
     await page.getByText("6 incoming · 0 received · 0 returned").waitFor();
+    assert.equal(await page.getByRole("link", {name: "Open courier tracking"}).getAttribute("href"),
+      "https://www.royalmail.com/track-your-item");
+    await page.getByText("Tracking: Royal Mail AB012345678GB").waitFor();
     await page.getByRole("button", {name: "Mark as received: A workshop part"}).click();
     await assertMobileFormScroll(page, "Receive stock");
     assert.equal(await page.getByLabel("Receive into").locator("option:checked").textContent(), "Inventory");
@@ -153,6 +171,13 @@ try {
     }
     assert.deepEqual(guided, [8, 9]);
     await page.getByText("0 incoming · 4 received · 1 returned · 2 cancelled").waitFor();
+    await page.getByLabel("Invoice file").setInputFiles({
+      name: "invoice.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4"),
+    });
+    await page.getByRole("button", {name: "Upload invoice"}).click();
+    assert.equal(await page.getByRole("link", {name: "invoice.pdf"}).getAttribute("href"), "/media/private/test.blob");
+    await page.getByRole("button", {name: "Unlink invoice"}).click();
+    await page.getByText("No invoice attached.", {exact: true}).waitFor();
     const dialog = await page.getByRole("dialog", {name: "Stock order"}).boundingBox();
     assert.ok(dialog.x >= 0 && dialog.x + dialog.width <= width);
     assert.deepEqual(browserErrors, []);

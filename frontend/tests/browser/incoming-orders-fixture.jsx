@@ -8,7 +8,7 @@ ModuleRegistry.registerModules([AllCommunityModule]);
 function App() {
   const [inventory, setInventory] = useState([]);
   return <InventoryPage inventory={inventory} setInventory={setInventory} projects={[]} components={[]} boards={[]}
-    config={{currency: "GBP", permissions: {add_inventory: true, change_inventory: true}}}
+    config={{currency: "GBP", permissions: {add_inventory: true, change_inventory: true, add_file: true, change_project: true}}}
     refreshDashboard={async () => {}}/>;
 }
 createRoot(document.getElementById("root")).render(<App/>);

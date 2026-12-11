@@ -2,7 +2,7 @@ from django.urls import path
 
 from .bom_substitution_api import bom_substitutions
 from . import printer_gcode_api
-from . import purchase_order_api
+from . import purchase_order_api, purchase_order_invoices
 from . import home_assistant_api
 from . import slicer_api
 from . import slicer_job_bulk
@@ -139,6 +139,7 @@ urlpatterns = [
     path("inventory/", api_views.inventory, name="api-inventory"),
     path("inventory/orders/", purchase_order_api.orders, name="api-purchase-orders"),
     path("inventory/orders/<uuid:order_id>/", purchase_order_api.order_detail, name="api-purchase-order-detail"),
+    path("inventory/orders/<uuid:order_id>/invoice/", purchase_order_invoices.order_invoice, name="api-purchase-order-invoice"),
     path("inventory/orders/<uuid:order_id>/cancel/", purchase_order_api.cancel_order, name="api-purchase-order-cancel"),
     path("inventory/orders/<uuid:order_id>/move/", purchase_order_api.move_stock, name="api-purchase-order-move"),
     path("printing/", api_views.printing_overview, name="api-printing-overview"),

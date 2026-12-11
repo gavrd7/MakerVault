@@ -20,6 +20,7 @@ from .api_views import (
 )
 from .models import BoardModel, BOMItem, ComponentModel, InventoryItem, Project
 from .purchase_order_models import PurchaseMovement, PurchaseOrder, PurchaseOrderLine, PurchaseStockDelta
+from .purchase_tracking import COURIERS, TRACKING_FIELDS, apply_tracking, tracking_summary
 
 
 class OrderConflict(ValueError):
@@ -125,10 +126,11 @@ def _order_values(order, data):
             setattr(order, key, _decimal(data, key))
     if "project_id" in data:
         order.project = _owned_project(order.owner, data["project_id"])
+    apply_tracking(order, data)
     order.full_clean()
 
 
-_FIELDS = ("supplier", "reference", "ordered_on", "expected_on", "currency", "shipping", "fees", "project_id", "lines")
+_FIELDS = ("supplier", "reference", "ordered_on", "expected_on", "currency", "shipping", "fees", "project_id", "lines", *TRACKING_FIELDS)
 
 
 def _set_lines(order, data):
@@ -181,7 +183,14 @@ def _overview(order, *, detail=False):
         "project_id": str(order.project_id) if order.project_id else None,
     }
     if detail:
+        data.update(tracking_summary(order))
         data.update(lines=lines, movements=[_movement(move) for move in movements])
+        invoice = order.invoice
+        data["invoice"] = (
+            {"id": str(invoice.pk), "name": invoice.name, "url": invoice.file.url,
+             "project_id": str(invoice.project_id) if invoice.project_id else None}
+            if invoice and invoice.owner_id == order.owner_id and invoice.file else None
+        )
     return data
 
 
@@ -218,7 +227,7 @@ def orders(request):
             return _error("Enter a valid page.")
         start = (int(page) - 1) * 40
         rows = list(PurchaseOrder.objects.filter(owner=request.user).prefetch_related("lines", "movements")[start:start + 41])
-        return JsonResponse({"rows": [_overview(row) for row in rows[:40]], "has_next": len(rows) > 40})
+        return JsonResponse({"rows": [_overview(row) for row in rows[:40]], "has_next": len(rows) > 40, "tracking_couriers": list(COURIERS)})
     denied = _require_permission(request, "core.add_inventoryitem")
     if denied:
         return denied
@@ -250,9 +259,9 @@ def order_detail(request, order_id):
             if row is None:
                 return _error("Order not found.", status=404)
             if (_overview(row)["state"] == "cancelled" or
-                    (set(payload) - {"expected_on"} and
+                    (set(payload) - {"expected_on", *TRACKING_FIELDS} and
                      (row.movements.exists() or row.lines.filter(cancelled_at__isnull=False).exists()))):
-                raise OrderConflict("Only the expected delivery date can change after receipt or line cancellation. Cancelled orders cannot be edited.")
+                raise OrderConflict("Only delivery dates and tracking can change after receipt or line cancellation. Cancelled orders cannot be edited.")
             if "project_id" in payload and "lines" not in payload and row.lines.filter(bom_item__isnull=False).exists():
                 raise ValidationError({"project_id": "Submit the linked BOM requirements with a changed project."})
             _order_values(row, payload)
