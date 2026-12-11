@@ -189,6 +189,7 @@ urlpatterns = [
     path("files/<uuid:asset_id>/versions/", api_views.file_versions, name="api-file-versions"),
     path("projects/", api_views.projects_lookup, name="api-projects"),
     path("projects/<uuid:project_id>/", api_views.project_detail, name="api-project-detail"),
+    path("projects/<uuid:project_id>/clone/", api_views.project_clone, name="api-project-clone"),
     path("projects/<uuid:project_id>/cover/", api_views.project_cover, name="api-project-cover"),
     path("projects/<uuid:project_id>/gallery/", api_views.project_gallery, name="api-project-gallery"),
     path("projects/<uuid:project_id>/gallery/<uuid:asset_id>/", api_views.project_gallery_delete, name="api-project-gallery-delete"),
