@@ -33,6 +33,7 @@ class PurchaseOrderLine(models.Model):
     name = models.CharField(max_length=255)
     quantity = models.PositiveIntegerField()
     unit_price = models.DecimalField(max_digits=12, decimal_places=4)
+    cancelled_at = models.DateTimeField(blank=True, null=True)
 
     class Meta:
         ordering = ("pk",)

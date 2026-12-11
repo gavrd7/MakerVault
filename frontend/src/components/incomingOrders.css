@@ -1,3 +1,13 @@
 .incomingOrdersModal fieldset,.incomingOrdersModal .formGrid label{min-width:0}
 .incomingOrdersModal .formActions{flex-wrap:wrap}
 .incomingOrdersModal .cameraSourceIdentity{overflow-wrap:anywhere}
+.incomingOrderRows{display:grid;gap:10px}
+.incomingNewOrder{margin-bottom:12px}
+.incomingLineActions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.incomingOrderFooter{margin-top:16px}
+.incomingReceived{background:#164330;border-color:#2b7556;color:#d5ffea}
+.incomingReceived:hover{background:#1d523d;border-color:#469571}
+@media(max-width:700px){
+  .incomingOrdersModal .incomingOrderLine{grid-template-columns:minmax(0,1fr)}
+  .incomingLineActions{justify-content:flex-start}
+}

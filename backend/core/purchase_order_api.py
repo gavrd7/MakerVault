@@ -147,10 +147,14 @@ def _overview(order, *, detail=False):
         destination[move.line_id] = destination.get(move.line_id, 0) + move.quantity
     lines = []
     total = order.shipping + order.fees
-    ordered = received = returned = 0
+    ordered = received = returned = incoming = cancelled = 0
     for line in order.lines.all():
         line_received = receipts.get(line.pk, 0)
         line_returned = returns.get(line.pk, 0)
+        line_cancelled = line.quantity - line_received if order.cancelled_at or line.cancelled_at else 0
+        line_incoming = line.quantity - line_received - line_cancelled
+        incoming += line_incoming
+        cancelled += line_cancelled
         cost = line.unit_price * line.quantity
         total += cost
         ordered += line.quantity
@@ -163,16 +167,17 @@ def _overview(order, *, detail=False):
                 "component_id": str(line.component_id) if line.component_id else None,
                 "bom_item_id": line.bom_item_id, "unit_price": str(line.unit_price), "cost": str(cost),
                 "received_quantity": line_received, "returned_quantity": line_returned,
-                "incoming_quantity": 0 if order.cancelled_at else line.quantity - line_received,
+                "incoming_quantity": line_incoming, "cancelled_quantity": line_cancelled,
             })
-    state = "cancelled" if order.cancelled_at else "received" if received == ordered else "partially_received" if received else "ordered"
+    state = ("cancelled" if cancelled and not incoming else "received" if received == ordered else
+             "partially_received" if received else "ordered")
     data = {
         "id": str(order.pk), "supplier": order.supplier, "reference": order.reference,
         "ordered_on": order.ordered_on.isoformat(),
         "expected_on": order.expected_on.isoformat() if order.expected_on else None,
         "currency": order.currency, "shipping": str(order.shipping), "fees": str(order.fees), "total": str(total),
         "state": state, "received_quantity": received, "returned_quantity": returned,
-        "ordered_quantity": ordered, "incoming_quantity": 0 if order.cancelled_at else ordered - received,
+        "ordered_quantity": ordered, "incoming_quantity": incoming, "cancelled_quantity": cancelled,
         "project_id": str(order.project_id) if order.project_id else None,
     }
     if detail:
@@ -244,8 +249,10 @@ def order_detail(request, order_id):
             row = _load(request.user, order_id, lock=True)
             if row is None:
                 return _error("Order not found.", status=404)
-            if row.cancelled_at or (set(payload) - {"expected_on"} and row.movements.exists()):
-                raise OrderConflict("Only the expected delivery date can change after a receipt. Cancelled orders cannot be edited.")
+            if (_overview(row)["state"] == "cancelled" or
+                    (set(payload) - {"expected_on"} and
+                     (row.movements.exists() or row.lines.filter(cancelled_at__isnull=False).exists()))):
+                raise OrderConflict("Only the expected delivery date can change after receipt or line cancellation. Cancelled orders cannot be edited.")
             if "project_id" in payload and "lines" not in payload and row.lines.filter(bom_item__isnull=False).exists():
                 raise ValidationError({"project_id": "Submit the linked BOM requirements with a changed project."})
             _order_values(row, payload)
@@ -264,19 +271,34 @@ def cancel_order(request, order_id):
     if denied:
         return denied
     try:
-        _json(request, ())
+        data = _json(request, ("line_id",))
+        line_id = data.get("line_id")
+        if "line_id" in data and (type(line_id) is not int or not 1 <= line_id < 2**63):
+            raise ValidationError("Choose a valid order line.")
         with transaction.atomic():
             row = _load(request.user, order_id, lock=True)
             if row is None:
                 return _error("Order not found.", status=404)
-            summary = _overview(row)
-            if not row.cancelled_at:
-                if not summary["incoming_quantity"]:
-                    raise OrderConflict("There is no incoming quantity left to cancel.")
-                row.cancelled_at = timezone.now()
-                row.save(update_fields=["cancelled_at", "updated_at"])
+            if line_id is not None:
+                line = row.lines.filter(pk=line_id).first()
+                if line is None:
+                    return _error("Order line not found.", status=404)
+                if not row.cancelled_at and not line.cancelled_at:
+                    received = line.movements.filter(action="receive").aggregate(n=Sum("quantity"))["n"] or 0
+                    if received >= line.quantity:
+                        raise OrderConflict("There is no incoming quantity left to cancel on this line.")
+                    line.cancelled_at = timezone.now()
+                    line.save(update_fields=["cancelled_at"])
+                    row.save(update_fields=["updated_at"])
+            elif not row.cancelled_at:
                 summary = _overview(row)
-            return JsonResponse({"order": summary})
+                if not summary["incoming_quantity"]:
+                    if summary["state"] != "cancelled":
+                        raise OrderConflict("There is no incoming quantity left to cancel.")
+                else:
+                    row.cancelled_at = timezone.now()
+                    row.save(update_fields=["cancelled_at", "updated_at"])
+            return JsonResponse({"order": _overview(row, detail=True)})
     except (ValidationError, ValueError, IntegrityError) as error:
         return _failure(error)
 
@@ -401,7 +423,7 @@ def move_stock(request, order_id):
                 raise ValidationError("Receipt or return date must be between the order date and today.")
             if action == "receive":
                 received = line.movements.filter(action="receive").aggregate(n=Sum("quantity"))["n"] or 0
-                if order.cancelled_at or quantity > line.quantity - received:
+                if order.cancelled_at or line.cancelled_at or quantity > line.quantity - received:
                     raise OrderConflict("This line has less incoming quantity available to receive.")
             movement = PurchaseMovement.objects.create(order=order, line=line, action=action, quantity=quantity,
                                                        request_id=request_id, fingerprint=fingerprint, occurred_on=date)

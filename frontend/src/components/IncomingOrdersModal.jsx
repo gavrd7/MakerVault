@@ -99,11 +99,14 @@ export default function IncomingOrdersModal({inventory, boards, components, proj
     });
   }
 
-  function cancel() {
-    if (!window.confirm("Cancel the unreceived balance? Already received stock and receipt history will stay.")) return;
+  function cancel(line) {
+    const scope = line ? line.name : "this order";
+    if (!window.confirm(`Cancel the unreceived balance of ${scope}? Already received stock and receipt history will stay.`)) return;
     run(async () => {
-      await apiFetch(`${ROOT}${order.id}/cancel/`, {method: "POST", body: {}});
-      accept(await apiFetch(`${ROOT}${order.id}/`));
+      accept(await apiFetch(`${ROOT}${order.id}/cancel/`, {
+        method: "POST", body: line ? {line_id: line.id} : {},
+      }));
+      setNotice(line ? "Outstanding line quantity cancelled." : "Outstanding order quantities cancelled.");
     });
   }
 
@@ -133,7 +136,8 @@ export default function IncomingOrdersModal({inventory, boards, components, proj
       forgetPending(order.id);
       setPendingBody(null);
       accept(data);
-      setMovement(null);
+      const nextLine = movement?.wholeOrder && data.order.lines.find(line => line.incoming_quantity > 0);
+      setMovement(nextLine ? {line: nextLine, wholeOrder: true} : null);
       try { await onInventoryChanged(); }
       catch { setNotice("Stock was updated. Refresh Inventory to see the new quantities."); return; }
       setNotice(body.action === "receive" ? "Receipt recorded." : "Return recorded.");
@@ -141,7 +145,7 @@ export default function IncomingOrdersModal({inventory, boards, components, proj
   }
 
   const title = pendingBody ? "Pending stock movement" : editor ? (order ? "Edit stock order" : "New stock order") :
-    movement ? (movement.receipt ? "Return received stock" : "Receive stock") : order ? "Stock order" : "Incoming stock";
+    movement ? (movement.receipt ? "Return received stock" : movement.wholeOrder ? "Mark order as received" : "Receive stock") : order ? "Stock order" : "Incoming stock";
   return <Modal title={title} onClose={back} wide className="incomingOrdersModal">
     {error && <p className="formError" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
@@ -153,22 +157,22 @@ export default function IncomingOrdersModal({inventory, boards, components, proj
         <button type="button" className="primary" disabled={busy} onClick={() => postMovement(pendingBody)}>Retry same movement</button></div>
     </section> : editor ? <OrderEditor value={editor} setValue={setEditor} boards={boards} components={components}
       projects={projects} busy={busy} onSave={saveOrder} onBack={back}/>
-      : movement ? <MovementEditor order={order} {...movement} inventory={inventory}
+      : movement ? <MovementEditor key={`${movement.line.id}:${movement.line.incoming_quantity}`} order={order} {...movement} inventory={inventory}
         canAdd={canAdd} canEdit={canEdit} busy={busy} onSave={postMovement} onBack={back}/>
       : order ? <OrderDetail order={order} inventory={inventory} canAdd={canAdd} canEdit={canEdit} busy={busy}
         onBack={back} onEdit={() => openEditor(order)} onCancel={cancel} onMove={setMovement}/>
       : <>
         <p>Incoming purchases are separate from inventory until you receive them. Orders do not reserve stock.</p>
-        {canAdd && <button type="button" className="primary" onClick={() => openEditor(null)}>New stock order</button>}
+        {canAdd && <button type="button" className="primary incomingNewOrder" onClick={() => openEditor(null)}>New stock order</button>}
         {loading ? <p role="status">Loading stock orders…</p> : rows.length === 0 && <p>No stock orders recorded.</p>}
-        {rows.map(row => <div className="cameraSourceRow" key={row.id}>
+        <div className="incomingOrderRows">{rows.map(row => <div className="cameraSourceRow" key={row.id}>
           <div className="cameraSourceIdentity">
             <strong>{row.supplier}{row.reference ? ` · ${row.reference}` : ""}</strong>
             <small>{states[row.state]} · {row.incoming_quantity} incoming · {cost(row.total, row.currency)}</small>
             {row.expected_on && <small>Expected {row.expected_on}</small>}
           </div>
           <button type="button" disabled={busy} onClick={() => run(async () => accept(await apiFetch(`${ROOT}${row.id}/`)))}>Review</button>
-        </div>)}
+        </div>)}</div>
         {(page > 1 || next) && <nav className="formActions" aria-label="Stock order pages">
           <button type="button" disabled={loading || page === 1} onClick={() => setPage(page - 1)}>Previous</button>
           <span>Page {page}</span>
@@ -179,7 +183,7 @@ export default function IncomingOrdersModal({inventory, boards, components, proj
 }
 
 function OrderEditor({value, setValue, boards, components, projects, busy, onSave, onBack}) {
-  const received = !!value.movements?.length;
+  const received = !!value.movements?.length || value.lines.some(line => line.cancelled_quantity > 0);
   const [bom, setBom] = useState([]);
   const [bomError, setBomError] = useState("");
   const field = (name, value) => setValue(form => ({...form, [name]: value}));
@@ -259,16 +263,20 @@ function OrderDetail({order, inventory, canAdd, canEdit, busy, onBack, onEdit, o
     <div className="badgeRow"><Badge>{states[order.state]}</Badge></div>
     <p>Ordered {order.ordered_on}{order.expected_on && ` · Expected ${order.expected_on}`}</p>
     <p>Total {cost(order.total, order.currency)} · Shipping {order.shipping} · Tax/fees {order.fees}</p>
-    <p>{order.incoming_quantity} incoming · {order.received_quantity} received · {order.returned_quantity} returned</p>
+    <p>{order.incoming_quantity} incoming · {order.received_quantity} received · {order.returned_quantity} returned{order.cancelled_quantity > 0 ? ` · ${order.cancelled_quantity} cancelled` : ""}</p>
     <section className="projectSection">
       <h4>Order lines</h4>
-      {order.lines.map(line => <div className="cameraSourceRow" key={line.id}>
+      <div className="incomingOrderRows">{order.lines.map(line => <div className="cameraSourceRow incomingOrderLine" key={line.id}>
         <div className="cameraSourceIdentity"><strong>{line.name}</strong>
-          <small>{line.quantity} × {cost(line.unit_price, order.currency)} · {line.incoming_quantity} incoming</small>
+          <small>{line.quantity} × {cost(line.unit_price, order.currency)} · {line.incoming_quantity} incoming
+            {line.received_quantity > 0 ? ` · ${line.received_quantity} received` : ""}
+            {line.cancelled_quantity > 0 ? ` · ${line.cancelled_quantity} cancelled` : ""}</small>
         </div>
-        {(canAdd || canEdit) && line.incoming_quantity > 0 &&
-          <button type="button" onClick={() => onMove({line})}>Receive {line.name}</button>}
-      </div>)}
+        {(canAdd || canEdit) && line.incoming_quantity > 0 && <div className="incomingLineActions">
+          <button type="button" className="incomingReceived" disabled={busy} aria-label={`Mark as received: ${line.name}`} onClick={() => onMove({line})}>Mark as received</button>
+          {canEdit && <button type="button" className="dangerButton" disabled={busy} aria-label={`Mark as cancelled: ${line.name}`} onClick={() => onCancel(line)}>Mark as cancelled</button>}
+        </div>}
+      </div>)}</div>
     </section>
     {!!order.movements.length && <section className="projectSection">
       <h4>Receipt and return history</h4>
@@ -287,16 +295,18 @@ function OrderDetail({order, inventory, canAdd, canEdit, busy, onBack, onEdit, o
         })}
       </section>)}
     </section>}
-    <div className="formActions">
+    <div className="formActions incomingOrderFooter">
       <button type="button" disabled={busy} onClick={onBack}>Back</button>
       {canEdit && order.state !== "cancelled" && <button type="button" disabled={busy} onClick={onEdit}>Edit order</button>}
-      {canEdit && order.incoming_quantity > 0 && <button type="button" disabled={busy} onClick={onCancel}>Cancel outstanding quantity</button>}
+      {(canAdd || canEdit) && order.incoming_quantity > 0 && <button type="button" className="incomingReceived" disabled={busy}
+        onClick={() => onMove({line: order.lines.find(line => line.incoming_quantity > 0), wholeOrder: true})}>Mark order as received</button>}
+      {canEdit && order.incoming_quantity > 0 && <button type="button" className="dangerButton" disabled={busy} onClick={() => onCancel()}>Mark order as cancelled</button>}
     </div>
   </>;
 }
 
-function MovementEditor({order, line, receipt, inventory, canAdd, canEdit, busy, onSave, onBack}) {
-  const [quantity, setQuantity] = useState("1");
+function MovementEditor({order, line, receipt, wholeOrder, inventory, canAdd, canEdit, busy, onSave, onBack}) {
+  const [quantity, setQuantity] = useState(() => wholeOrder ? String(Math.min(500, line.incoming_quantity)) : "1");
   const [location, setLocation] = useState("");
   const [target, setTarget] = useState(canAdd ? "" : "choose");
   const [date, setDate] = useState(day());
@@ -324,6 +334,7 @@ function MovementEditor({order, line, receipt, inventory, canAdd, canEdit, busy,
 
   return <form className="formGrid" onSubmit={submit}>
     <p className="full">{line.name}{receipt ? ` · Returning from ${receipt.label}` : ` · ${line.incoming_quantity} still incoming`}</p>
+    {wholeOrder && <p className="full">Confirm the quantity and storage for each outstanding line. You can stop between lines; confirmed receipts are kept.</p>}
     {localError && <p role="alert" className="full">{localError}</p>}
     <label>Quantity<input required type="number" min="1" max={receipt ? receipt.max : Math.min(500, line.incoming_quantity)} step="1" value={quantity} onChange={e => setQuantity(e.target.value)}/></label>
     <label>{receipt ? "Return date" : "Receipt date"}<input required type="date" min={order.ordered_on} max={day()} value={date} onChange={e => setDate(e.target.value)}/></label>

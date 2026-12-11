@@ -111,6 +111,46 @@ class PurchaseOrderTests(TestCase):
         self.assertEqual(self.move(order, action="return", receipt_delta_id=receipt).status_code, 409)
         self.assertEqual(PurchaseMovement.objects.count(), 2)
 
+    def test_cancel_one_line_preserves_received_stock_and_other_incoming_lines(self):
+        line = order_payload()["lines"][0]
+        order = self.make(lines=[line, {**line, "name": "M3 Washers", "quantity": 2}])
+        first, second = (row["id"] for row in order["lines"])
+        cancel = f"{BASE}{order['id']}/cancel/"
+        original_receipt = self.move(order, line_id=first)
+        self.assertEqual(original_receipt.status_code, 201)
+        for _ in range(2):
+            response = self.client.post(cancel, {"line_id": first}, content_type="application/json")
+            self.assertEqual(response.status_code, 200, response.content)
+            row = response.json()["order"]
+            self.assertEqual((row["state"], row["incoming_quantity"], row["cancelled_quantity"]), ("partially_received", 2, 3))
+            self.assertEqual(row["lines"][0]["received_quantity"], 1)
+            self.assertEqual(row["lines"][1]["incoming_quantity"], 2)
+        self.assertEqual(InventoryItem.objects.count(), 1)
+        self.assertEqual(PurchaseMovement.objects.count(), 1)
+        self.assertEqual(self.move(order, line_id=first).status_code, 409)
+        self.assertEqual(self.client.patch(f"{BASE}{order['id']}/", {"lines": [line]}, content_type="application/json").status_code, 409)
+        receipt = self.move(order, line_id=second, quantity=2)
+        self.assertEqual(receipt.status_code, 201, receipt.content)
+        self.assertEqual(receipt.json()["order"]["incoming_quantity"], 0)
+        self.assertEqual(receipt.json()["order"]["cancelled_quantity"], 3)
+        self.assertEqual(InventoryItem.objects.count(), 3)
+
+    def test_line_cancellation_validates_owner_permissions_and_positive_balance(self):
+        order = self.make()
+        line_id = order["lines"][0]["id"]
+        cancel = f"{BASE}{order['id']}/cancel/"
+        outsider = self.make()
+        self.assertEqual(self.client.post(cancel, {"line_id": outsider["lines"][0]["id"]}, content_type="application/json").status_code, 404)
+        self.assertEqual(self.client.post(cancel, {"line_id": None}, content_type="application/json").status_code, 400)
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.post(cancel, {"line_id": line_id}, content_type="application/json").status_code, 404)
+        viewer = get_user_model().objects.create_user("cancel-viewer")
+        self.client.force_login(viewer)
+        self.assertEqual(self.client.post(cancel, {"line_id": line_id}, content_type="application/json").status_code, 403)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.move(order, quantity=4).status_code, 201)
+        self.assertEqual(self.client.post(cancel, {"line_id": line_id}, content_type="application/json").status_code, 409)
+
     def test_ownership_scope_permissions_and_invalid_input(self):
         order = self.make()
         foreign = InventoryItem.objects.create(owner=self.other, inventory_id="OTH-F", item_type="other",
@@ -210,3 +250,32 @@ class ConcurrentPurchaseReceiptTests(TransactionTestCase):
             self.assertCountEqual([first.result(15), second.result(15)], [201, 409])
         self.assertEqual(InventoryItem.objects.filter(owner=owner).count(), 1)
         self.assertEqual(PurchaseMovement.objects.filter(order=order).count(), 1)
+
+    def test_line_cancel_and_receipt_cannot_both_take_the_last_unit(self):
+        if connection.vendor != "postgresql":
+            self.skipTest("PostgreSQL transactional row lock check")
+        owner = get_user_model().objects.create_superuser("cancel-race")
+        order = PurchaseOrder.objects.create(
+            owner=owner, supplier="Supply", currency="GBP", ordered_on=timezone.localdate())
+        line = PurchaseOrderLine.objects.create(order=order, item_type="other", name="Item", quantity=1, unit_price="1.00")
+        before = threading.Barrier(2)
+
+        def submit(endpoint, body):
+            try:
+                client = Client()
+                client.force_login(owner)
+                before.wait(10)
+                return client.post(f"{BASE}{order.pk}/{endpoint}/", body, content_type="application/json").status_code
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            receive = pool.submit(submit, "move", {"action": "receive", "line_id": line.pk, "quantity": 1,
+                                                   "request_id": str(uuid.uuid4()), "location": "Drawer"})
+            cancel = pool.submit(submit, "cancel", {"line_id": line.pk})
+            results = (receive.result(15), cancel.result(15))
+        self.assertIn(results, {(201, 409), (409, 200)})
+        line.refresh_from_db()
+        self.assertEqual(PurchaseMovement.objects.filter(order=order).count(), int(results[0] == 201))
+        self.assertEqual(InventoryItem.objects.filter(owner=owner).count(), int(results[0] == 201))
+        self.assertEqual(bool(line.cancelled_at), results[1] == 200)
