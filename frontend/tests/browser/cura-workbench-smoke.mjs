@@ -637,6 +637,12 @@ async function exercise(browser, origin, viewport, mobile) {
       await cancelled;
       release();
       await openProfiles();
+      await page.route("**/official-profiles/?*q=unreadable-witness*", route => route.fulfill({
+        status: 200, body: "<html>Response unavailable</html>", contentType: "text/html",
+      }), {times: 1});
+      await page.getByLabel("Search official presets (optional)").fill("unreadable-witness");
+      await page.getByRole("button", {name: "Search official profiles", exact: true}).click();
+      await page.getByRole("alert").filter({hasText: "official profile catalogue returned an unreadable response"}).waitFor();
       await page.getByLabel("Search official presets (optional)").fill("");
       await page.getByRole("button", {name: "Search official profiles", exact:true}).click();
       await page.locator(".slicerOfficialProfileRow").getByText("Ender-3", {exact:true}).waitFor();

@@ -2365,6 +2365,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         params.set("model", officialModel);
       const result = await apiFetch("/api/printing/slicer/official-profiles/?" + params.toString(), {signal: controller.signal});
       if (controller.signal.aborted) return;
+      if (!Array.isArray(result?.profiles)) throw new Error("The official profile catalogue returned an unreadable response. Try the search again.");
       setOfficialResults(result);
       setOfficialSearchParams(params.toString());
     } catch (err) {
@@ -2385,6 +2386,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       const params = new URLSearchParams(officialSearchParams);
       params.set("page", String(page));
       const result = await apiFetch("/api/printing/slicer/official-profiles/?" + params.toString());
+      if (!Array.isArray(result?.profiles)) throw new Error("The official profile catalogue returned an unreadable response. Try the search again.");
       setOfficialResults(result);
     } catch (err) {
       setOfficialError(err.message || "Could not load that page of official presets.");
