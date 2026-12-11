@@ -4,7 +4,7 @@ import ProjectTemplateModal from "../../src/components/ProjectTemplateModal.jsx"
 import "../../src/styles.css";
 
 const project = {id: "existing", name: "Original", updated_at: "current", summary: "A useful jig",
-  bom: [{name: "Screws", quantity: 3, unit: "item"}], files: [{id: "guide", name: "Build guide"}], gallery: []};
+  bom: [{name: "Screws", quantity: 3, unit: "item"}, {name: "Washers", quantity: 3, unit: "item"}], files: [{id: "guide", name: "Build guide"}], gallery: []};
 const mode = new URLSearchParams(location.search).get("mode") || "manage";
 createRoot(document.getElementById("root")).render(<ProjectTemplateModal
   mode={mode} source={mode === "clone" ? project : undefined} projects={[project]}

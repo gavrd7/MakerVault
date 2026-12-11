@@ -26,7 +26,7 @@ try {
       const path = new URL(route.request().url());
       if (path.origin !== origin) return route.abort();
       const method = route.request().method();
-      if (path.pathname === "/api/project-templates/" && method === "GET") return route.fulfill({json: {rows: []}});
+      if (path.pathname === "/api/project-templates/" && method === "GET") return route.fulfill({json: {rows: [{id: "saved", name: "Saved template", kind: "bom"}]}});
       if (!path.pathname.startsWith("/api/")) return route.continue();
       const body = route.request().postDataJSON();
       writes.push([method, path.pathname, body]);
@@ -38,6 +38,15 @@ try {
     });
     await page.goto(origin + "/tests/browser/project-templates.html?mode=clone");
     const copy = page.getByRole("checkbox", {name: "Build guide"});
+    const requirements = page.getByRole("heading", {name: "Requirements (2)"}).locator("..");
+    const screws = await requirements.getByText("Screws", {exact: true}).locator("../..").boundingBox();
+    const washers = await requirements.getByText("Washers", {exact: true}).locator("../..").boundingBox();
+    assert.ok(washers.y - (screws.y + screws.height) >= 8, "requirement cards do not touch");
+    const checkbox = await copy.boundingBox();
+    const label = await page.getByText("Build guide", {exact: true}).boundingBox();
+    assert.ok(label.x >= checkbox.x + checkbox.width + 6, "checkbox sits to the left of its label");
+    assert.ok(Math.abs((checkbox.y + checkbox.height / 2) - (label.y + label.height / 2)) <= 1,
+      "checkbox and label are vertically aligned");
     assert.equal(await copy.isChecked(), false);
     assert.equal(writes.length, 0);
     await copy.check();
@@ -47,7 +56,13 @@ try {
       name: "Original copy", attachment_ids: ["guide"], copy_cover: false, expected_updated_at: "current",
     }]);
     await page.goto(origin + "/tests/browser/project-templates.html");
-    await page.getByRole("button", {name: "New BOM template"}).click();
+    const toolbarButton = page.getByRole("button", {name: "New BOM template"});
+    const templateCard = page.getByText("Saved template", {exact: true}).locator("../..");
+    await templateCard.waitFor();
+    const toolbar = await toolbarButton.locator("..").boundingBox();
+    const card = await templateCard.boundingBox();
+    assert.ok(card.y - (toolbar.y + toolbar.height) >= 8, "saved templates are separated from the buttons");
+    await toolbarButton.click();
     await page.getByLabel("Template name").fill("Workshop stock");
     await page.getByRole("button", {name: "Add requirement"}).click();
     await page.getByLabel("Name", {exact: true}).fill("M3 screw");
