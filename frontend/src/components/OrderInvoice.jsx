@@ -1,6 +1,9 @@
 import React from "react";
 
 export default function OrderInvoice({invoice, canUpload, canUnlink, canSaveWithProject, busy, onChange}) {
+  const unlink = invoice && canUnlink && <button type="button" disabled={busy} onClick={() => onChange(null)}>
+    Unlink invoice
+  </button>;
   return <section className="projectSection incomingOrderInvoice" aria-label="Invoice">
     <h4>Invoice</h4>
     {invoice ? <p><a href={invoice.url} download>{invoice.name}</a>
@@ -15,12 +18,11 @@ export default function OrderInvoice({invoice, canUpload, canUnlink, canSaveWith
         <input type="checkbox" name="attach_to_project" value="1" disabled={busy}/>
         <span>Also save under the linked project</span>
       </label>}
-      <div className="formActions full"><button type="submit" disabled={busy}>
-        {invoice ? "Replace invoice link" : "Upload invoice"}
-      </button></div>
+      <div className="formActions full incomingInvoiceActions">
+        {unlink}
+        <button type="submit" disabled={busy}>{invoice ? "Replace invoice link" : "Upload invoice"}</button>
+      </div>
     </form>}
-    {invoice && canUnlink && <button type="button" disabled={busy} onClick={() => onChange(null)}>
-      Unlink invoice
-    </button>}
+    {!canUpload && unlink && <div className="formActions incomingInvoiceActions">{unlink}</div>}
   </section>;
 }

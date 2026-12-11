@@ -15,6 +15,16 @@
 }
 
 .incomingOrderInvoice p{overflow-wrap:anywhere}
-.incomingOrderInvoice > form + button{margin-top:10px}
+.incomingOrderTracking{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.incomingOrderTracking span{min-width:0;overflow-wrap:anywhere}
+.incomingOrderTracking .buttonLink{display:inline-flex;align-items:center;min-height:44px}
+.incomingOrderInvoice .incomingInvoiceActions{display:flex;flex-wrap:wrap}
+.incomingOrderInvoice .incomingInvoiceActions button{width:auto;min-height:44px}
+@media(max-width:620px){
+  .incomingOrderInvoice .incomingInvoiceActions button{padding-inline:10px}
+}
 .formGrid label.incomingInvoiceProject{grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px}
 .formGrid label.incomingInvoiceProject input{width:auto;margin:0}
+@media(max-width:360px){
+  .incomingOrderInvoice .incomingInvoiceActions button{padding-inline:6px;font-size:14px}
+}

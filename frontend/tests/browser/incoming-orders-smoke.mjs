@@ -124,8 +124,11 @@ try {
     }
     await page.getByRole("button", {name: "Save stock order"}).click();
     await page.getByText("6 incoming · 0 received · 0 returned").waitFor();
-    assert.equal(await page.getByRole("link", {name: "Open courier tracking"}).getAttribute("href"),
-      "https://www.royalmail.com/track-your-item");
+    const tracking = page.getByRole("link", {name: "Open courier tracking"});
+    assert.equal(await tracking.getAttribute("href"), "https://www.royalmail.com/track-your-item");
+    assert.equal(await tracking.getAttribute("target"), "_blank");
+    assert.ok(await tracking.evaluate(el => el.classList.contains("buttonLink")));
+    assert.ok((await tracking.boundingBox()).height >= 44);
     await page.getByText("Tracking: Royal Mail AB012345678GB").waitFor();
     await page.getByRole("button", {name: "Mark as received: A workshop part"}).click();
     await assertMobileFormScroll(page, "Receive stock");
@@ -176,7 +179,14 @@ try {
     });
     await page.getByRole("button", {name: "Upload invoice"}).click();
     assert.equal(await page.getByRole("link", {name: "invoice.pdf"}).getAttribute("href"), "/media/private/test.blob");
-    await page.getByRole("button", {name: "Unlink invoice"}).click();
+    const unlink = page.getByRole("button", {name: "Unlink invoice"});
+    const replace = page.getByRole("button", {name: "Replace invoice link"});
+    await replace.waitFor();
+    const [unlinkBox, replaceBox] = await Promise.all([unlink.boundingBox(), replace.boundingBox()]);
+    assert.ok(Math.abs(unlinkBox.y - replaceBox.y) <= 1, "invoice actions align on one row");
+    assert.ok(unlinkBox.x + unlinkBox.width < replaceBox.x);
+    assert.ok(unlinkBox.height >= 44 && replaceBox.height >= 44, "invoice actions retain touch targets");
+    await unlink.click();
     await page.getByText("No invoice attached.", {exact: true}).waitFor();
     const dialog = await page.getByRole("dialog", {name: "Stock order"}).boundingBox();
     assert.ok(dialog.x >= 0 && dialog.x + dialog.width <= width);

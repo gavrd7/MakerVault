@@ -309,10 +309,11 @@ function OrderDetail({order, inventory, canAdd, canEdit, busy, onBack, onEdit, o
     <h3>{order.supplier}{order.reference && ` · ${order.reference}`}</h3>
     <div className="badgeRow"><Badge>{states[order.state]}</Badge></div>
     <p>Ordered {order.ordered_on}{order.expected_on && ` · Expected ${order.expected_on}`}</p>
-    {(order.tracking_courier || order.tracking_number) && <p>
-      Tracking: {order.tracking_courier && `${order.tracking_courier} `}{order.tracking_number}
-      {order.tracking_url && <> · <a href={order.tracking_url} target="_blank" rel="noopener noreferrer">Open courier tracking</a></>}
-    </p>}
+    {(order.tracking_courier || order.tracking_number) && <div className="incomingOrderTracking">
+      <span>Tracking: {order.tracking_courier && `${order.tracking_courier} `}{order.tracking_number}</span>
+      {order.tracking_url && <a className="buttonLink" href={order.tracking_url} target="_blank"
+        rel="noopener noreferrer">Open courier tracking</a>}
+    </div>}
     <p>Total {cost(order.total, order.currency)} · Shipping {order.shipping} · Tax/fees {order.fees}</p>
     <p>{order.incoming_quantity} incoming · {order.received_quantity} received · {order.returned_quantity} returned{order.cancelled_quantity > 0 ? ` · ${order.cancelled_quantity} cancelled` : ""}</p>
     <section className="projectSection">
