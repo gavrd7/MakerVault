@@ -6,7 +6,9 @@ import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {createServer} from "vite";
 
-const {chromium} = await import(process.env.MAKERVAULT_PLAYWRIGHT_MODULE || "playwright-core");
+import {assertMobileFormScroll, launchFormBrowser} from "./mobile-form-dialog.mjs";
+
+const playwright = await import(process.env.MAKERVAULT_PLAYWRIGHT_MODULE || "playwright-core");
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const cacheDir = await mkdtemp(join(tmpdir(), "mv-substitutions-vite-"));
 const server = await createServer({root, cacheDir, configLoader: "runner", server: {host: "127.0.0.1", port: 0}});
@@ -14,9 +16,9 @@ let browser;
 try {
   await server.listen();
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-  browser = await chromium.launch({headless: true, executablePath: process.env.MAKERVAULT_CHROMIUM, args: ["--no-sandbox"]});
+  browser = await launchFormBrowser(playwright);
   for (const width of [1440, 390]) {
-    const page = await browser.newPage({viewport: {width, height: 850}, hasTouch: width < 500});
+    const page = await browser.newPage({viewport: {width, height: 850}, hasTouch: width < 500, isMobile: width < 500});
     const writes = [], issues = [];
     page.on("pageerror", error => issues.push(error.message));
     let allocated = true;
@@ -43,6 +45,7 @@ try {
     allocated = false;
     await page.getByRole("button", {name: "Find alternatives"}).click();
     await page.getByText("CMP-2 · 2 available · Drawer 2", {exact: false}).waitFor();
+    await assertMobileFormScroll(page, "Find stock alternatives");
     const review = page.getByRole("button", {name: "Review replacement"});
     const buttonBox = await review.boundingBox();
     assert.ok(buttonBox.height >= 44, "Review replacement has a larger target");
@@ -53,6 +56,7 @@ try {
     }
     await review.click();
     await page.getByText(/^2 available at Drawer 2/).waitFor();
+    await assertMobileFormScroll(page, "Find stock alternatives");
     const replace = page.getByRole("button", {name: "Replace requirement"});
     assert.equal(await replace.isDisabled(), true);
     assert.equal(writes.length, 0);

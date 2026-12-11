@@ -42,7 +42,7 @@ export default function BomSubstitutionModal({project, item, onClose, onApplied}
     }
   }
 
-  return <Modal title="Find stock alternatives" subtitle={item.name} wide onClose={() => { if (!busy) onClose(); }}>
+  return <Modal title="Find stock alternatives" subtitle={item.name} wide mobileForm onClose={() => { if (!busy) onClose(); }}>
     {error && <p className="formError" role="alert">{error} <button type="button" disabled={busy} onClick={() => setReload(value => value + 1)}>Refresh suggestions</button></p>}
     {!data && !error && <p role="status">Checking available stock…</p>}
     {data && <>
