@@ -1,3 +1,4 @@
+import BomSubstitutionModal from "./BomSubstitutionModal";
 import React, { useMemo, useState } from "react";
 import { apiFetch } from "../api";
 import { Badge, BoardImage, Modal } from "./Common";
@@ -27,6 +28,7 @@ export default function ProjectBomSection({
   refreshInventory,
 }) {
   const [editing, setEditing] = useState(null);
+  const [substituting, setSubstituting] = useState(null);
   const [allocating, setAllocating] = useState(null);
   const [allocationEdit, setAllocationEdit] = useState(null);
   const [error, setError] = useState("");
@@ -136,6 +138,8 @@ export default function ProjectBomSection({
 
         {canEdit && <div className="bomRowActions">
           <button disabled={Number(item.remaining_quantity || 0) <= 0} onClick={() => { setAllocating(item); setAllocationEdit(null); }}>Allocate</button>
+          {["board", "component"].includes(item.source_type) && item.unit.trim().toLowerCase() === "item" &&
+            <button type="button" onClick={() => setSubstituting(item)}>Find alternatives</button>}
           <button onClick={() => setEditing(item)}>Edit</button>
           <button className="assetDanger" onClick={() => removeItem(item)}>Remove</button>
         </div>}
@@ -143,6 +147,9 @@ export default function ProjectBomSection({
       {!project.bom?.length && <div className="projectAssetEmpty">No BOM lines yet. Add the boards, components and custom materials this build requires.</div>}
     </div>
 
+    {substituting && <BomSubstitutionModal project={project} item={substituting}
+      onClose={() => setSubstituting(null)}
+      onApplied={async () => { setSubstituting(null); await refreshAll(); }}/>}
     {editing && <BomItemModal
       project={project}
       item={editing.id ? editing : null}

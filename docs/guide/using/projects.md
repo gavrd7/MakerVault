@@ -69,3 +69,9 @@ Choose **Save as template** in a project to keep either its project details and 
 - **BOM templates** append requirements to a project you choose. They do not combine or replace its existing BOM rows.
 - The preview shows current available stock for catalogue requirements counted as items. This is a guide, not a reservation. Confirm or allocate stock separately in the project BOM.
 - If a catalogue part is no longer available to the template, edit the template before applying it. Templates do not contain project files or reserve stock.
+
+## Substitute a BOM requirement using available stock
+
+Open a board or component requirement measured in **item** units and select **Find alternatives**. MakerVault compares known catalogue fields and shows available quantity and location from your inventory. It excludes known mismatches. **Catalogue fields match** describes the recorded fields, not proven electrical equivalence. **Needs review** identifies missing evidence. Check the datasheet and intended use before replacing a part.
+
+Select **Review replacement**, confirm the change and, where needed, acknowledge the missing evidence. Release any existing allocations on that line first. MakerVault records the original requirement and keeps allocation history. It keeps the required quantity, unit and notes, clears the old part label and estimated unit cost, and does not reserve any stock. Use the normal **Allocate** action afterwards if required.
