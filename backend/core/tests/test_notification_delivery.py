@@ -82,9 +82,11 @@ class DeliveryTests(TestCase):
         for hour, expected in [(21, True), (5, True), (6, False), (15, False)]:
             self.assertEqual(quiet(self.prefs, datetime(2026, 7, 1, hour, tzinfo=tz.utc)), expected)
 
-    @patch("core.notification_channels.send", side_effect=[True, False, False, False, False])
+    @patch("core.notification_channels.send")
     def test_retry_only_failed_channel(self, outbound):
-        self.prefs.options["channels"] = ["gotify", "ntfy"]
+        # PostgreSQL JSONB does not preserve insertion order.
+        outbound.side_effect = lambda prefs, channel, message: channel == "gotify"
+        self.prefs.options["channels"] = ["ntfy", "gotify"]
         self.prefs.save()
         row = enqueue(self.prefs, "test", "", timezone.now())
         for attempt in range(4):
@@ -95,7 +97,9 @@ class DeliveryTests(TestCase):
                 self.assertGreater(row.next_attempt, timezone.now())
                 Notification.objects.update(next_attempt=timezone.now()-timedelta(seconds=1))
         deliver(row.pk)
-        self.assertEqual(outbound.call_count, 5)
+        self.assertCountEqual([call.args[1] for call in outbound.call_args_list],
+                              ["gotify"] + ["ntfy"] * 4)
+        self.assertIsNone(row.next_attempt)
         self.assertEqual(row.deliveries, {"gotify": "sent", "ntfy": "failed"})
 
     @patch("core.notification_channels.http.client.HTTPSConnection")
