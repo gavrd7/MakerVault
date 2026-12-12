@@ -26,8 +26,8 @@ MakerVault runs on your own server, with your workshop data and files under your
 
 ## What can you do with MakerVault?
 
-- **Know what you have.** Catalogue electronics, boards, tools and materials; track physical stock, quantities and storage locations.
-- **Plan and document builds.** Keep project notes, attachments, bills of materials, stock allocations and costs together.
+- **Know what you have.** Catalogue electronics, boards, tools and materials; track stock and storage locations. Record incoming orders, receive deliveries in batches and keep invoices and tracking details with the order.
+- **Plan and document builds.** Keep notes, attachments, bills of materials, stock allocations and costs together. Clone a project, reuse a project or BOM template, or review possible replacements already in stock.
 - **Work with electronics.** Design wiring diagrams with the Wiring Lab and connect components to your existing catalogues.
 - **Organise files and models.** Store project files, revisions and 3D models, and preview STL/3MF files in the browser.
 - **Prepare and manage prints.** Arrange models, slice them, review G-code and submit prints using supported printer connections.
@@ -40,7 +40,7 @@ MakerVault runs on your own server, with your workshop data and files under your
 
 ## From an idea to a finished part
 
-Start with a project and its bill of materials. Allocate components from your shelves, attach design files or a wiring diagram, then prepare a model for printing. Record the result and associate a MakerTag with the box, spool or finished object so you can find its MakerVault record later.
+Start with a project and its bill of materials, or reuse a template for a repeat build. Review what is already on your shelves and record anything you need to order. Receive deliveries into Inventory before allocating those parts to the build. Attach design files or a wiring diagram, then prepare a model for printing. Record the result and associate a MakerTag with the box, spool or finished object so you can find its MakerVault record later.
 
 Each part of that workflow can be used on its own, but the connections are what make MakerVault useful across the workbench.
 
@@ -60,7 +60,7 @@ Printer connectivity and advanced combinations depend on the engine, printer and
 
 ## Get started
 
-Application version: v1.8.1. See the [changelog](CHANGELOG.md) for release history.
+Application version: v1.8.5. See the [changelog](CHANGELOG.md) for release history.
 
 MakerVault is designed to be self-hosted with Docker Compose. Its standard deployment uses the application, MakerVault Slicer, PostgreSQL and Redis.
 

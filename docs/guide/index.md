@@ -10,9 +10,6 @@ Learn to install MakerVault, record what you own and bring your projects, files 
 [MakerVault Slicer guide](3d-printing/slicer.md)
 </div>
 
-!!! info "MakerVault v1.7.3"
-    MakerVault includes the browser-based **MakerVault Slicer**, with integrated **OrcaSlicer, Creality Print, Bambu Studio and PrusaSlicer** engines. Install native engine binaries and printer/process/filament presets separately using the verified combined slicer service. The same release retains the G-code Library, explicit printer submission, live monitoring, MakerTags, connected terminal support and the existing inventory/project workflows. Printer-specific compatibility and successful physical printing require independent verification.
-
 <div class="guide-grid" markdown>
 <div class="guide-card" markdown>
 ### Set up your own server
@@ -22,9 +19,9 @@ No previous Docker experience assumed. Understand the few terms you need, instal
 </div>
 <div class="guide-card" markdown>
 ### Use it every day
-Find a board, add the units you own, plan a build and keep its files together.
+Record what you own and what’s on order. Plan a build from a project or BOM template, review alternatives from your stock and keep the project’s files together.
 
-[Inventory and projects →](using/inventory.md)
+[Inventory and incoming stock →](using/inventory.md) · [Projects and BOMs →](using/projects.md)
 </div>
 <div class="guide-card" markdown>
 ### Organise 3D printing
@@ -48,6 +45,7 @@ MakerVault is a self-hosted workshop management application. You open it in a we
 | --- | --- | --- |
 | What a product is | Catalogue | An ESP32 development board and its specifications |
 | What you actually own | Inventory | Three boards in drawer A2 |
+| What is on order | Inventory / Incoming stock | Two more boards due on Friday |
 | What you are building | Projects | A voice-assistant speaker and its bill of materials |
 | Digital assets | Files | Firmware, wiring diagram, CAD and instructions |
 | What you design and print | 3D Printing / MakerVault Slicer | Enclosure revisions, spools, live cameras, saved G-code, native slicing and retained parts |
