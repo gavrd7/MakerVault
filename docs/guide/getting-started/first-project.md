@@ -34,4 +34,10 @@ When a file changes, use **Upload new version**. Open version history and confir
 
 In **3D Printing**, add a model, upload an STL/3MF and associate it with this project. Open the viewer and inspect the dimensions and printer fit. Prepare the actual print in your slicer. After printing, record the job, spool usage and result.
 
-You now have a project that connects the plan, reserved physical parts, digital files and printed output. The remaining chapters explain each area in detail.
+You now have a project that connects the plan, reserved physical parts, digital files and printed output.
+
+## Plan another build
+
+- For a repeat build, use **Clone project** or save a reusable template. A clone starts in **Planning** without the original stock allocations. See [Projects and BOMs](../using/projects.md).
+- If a board or component is missing, use **Find alternatives** on its BOM line to review alternatives already in your inventory. Check the recorded specifications before confirming; a suggestion is not a guarantee of compatibility.
+- If you need to buy a part, record it under **Inventory → Incoming stock**. Receive it into Inventory when it arrives, then allocate it to the project if needed. See [Inventory and incoming stock](../using/inventory.md).

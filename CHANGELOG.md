@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.8.5 — Project planning and workshop inventory
+
+- Clone projects with optional attachment copies, or save reusable project and BOM templates. New projects start in Planning without copied stock allocations.
+- Review alternatives from available inventory when a board or component is missing. MakerVault explains catalogue matches and gaps, asks you to confirm, and preserves the original BOM requirement in history.
+- Track incoming purchases separately from available stock. Receive partial deliveries, cancel outstanding quantities and record returns, with optional private invoices and courier tracking details.
+- Back up before upgrading. See [Projects and BOMs](docs/guide/using/projects.md), [Inventory and incoming stock](docs/guide/using/inventory.md) and the [upgrade guide](docs/guide/administration/updates.md).
+
 ## v1.8.1 — UltiMaker Cura in MakerVault Slicer
 
 - Install and manage official signed Cura runtimes on Linux AMD64 through the shared engine manager. Discover compatible printer, nozzle, filament and process profiles in the Workbench.

@@ -1,5 +1,5 @@
 """Single source of truth for the MakerVault application version."""
 
-VERSION = "1.8.1"
+VERSION = "1.8.5"
 
 
