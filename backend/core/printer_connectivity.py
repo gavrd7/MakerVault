@@ -629,6 +629,9 @@ def poll_moonraker(endpoint_url: str, config: dict | None = None) -> dict:
             if str(item).strip()
         ] + tool_warnings,
         "source_metadata": {
+            "filament_runout": any(str(value or "").strip().lower() in {
+                "filament runout", "filament runout detected", "out of filament", "filament runout!"
+            } for value in (print_stats.get("message"), display.get("message"))),
             "klippy_state": str((server.get("result") or {}).get("klippy_state") or ""),
             "virtual_sdcard_active": virtual_sd.get("is_active") is True,
             "moonraker_version": str((server.get("result") or {}).get("moonraker_version") or ""),
@@ -928,6 +931,7 @@ def normalise_creality_snapshot(payload: dict) -> dict:
             "model": str(payload.get("model") or ""),
             "model_version": str(payload.get("modelVersion") or ""),
             "raw_state": payload.get("state"),
+            "filament_runout": str(err.get("key") or "").lower() in {"filament_runout", "filament runout", "out_of_filament"},
             "activity_state": activity_state,
             "print_id": str(payload.get("printId") or ""),
             "print_start_time": payload.get("printStartTime"),

@@ -2009,3 +2009,32 @@ class BOMSubstitution(TimeStampedModel):
 
 # Incoming orders are separate from physical inventory until a receipt posts.
 from .purchase_order_models import PurchaseMovement, PurchaseOrder, PurchaseOrderLine, PurchaseStockDelta  # noqa: E402,F401
+
+
+class NotificationPreferences(models.Model):
+    owner = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    print_completed = models.BooleanField(default=False)
+    print_failed = models.BooleanField(default=False)
+    upcoming = models.BooleanField(default=False)
+    overdue = models.BooleanField(default=False)
+    time_zone = models.CharField(max_length=128, default="UTC")
+    options = models.JSONField(default=dict)
+    observed = models.JSONField(default=dict)
+    subscription = models.TextField(blank=True)
+    enabled_since = models.DateTimeField(null=True, blank=True)
+    last_test = models.DateTimeField(null=True, blank=True)
+
+
+class Notification(models.Model):
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    event = models.CharField(max_length=48)
+    message = models.CharField(max_length=400)
+    created = models.DateTimeField(auto_now_add=True)
+    unread = models.BooleanField(default=True)
+    deliveries = models.JSONField(default=dict)
+    next_attempt = models.DateTimeField(null=True, db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ("-pk",)
+        indexes = [models.Index(fields=["owner", "unread"], name="notification_inbox")]

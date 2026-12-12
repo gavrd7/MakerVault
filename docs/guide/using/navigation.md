@@ -34,3 +34,28 @@ Catalogue edits may affect the descriptions other users see. Your inventory quan
 ## Search, tags and wiring
 
 Use the shell search to locate a record, or open Search for filters. Maker Tags links a QR/NFC/RFID identity to an owned record and keeps reassignment history; supported reader/browser capabilities determine which scan methods are available. Interactive Wiring stores diagrams with board/component nodes, pin connections and export options. Its basic electrical checks depend on available catalogue data and do not replace device specifications or an electrical design review.
+
+## Notifications
+
+Open **Settings → User Account → Notifications**. All channels and events start off. Select **In-app inbox**, choose events and a time zone, then save. **Send test now** sends a fixed message to the saved channels, including during quiet hours. Tests are limited to one per minute. Open the header bell for the latest 50 alerts and delivery results. MakerVault keeps this account history for 30 days even if you select only external delivery. Clear the channels to stop new alerts.
+
+The background worker checks conditions every minute. Short-lived printer states can be missed between polls. Completed and failed prints come from live print history. A pause alone does not indicate filament runout. Explicit runout reports are supported for recognised Moonraker messages and Creality error keys. Different firmware may report different information. Alerts never issue printer commands.
+
+- **3D Printing** uses recorded material requirements for planned jobs with a linked spool. Maintenance intervals use total recorded print hours for each printer.
+- **Projects & Inventory** checks open project deadlines today, tomorrow and overdue, outstanding deliveries, remaining spool weights and unallocated catalogue stock. Readiness compares item-based catalogue requirements with available stock and existing allocations. It does not reserve anything.
+- **Workshop & Devices** uses recorded drying dates and a 24-hour gap since a paired device last checked in. Inactivity does not prove a device is offline.
+- **System & Security** includes sign-ins, password changes and storage warnings. Only superusers can select backup failures and update checks. Opting into release checks contacts GitHub for MakerVault and the configured installer for slicer releases. Numeric versions are compared every six hours.
+
+Repeated observations of the same condition are suppressed. A group of more than three new alerts of one type is summarised. Quiet hours delay external delivery in your selected time zone. Failed channels retry after approximately 1, 4 and 16 minutes. Check the bell for pending, sent, failed or cancelled delivery. A sent status means the provider accepted the request.
+
+### External destinations
+
+Email requires configured SMTP and a verified account address. For other services an administrator can assign full HTTPS endpoints by numeric account ID using the following example in the private application environment. Replace the sample values and omit unused channels. Restart the application with its updated environment. Protect this file like a password and remove obsolete account routes.
+
+```dotenv
+MAKERVAULT_NOTIFICATION_ROUTES='{"42":{"gotify":{"url":"https://gotify.example.org/message","token":"APP_TOKEN"},"apprise":{"url":"https://apprise.example.org/notify/CONFIG_KEY"},"ntfy":{"url":"https://ntfy.example.org/PRIVATE_TOPIC","token":"ACCESS_TOKEN"},"home_assistant":{"url":"https://ha.example.org/api/services/notify/mobile_app_phone","token":"ACCESS_TOKEN"}}}'
+```
+
+Use a dedicated Gotify application, a saved Apprise API configuration, a private ntfy topic or a Home Assistant notify service. External alerts can contain printer names, project names and order references. Use only trusted destinations. Redirects are not followed.
+
+For browser push, configure `MAKERVAULT_VAPID_PUBLIC` (base64url uncompressed P-256 public key), `MAKERVAULT_VAPID_PRIVATE` (matching private key file path readable by the worker) and `MAKERVAULT_VAPID_CONTACT` (a mailto URI). Use HTTPS. Save the browser channel and grant permission. On iOS use the installed Home Screen app. One subscription is retained per account. Disable and save before enabling on another device. Push contains a generic notice. Open the bell for details.

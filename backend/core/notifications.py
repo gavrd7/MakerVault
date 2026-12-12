@@ -1,0 +1,120 @@
+"""Durable outbox. No outbound I/O in printer control, authentication or API handlers."""
+from datetime import timedelta
+from hashlib import sha256
+from zoneinfo import ZoneInfo
+
+from allauth.account.signals import password_changed, password_reset
+from django.contrib.auth.signals import user_logged_in
+from django.db import transaction
+from django.dispatch import receiver
+from django.utils import timezone
+
+from . import notification_channels as channels
+from .models import Notification, NotificationPreferences
+from .notification_events import LABELS, observations, selected
+
+
+def enqueue(prefs, event, detail, now):
+    targets = prefs.options.get("channels", [])
+    external = {name: "pending" for name in targets if name != "inbox"}
+    message = "MakerVault test notification" if event == "test" else LABELS[event]
+    if detail:
+        message += " · " + str(detail)
+    return Notification.objects.create(owner=prefs.owner, event=event, message=message[:400],
+                                       unread="inbox" in targets, deliveries=external,
+                                       next_attempt=now if external else None)
+
+
+def scan(pk):
+    prefs = NotificationPreferences.objects.select_related("owner").filter(
+        pk=pk, owner__is_active=True, enabled_since__isnull=False).first()
+    if not prefs or not prefs.options.get("channels"):
+        return
+    now = timezone.now()
+    enabled = selected(prefs)
+    current = {}
+    for event, key, detail in observations(prefs, now):
+        if event in enabled:
+            identity = sha256(f"{event}:{key}".encode()).hexdigest()
+            current[identity] = (event, detail)
+    with transaction.atomic():
+        locked = NotificationPreferences.objects.select_for_update().filter(pk=pk).first()
+        if (not locked or locked.enabled_since != prefs.enabled_since or locked.observed != prefs.observed
+                or locked.options != prefs.options or locked.time_zone != prefs.time_zone or selected(locked) != enabled):
+            return
+        fresh = [value for key, value in current.items() if key not in locked.observed]
+        # Bound initial floods, especially when enabling reminders on an existing instance.
+        for event in enabled:
+            details = [detail for name, detail in fresh if event == name]
+            if len(details) > 3:
+                details = [f"{len(details)} items"]
+            for detail in details:
+                enqueue(locked, event, detail, now)
+        observed = dict.fromkeys(current, True)
+        if observed != locked.observed:
+            locked.observed = observed
+            locked.save(update_fields=["observed"])
+
+
+def quiet(prefs, now):
+    start, end = prefs.options.get("start"), prefs.options.get("end")
+    if not start or not end:
+        return False
+    local = timezone.localtime(now, ZoneInfo(prefs.time_zone)).strftime("%H:%M")
+    return start <= local < end if start < end else local >= start or local < end
+
+
+def deliver(pk):
+    now = timezone.now()
+    with transaction.atomic():
+        row = Notification.objects.select_for_update().filter(pk=pk, next_attempt__lte=now).first()
+        if not row:
+            return
+        prefs = NotificationPreferences.objects.select_related("owner").filter(owner=row.owner, owner__is_active=True).first()
+        if (not prefs or not prefs.enabled_since or row.created < prefs.enabled_since
+                or (row.event != "test" and row.event not in selected(prefs))):
+            row.next_attempt = None
+            row.deliveries = {k: "cancelled" if v == "pending" else v for k, v in row.deliveries.items()}
+            row.save()
+            return
+        if row.event != "test" and quiet(prefs, now):
+            row.next_attempt = now + timedelta(minutes=1)
+            row.save(update_fields=["next_attempt"])
+            return
+        row.attempts += 1
+        row.next_attempt = now + timedelta(minutes=10)
+        row.save(update_fields=["attempts", "next_attempt"])
+    for name, status in row.deliveries.items():
+        if status != "pending":
+            continue
+        if name not in prefs.options.get("channels", []):
+            row.deliveries[name] = "cancelled"
+        else:
+            try:
+                ok = row.attempts <= 4 and channels.send(prefs, name, row.message)
+            except Exception:
+                ok = False
+            row.deliveries[name] = "sent" if ok else "failed" if row.attempts >= 4 else "pending"
+        Notification.objects.filter(pk=pk).update(deliveries=row.deliveries)
+    retry = "pending" in row.deliveries.values()
+    due = timezone.now() + timedelta(minutes=4 ** (row.attempts - 1)) if retry else None
+    Notification.objects.filter(pk=pk).update(next_attempt=due)
+
+
+def account_event(user, event):
+    prefs = NotificationPreferences.objects.filter(owner=user, owner__is_active=True).first()
+    if prefs and event in selected(prefs) and prefs.options.get("channels"):
+        enqueue(prefs, event, "", timezone.now())
+
+
+@receiver(user_logged_in)
+def login_notice(sender, user, **kwargs):
+    transaction.on_commit(lambda: account_event(user, "login"), robust=True)
+
+
+
+
+@receiver(password_reset)
+@receiver(password_changed)
+def password_notice(sender, user, **kwargs):
+    transaction.on_commit(lambda: account_event(user, "security"), robust=True)

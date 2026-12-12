@@ -9,3 +9,4 @@ class CoreConfig(AppConfig):
     def ready(self):
         # Register the separately maintained physical MakerTag operation model.
         from . import device_tag_operations_model  # noqa: F401
+        from . import notifications  # noqa: F401
