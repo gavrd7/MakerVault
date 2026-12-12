@@ -13,6 +13,7 @@ from .models import (
     PrintingIntegrationSetting,
     PrintingLocation,
     Project,
+    ProjectTemplate,
     Spool,
     UserStorageProfile,
 )
@@ -78,6 +79,7 @@ def admin_user_summary(user) -> dict:
         "storage": storage,
         "counts": {
             "projects": Project.objects.filter(owner=user).count(),
+            "project_templates": ProjectTemplate.objects.filter(owner=user).count(),
             "inventory": InventoryItem.objects.filter(owner=user).count(),
             "files": FileAsset.objects.filter(owner=user).count(),
             "printers": Printer.objects.filter(owner=user).count(),
@@ -128,6 +130,7 @@ def purge_user_private_data(user) -> dict:
         PrintJob.objects.filter(owner=user).delete()
         Model3D.objects.filter(owner=user).delete()
         FileAsset.objects.filter(owner=user).delete()
+        ProjectTemplate.objects.filter(owner=user).delete()
         Project.objects.filter(owner=user).delete()
         InventoryItem.objects.filter(owner=user).delete()
         Spool.objects.filter(owner=user).delete()

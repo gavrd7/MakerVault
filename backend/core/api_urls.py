@@ -1,4 +1,6 @@
 from django.urls import path
+
+from .bom_substitution_api import bom_substitutions
 from . import printer_gcode_api
 from . import home_assistant_api
 from . import slicer_api
@@ -188,7 +190,11 @@ urlpatterns = [
     path("files/<uuid:asset_id>/", api_views.file_detail, name="api-file-detail"),
     path("files/<uuid:asset_id>/versions/", api_views.file_versions, name="api-file-versions"),
     path("projects/", api_views.projects_lookup, name="api-projects"),
+    path("project-templates/", api_views.project_templates, name="api-project-templates"),
+    path("project-templates/<uuid:template_id>/", api_views.project_template_detail, name="api-project-template-detail"),
+    path("project-templates/<uuid:template_id>/apply/", api_views.project_template_apply, name="api-project-template-apply"),
     path("projects/<uuid:project_id>/", api_views.project_detail, name="api-project-detail"),
+    path("projects/<uuid:project_id>/clone/", api_views.project_clone, name="api-project-clone"),
     path("projects/<uuid:project_id>/cover/", api_views.project_cover, name="api-project-cover"),
     path("projects/<uuid:project_id>/gallery/", api_views.project_gallery, name="api-project-gallery"),
     path("projects/<uuid:project_id>/gallery/<uuid:asset_id>/", api_views.project_gallery_delete, name="api-project-gallery-delete"),
@@ -203,6 +209,7 @@ urlpatterns = [
     path("projects/<uuid:project_id>/repositories/<int:repository_id>/", api_views.project_repository_detail, name="api-project-repository-detail"),
     path("projects/<uuid:project_id>/bom/", api_views.project_bom_items, name="api-project-bom-items"),
     path("projects/<uuid:project_id>/bom/<int:bom_id>/", api_views.project_bom_item_detail, name="api-project-bom-item-detail"),
+    path("projects/<uuid:project_id>/bom/<int:bom_id>/substitutions/", bom_substitutions, name="api-bom-substitutions"),
     path("projects/<uuid:project_id>/bom/<int:bom_id>/allocations/", api_views.project_bom_allocations, name="api-project-bom-allocations"),
     path("projects/<uuid:project_id>/bom/<int:bom_id>/allocations/<int:allocation_id>/", api_views.project_bom_allocation_detail, name="api-project-bom-allocation-detail"),
     path("import/board/preview/", api_views.import_board_preview, name="api-import-board-preview"),

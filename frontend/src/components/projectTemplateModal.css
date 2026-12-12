@@ -1,0 +1,34 @@
+.projectTemplateList {
+  display: grid;
+  gap: 10px;
+}
+
+.projectTemplateList > .formActions {
+  flex-wrap: wrap;
+}
+
+.projectTemplateRequirements > .cameraSourceRow + .cameraSourceRow,
+.projectTemplateRequirements > .cameraSourceRow + button {
+  margin-top: 8px;
+}
+
+.projectTemplateAttachments {
+  min-width: 0;
+}
+
+.formGrid label.projectTemplateAttachment {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.formGrid .projectTemplateAttachment input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
+
+.projectTemplateAttachment span {
+  overflow-wrap: anywhere;
+}

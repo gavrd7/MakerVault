@@ -1,3 +1,4 @@
+import BomSubstitutionModal from "./BomSubstitutionModal";
 import React, { useMemo, useState } from "react";
 import { apiFetch } from "../api";
 import { Badge, BoardImage, Modal } from "./Common";
@@ -27,6 +28,7 @@ export default function ProjectBomSection({
   refreshInventory,
 }) {
   const [editing, setEditing] = useState(null);
+  const [substituting, setSubstituting] = useState(null);
   const [allocating, setAllocating] = useState(null);
   const [allocationEdit, setAllocationEdit] = useState(null);
   const [error, setError] = useState("");
@@ -136,6 +138,8 @@ export default function ProjectBomSection({
 
         {canEdit && <div className="bomRowActions">
           <button disabled={Number(item.remaining_quantity || 0) <= 0} onClick={() => { setAllocating(item); setAllocationEdit(null); }}>Allocate</button>
+          {["board", "component"].includes(item.source_type) && item.unit.trim().toLowerCase() === "item" &&
+            <button type="button" onClick={() => setSubstituting(item)}>Find alternatives</button>}
           <button onClick={() => setEditing(item)}>Edit</button>
           <button className="assetDanger" onClick={() => removeItem(item)}>Remove</button>
         </div>}
@@ -143,6 +147,9 @@ export default function ProjectBomSection({
       {!project.bom?.length && <div className="projectAssetEmpty">No BOM lines yet. Add the boards, components and custom materials this build requires.</div>}
     </div>
 
+    {substituting && <BomSubstitutionModal project={project} item={substituting}
+      onClose={() => setSubstituting(null)}
+      onApplied={async () => { setSubstituting(null); await refreshAll(); }}/>}
     {editing && <BomItemModal
       project={project}
       item={editing.id ? editing : null}
@@ -165,7 +172,7 @@ export default function ProjectBomSection({
   </section>;
 }
 
-function BomItemModal({ project, item, boards, components, currency, onClose, onSaved }) {
+export function BomItemModal({ project, item, boards, components, currency, onClose, onSaved, onSaveRequirement }) {
   const initialType = item?.source_type || "custom";
   const [sourceType, setSourceType] = useState(initialType);
   const [boardId, setBoardId] = useState(item?.board_id || "");
@@ -192,7 +199,8 @@ function BomItemModal({ project, item, boards, components, currency, onClose, on
         currency,
         notes,
       };
-      await apiFetch(
+      if (onSaveRequirement) await onSaveRequirement(body);
+      else await apiFetch(
         item ? `/api/projects/${project.id}/bom/${item.id}/` : `/api/projects/${project.id}/bom/`,
         { method: item ? "PATCH" : "POST", body },
       );
@@ -204,7 +212,7 @@ function BomItemModal({ project, item, boards, components, currency, onClose, on
     }
   }
 
-  return <Modal title={item ? "Edit BOM item" : "Add BOM item"} subtitle="Define a required part or material for this project." onClose={onClose} wide>
+  return <Modal title={item ? "Edit BOM item" : "Add BOM item"} subtitle="Define a required part or material for this project." onClose={onClose} wide mobileForm={Boolean(onSaveRequirement)}>
     <form className="formGrid" onSubmit={submit}>
       {error && <div className="formError full">{error}</div>}
 

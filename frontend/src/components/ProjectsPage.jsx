@@ -4,7 +4,9 @@ import { apiFetch } from "../api";
 import { Badge, BoardImage, ImageViewer, LoadingBlock, Modal } from "./Common";
 import PrintedPartsSection from "./PrintedPartsSection";
 import ProjectBomSection from "./ProjectBomSection";
+import ProjectTemplateModal from "./ProjectTemplateModal";
 import ProjectWiringSection from "./ProjectWiringSection";
+import "./projectWorkspace.css";
 import FileVersionModal from "./FileVersionModal";
 import { FileModelViewerModal, ModelThumbnail, isViewableModelFile } from "./ModelViewer";
 
@@ -142,6 +144,7 @@ export default function ProjectsPage({ projects, setProjects, config, refreshDas
   const [selected, setSelected] = useState(null);
   const [loading, setLoading] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
+  const [templateAction, setTemplateAction] = useState(null);
   const [error, setError] = useState("");
 
   const filtered = useMemo(() => {
@@ -260,6 +263,7 @@ export default function ProjectsPage({ projects, setProjects, config, refreshDas
             <option value="name">Sort: name</option>
           </select>
           <button type="button" onClick={clearFilters} disabled={!filtersActive}>Clear filters</button>
+          <button type="button" onClick={() => setTemplateAction({mode: "manage"})}>Project templates</button>
           {config?.permissions?.add_project && <button className="primary" onClick={() => setShowCreate(true)}>Add project</button>}
         </div>
       </div>
@@ -285,7 +289,7 @@ export default function ProjectsPage({ projects, setProjects, config, refreshDas
             </div>
           </button>
           {config?.permissions?.change_project && !["complete", "archived"].includes(project.status) && <div className="projectCardActions">
-            <button type="button" className="projectCompleteButton" onClick={() => completeProject(project)}>✓ Completed</button>
+            <button type="button" className="projectCompleteButton" onClick={() => completeProject(project)}>Mark as complete</button>
           </div>}
         </article>)}
         {!filtered.length && <div className="projectEmpty"><strong>No projects found.</strong><span>Create a project to start linking inventory and documenting builds.</span></div>}
@@ -297,6 +301,7 @@ export default function ProjectsPage({ projects, setProjects, config, refreshDas
       loading={loading}
       canEdit={config?.permissions?.change_project}
       canDelete={config?.permissions?.delete_project}
+      onTemplates={setTemplateAction}
       onOpenMakerTags={onOpenMakerTags}
       config={config}
       boards={boards}
@@ -317,6 +322,13 @@ export default function ProjectsPage({ projects, setProjects, config, refreshDas
       }}
     />}
 
+    {templateAction && <ProjectTemplateModal {...templateAction} projects={projects} boards={boards} components={components}
+      inventory={inventory} currency={config?.currency} permissions={config?.permissions || {}} onClose={() => setTemplateAction(null)}
+      onProjectSaved={async (project, created) => {
+        setProjects(rows => created ? [...rows, project] : rows.map(row => row.id === project.id ? project : row));
+        setSelected(project); setTemplateAction(null);
+        await refreshDashboard();
+      }}/>}
     {showCreate && <ProjectFormModal
       title="Create project"
       project={null}
@@ -331,7 +343,7 @@ export default function ProjectsPage({ projects, setProjects, config, refreshDas
   </div>;
 }
 
-function ProjectDetail({ project, loading, canEdit, canDelete, onOpenMakerTags, config, boards, components, inventory, refreshInventory, onClose, onRefresh, onUpdated, onComplete, onDeleted }) {
+function ProjectDetail({ project, loading, canEdit, canDelete, onOpenMakerTags, config, boards, components, inventory, refreshInventory, onClose, onRefresh, onUpdated, onComplete, onDeleted, onTemplates }) {
   const [editing, setEditing] = useState(false);
   const [coverOpen, setCoverOpen] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
@@ -380,16 +392,32 @@ function ProjectDetail({ project, loading, canEdit, canDelete, onOpenMakerTags, 
 
       <div className="projectTitleActions">
         <div className="badgeRow"><PriorityBadge project={project} /><Badge tone={project.status === "active" ? "good" : project.status === "idea" ? "accent" : "neutral"}>{project.status_label}</Badge><DeadlineBadge project={project} />{(project.tags || []).map(tag => <Badge key={tag}>{tag}</Badge>)}</div>
-        <div className="detailActions">
-          <button type="button" onClick={() => onOpenMakerTags("project", project.id)}>MakerTags</button>
-          {canEdit && !["complete", "archived"].includes(project.status) && <button className="projectCompleteButton" onClick={() => onComplete(project)}>✓ Completed</button>}
-          {canEdit && <button onClick={() => setEditing(true)}>Edit</button>}
-          {canEdit && <button onClick={() => setCoverOpen(true)}>Cover</button>}
-          {canEdit && <button onClick={() => setGalleryOpen(true)}>Add photo</button>}
-          {canEdit && <button onClick={() => setFileOpen(true)}>Add file</button>}
-          {canEdit && <button onClick={() => setRepositoryOpen(true)}>Add repository</button>}
-          {canDelete && <button className="dangerButton" onClick={deleteProject}>Delete project</button>}
+        <div className="projectWorkspaceActions" role="group" aria-label="Project workspace actions">
+          {canEdit && <div className="projectActionGroup" role="group" aria-label="Project">
+            <span>Project</span>
+            <button type="button" onClick={() => setEditing(true)}>Edit</button>
+            {!["complete", "archived"].includes(project.status) && <button type="button" className="projectCompleteButton" onClick={() => onComplete(project)}>Mark as complete</button>}
+          </div>}
+          {config?.permissions?.add_project && <div className="projectActionGroup" role="group" aria-label="Reuse">
+            <span>Reuse</span>
+            <button type="button" onClick={() => onTemplates({mode: "clone", source: project})}>Clone project</button>
+            <button type="button" onClick={() => onTemplates({mode: "capture", source: project})}>Save as template</button>
+          </div>}
+          {canEdit && <div className="projectActionGroup" role="group" aria-label="Attachments">
+            <span>Attachments</span>
+            <button type="button" onClick={() => setCoverOpen(true)}>Cover</button>
+            <button type="button" onClick={() => setGalleryOpen(true)}>Add photo</button>
+            <button type="button" onClick={() => setFileOpen(true)}>Add file</button>
+            <button type="button" onClick={() => setRepositoryOpen(true)}>Add repository</button>
+          </div>}
+          <div className="projectActionGroup" role="group" aria-label="Tools">
+            <span>Tools</span>
+            <button type="button" onClick={() => onOpenMakerTags("project", project.id)}>MakerTags</button>
+          </div>
         </div>
+        {canDelete && <div className="projectRemovalActions" role="group" aria-label="Project removal">
+          <button type="button" className="dangerButton" onClick={deleteProject}>Delete project</button>
+        </div>}
       </div>
 
       {project.summary && <p className="projectSummary">{project.summary}</p>}
