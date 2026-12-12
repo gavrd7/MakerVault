@@ -257,6 +257,7 @@ CELERY_TASK_SOFT_TIME_LIMIT = 840
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_ENABLE_UTC = True
 CELERY_BEAT_SCHEDULE = {
+    "notification-tick": {"task": "core.tasks.notification_tick", "schedule": 60.0},
     "catalogue-maintenance-tick": {
         "task": "core.tasks.catalogue_maintenance_tick",
         "schedule": 60.0,

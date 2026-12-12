@@ -107,6 +107,8 @@ urlpatterns = [
     path("device/v1/me/", device_api_views.device_me, name="api-device-me"),
     path("device/v1/tags/resolve/", device_api_views.resolve_tag, name="api-device-tag-resolve"),
     path("account/notifications/", notification_views.preferences, name="api-account-notifications"),
+    path("account/notifications/inbox/", notification_views.inbox),
+    path("account/notifications/worker.js", notification_views.push_worker),
     path("account/api-keys/", api_key_views.api_keys, name="api-account-keys"),
     path("account/api-keys/<uuid:key_id>/revoke/", api_key_views.revoke_api_key, name="api-account-key-revoke"),
     path("account/api-keys/<uuid:key_id>/", api_key_views.api_key_detail, name="api-account-key-detail"),
