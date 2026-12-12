@@ -2,6 +2,7 @@ from .creality_material_database import MaterialDatabaseError, pull_creality_mat
 from .models import PrinterMaterialDatabaseSnapshot
 from .filament_manufacturers import resolve_filament_manufacturer
 import hashlib
+import logging
 import math
 import json
 import plistlib
@@ -15,7 +16,8 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import ValidationError
+from django.core.exceptions import SuspiciousFileOperation, ValidationError
+from django.core.files import File
 from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q, Sum
@@ -120,6 +122,7 @@ from .models import (
     PrintJob,
     PrintMaterialUsage,
     Project,
+    ProjectTemplate,
     RepositoryLink,
     Spool,
     WiringDiagram,
@@ -3093,6 +3096,339 @@ def project_detail(request, project_id):
         return JsonResponse({"project": _serialise_project(project, detailed=True)})
     except ValidationError as exc:
         return _validation_response(exc)
+
+
+_PROJECT_TEMPLATE_FIELDS = ("summary", "description", "notes", "tags", "reference_url", "priority")
+_BOM_TEMPLATE_FIELDS = ("board_id", "component_id", "custom_name", "quantity", "unit", "unit_cost", "currency", "notes")
+_MAX_TEMPLATE_ROWS = 2000
+
+
+def _template_input(request, allowed):
+    payload = _read_json(request)
+    if not isinstance(payload, dict) or payload.keys() - set(allowed):
+        raise ValueError("Unexpected project template fields.")
+    return payload
+
+
+def _template_uuid(value, field):
+    try:
+        return uuid.UUID(str(value))
+    except (TypeError, ValueError) as exc:
+        raise ValidationError({field: "Choose a valid record."}) from exc
+
+
+def _template_name(payload):
+    name = payload.get("name")
+    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 255:
+        raise ValidationError({"name": "Enter a name of up to 255 characters."})
+    return name.strip()
+
+
+def _template_bom_row(item):
+    return {
+        "board_id": str(item.board_id) if item.board_id else None,
+        "component_id": str(item.component_id) if item.component_id else None,
+        "custom_name": item.custom_name, "quantity": str(item.quantity), "unit": item.unit,
+        "unit_cost": str(item.unit_cost) if item.unit_cost is not None else None,
+        "currency": item.currency, "notes": item.notes,
+    }
+
+
+def _template_snapshot(project, kind):
+    snapshot = {"bom": [_template_bom_row(item) for item in project.bom_items.all()[:_MAX_TEMPLATE_ROWS + 1]]}
+    if kind == "project":
+        snapshot["project"] = {field: getattr(project, field) for field in _PROJECT_TEMPLATE_FIELDS}
+    return snapshot
+
+
+def _template_project(owner, name, fields):
+    project = Project(owner=owner, created_by=owner, name=name, status="planning", **fields)
+    project.slug = (slugify(name) or "project")[:240] + "-" + project.id.hex
+    project.full_clean()
+    return project
+
+
+def _validate_template_snapshot(owner, name, kind, snapshot, target=None):
+    expected = {"bom", "project"} if kind == "project" else {"bom"}
+    if not isinstance(snapshot, dict) or set(snapshot) != expected:
+        raise ValidationError("Invalid template contents.")
+    project = target
+    if kind == "project":
+        meta = snapshot["project"]
+        if not isinstance(meta, dict) or meta.keys() - set(_PROJECT_TEMPLATE_FIELDS):
+            raise ValidationError("Invalid template project details.")
+        if any(not isinstance(meta.get(key, ""), str) for key in ("summary", "description", "notes", "reference_url")):
+            raise ValidationError("Project details must be text.")
+        if (not isinstance(meta.get("tags", []), list) or
+                any(not isinstance(tag, str) for tag in meta.get("tags", []))):
+            raise ValidationError("Project tags must be a list of text labels.")
+        if meta.get("priority") is not None and type(meta["priority"]) is not int:
+            raise ValidationError("Project priority must be a whole number.")
+        project = _template_project(owner, name, {**meta, "tags": _normalise_tags(meta.get("tags"))})
+    rows = snapshot["bom"]
+    if not isinstance(rows, list) or len(rows) > _MAX_TEMPLATE_ROWS:
+        raise ValidationError(f"A template can contain at most {_MAX_TEMPLATE_ROWS} BOM lines.")
+    items = []
+    for index, row in enumerate(rows, 1):
+        try:
+            if not isinstance(row, dict) or set(row) != set(_BOM_TEMPLATE_FIELDS):
+                raise ValidationError("Invalid requirement fields.")
+            if any(not isinstance(row[key], str) for key in ("custom_name", "unit", "currency", "notes")):
+                raise ValidationError("Requirement labels, currency and notes must be text.")
+            refs = {key: _template_uuid(row[key], key) if row[key] not in (None, "") else None
+                    for key in ("board_id", "component_id")}
+            board, component = _bom_catalogue_refs(refs)
+            quantity = _parse_decimal(row["quantity"], "quantity", allow_none=False)
+            cost = _parse_decimal(row["unit_cost"], "unit_cost")
+            if not quantity.is_finite() or quantity <= 0 or (cost is not None and (not cost.is_finite() or cost < 0)):
+                raise ValidationError("Quantity must be positive and cost must be non-negative.")
+            currency = row["currency"].strip().upper()
+            if not re.fullmatch(r"[A-Z]{3}", currency):
+                raise ValidationError("Enter a three-letter currency.")
+            item = BOMItem(project=project, board=board, component=component,
+                           custom_name=row["custom_name"].strip(), quantity=quantity,
+                           unit=row["unit"].strip(), unit_cost=cost, currency=currency, notes=row["notes"])
+            # The target can be unsaved while validating a new project's snapshot.
+            item.full_clean(exclude=["project"])
+            items.append(item)
+        except ValidationError as exc:
+            raise ValidationError(f"BOM line {index}: {'; '.join(exc.messages)}") from exc
+    return project, items
+
+
+def _clean_template_snapshot(owner, name, kind, snapshot):
+    project, items = _validate_template_snapshot(owner, name, kind, snapshot)
+    cleaned = {"bom": [_template_bom_row(item) for item in items]}
+    if kind == "project":
+        cleaned["project"] = {field: getattr(project, field) for field in _PROJECT_TEMPLATE_FIELDS}
+    return cleaned
+
+
+def _persist_template_project(project, items, *, creating):
+    if creating:
+        project.save()
+    for item in items:
+        item.project = project
+    BOMItem.objects.bulk_create(items)
+    if not creating:
+        project.save(update_fields=["updated_at"])
+
+
+def _clone_attachments(source, destination, payload, written):
+    ids = payload.get("attachment_ids", [])
+    cover = payload.get("copy_cover", False)
+    if not isinstance(ids, list) or len(ids) > 100 or type(cover) is not bool:
+        raise ValidationError("Choose up to 100 individual project attachments and a cover option.")
+    selected = {_template_uuid(value, "attachment_ids") for value in ids}
+    if len(selected) != len(ids):
+        raise ValidationError("An attachment was selected more than once.")
+    if not selected and not cover:
+        return
+    assets = list(source.files.select_for_update(of=("self",)).filter(owner=source.owner, pk__in=selected,
+                                                         superseded_by__isnull=True).exclude(category="gcode"))
+    if len(assets) != len(selected) or any(not asset.file for asset in assets):
+        raise ValidationError("One or more selected attachments are no longer available to copy.")
+    if cover and not source.cover_image:
+        raise ValidationError("The selected project cover is no longer available.")
+    incoming = sum(asset.file.size for asset in assets)
+    if cover:
+        incoming += source.cover_image.size
+    ensure_storage_capacity(source.owner, incoming)
+
+    for item in assets:
+        # Copy only ordinary upload metadata, not revision links, generated
+        # job provenance, or IDs that point back at the original asset.
+        original = Path(str((item.metadata or {}).get("original_name") or item.file.name)).name
+        duplicate = FileAsset(owner=source.owner, project=destination, category=item.category,
+                              name=item.name, description=item.description, version=item.version)
+        with item.file.storage.open(item.file.name, "rb") as raw:
+            if item.category == "image" and not (item.metadata or {}).get("original_name") and original.endswith(".blob"):
+                # Gallery uploads are sanitised to WebP. Old rows may not
+                # carry the original extension once storage uses opaque names.
+                header = raw.read(12)
+                if header[:4] != b"RIFF" or header[8:12] != b"WEBP":
+                    raise ValidationError("A selected gallery image has no recognised file type.")
+                raw.seek(0)
+                original = "project-photo.webp"
+            content = File(raw, name=original)
+            duplicate.sha256 = _sha256_upload(content)
+            duplicate.metadata = {"original_name": original, "size_bytes": content.size,
+                                  "extension": Path(original).suffix.lower()}
+            duplicate.file = content
+            duplicate.full_clean()
+            duplicate.file.save(original, content, save=False)
+            written.append((duplicate.file.storage, duplicate.file.name))
+            duplicate.save()
+    if cover:
+        with source.cover_image.storage.open(source.cover_image.name, "rb") as raw:
+            # The existing cover was sanitised at upload. Do not preserve a
+            # link to the source object's private storage name.
+            destination.cover_image.save("project-cover", raw, save=False)
+            written.append((destination.cover_image.storage, destination.cover_image.name))
+            destination.save(update_fields=["cover_image"])
+
+
+@login_required
+@require_http_methods(["POST"])
+def project_clone(request, project_id):
+    denied = _require_permission(request, "core.add_project")
+    if denied:
+        return denied
+    written = []
+    saved = False
+    try:
+        payload = _template_input(request, ("name", "attachment_ids", "copy_cover", "expected_updated_at"))
+        if payload.get("attachment_ids") or payload.get("copy_cover"):
+            denied = _require_permission(request, "core.add_fileasset")
+            if denied:
+                return denied
+        with transaction.atomic():
+            source = Project.objects.select_for_update().filter(owner=request.user, pk=project_id).first()
+            if not source:
+                return _error("Project not found.", status=404)
+            if payload.get("expected_updated_at", source.updated_at.isoformat()) != source.updated_at.isoformat():
+                return _error("This project changed. Reopen the preview before cloning.", status=409)
+            project, items = _validate_template_snapshot(
+                request.user, _template_name(payload), "project", _template_snapshot(source, "project"))
+            _persist_template_project(project, items, creating=True)
+            _clone_attachments(source, project, payload, written)
+            result = _serialise_project(project, detailed=True)
+        saved = True
+        return JsonResponse({"project": result}, status=201)
+    except StorageQuotaExceeded as exc:
+        return _storage_quota_response(request, exc)
+    except (OSError, SuspiciousFileOperation):
+        return _error("A selected attachment could not be copied. No project was created.", status=409)
+    except ValidationError as exc:
+        return _validation_response(exc)
+    except ValueError as exc:
+        return _error(str(exc))
+    except IntegrityError:
+        return _error("Could not clone project.", status=409)
+    finally:
+        if not saved:
+            for storage, path in written:
+                try:
+                    storage.delete(path)
+                except OSError:
+                    logging.getLogger(__name__).exception("Could not remove an uncommitted project clone attachment.")
+
+
+def _serialise_template(template, *, detailed=True):
+    row = {"id": str(template.pk), "name": template.name, "kind": template.kind,
+           "updated_at": template.updated_at.isoformat()}
+    if detailed:
+        row["snapshot"] = template.snapshot
+    return row
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def project_templates(request):
+    if request.method == "GET":
+        return JsonResponse({"rows": [_serialise_template(t, detailed=False) for t in
+                                      ProjectTemplate.objects.filter(owner=request.user).defer("snapshot")]})
+    denied = _require_permission(request, "core.add_project")
+    if denied:
+        return denied
+    try:
+        payload = _template_input(request, ("name", "kind", "project_id", "snapshot"))
+        name, kind = _template_name(payload), payload.get("kind", "project")
+        if kind not in ("project", "bom"):
+            raise ValidationError("Choose a project or BOM template.")
+        if ("project_id" in payload) == ("snapshot" in payload):
+            raise ValidationError("Choose a source project or enter template contents.")
+        with transaction.atomic():
+            if "project_id" in payload:
+                source = Project.objects.select_for_update().filter(
+                    owner=request.user, pk=_template_uuid(payload["project_id"], "project_id")).first()
+                if not source:
+                    return _error("Project not found.", status=404)
+                snapshot = _template_snapshot(source, kind)
+            else:
+                snapshot = payload["snapshot"]
+            template = ProjectTemplate.objects.create(
+                owner=request.user, name=name, kind=kind,
+                snapshot=_clean_template_snapshot(request.user, name, kind, snapshot))
+        return JsonResponse({"template": _serialise_template(template)}, status=201)
+    except ValidationError as exc:
+        return _validation_response(exc)
+    except ValueError as exc:
+        return _error(str(exc))
+    except IntegrityError:
+        return _error("Could not save template.", status=409)
+
+
+@login_required
+@require_http_methods(["GET", "PATCH", "DELETE"])
+def project_template_detail(request, template_id):
+    if request.method != "GET":
+        denied = _require_permission(request, "core.change_project" if request.method == "PATCH" else "core.delete_project")
+        if denied:
+            return denied
+    try:
+        with transaction.atomic():
+            templates = ProjectTemplate.objects.filter(owner=request.user, pk=template_id)
+            template = (templates if request.method == "GET" else templates.select_for_update()).first()
+            if not template:
+                return _error("Template not found.", status=404)
+            if request.method == "DELETE":
+                template.delete()
+                return JsonResponse({"deleted": True})
+            if request.method == "PATCH":
+                payload = _template_input(request, ("name", "snapshot", "expected_updated_at"))
+                if payload.get("expected_updated_at", template.updated_at.isoformat()) != template.updated_at.isoformat():
+                    return _error("This template changed. Reopen it before saving.", status=409)
+                if "name" in payload:
+                    template.name = _template_name(payload)
+                if "snapshot" in payload:
+                    template.snapshot = _clean_template_snapshot(request.user, template.name, template.kind, payload["snapshot"])
+                template.save(update_fields=["name", "snapshot", "updated_at"])
+            return JsonResponse({"template": _serialise_template(template)})
+    except ValidationError as exc:
+        return _validation_response(exc)
+    except ValueError as exc:
+        return _error(str(exc))
+
+
+@login_required
+@require_http_methods(["POST"])
+def project_template_apply(request, template_id):
+    try:
+        payload = _template_input(request, ("name", "project_id", "expected_updated_at"))
+        with transaction.atomic():
+            template = ProjectTemplate.objects.select_for_update().filter(owner=request.user, pk=template_id).first()
+            if not template:
+                return _error("Template not found.", status=404)
+            creating = template.kind == "project"
+            denied = _require_permission(request, "core.add_project" if creating else "core.change_project")
+            if denied:
+                return denied
+            if payload.get("expected_updated_at", template.updated_at.isoformat()) != template.updated_at.isoformat():
+                return _error("This template changed. Reopen the preview before applying it.", status=409)
+            target = None
+            if creating:
+                name = _template_name(payload)
+                if "project_id" in payload:
+                    raise ValidationError("A project template creates a new project.")
+            else:
+                if "name" in payload:
+                    raise ValidationError("A BOM template adds requirements to an existing project.")
+                target = Project.objects.select_for_update().filter(
+                    owner=request.user, pk=_template_uuid(payload.get("project_id"), "project_id")).first()
+                if not target:
+                    return _error("Project not found.", status=404)
+                name = target.name
+            project, items = _validate_template_snapshot(request.user, name, template.kind, template.snapshot, target)
+            _persist_template_project(project, items, creating=creating)
+            result = _serialise_project(project, detailed=True)
+        return JsonResponse({"project": result}, status=201)
+    except ValidationError as exc:
+        return _validation_response(exc)
+    except ValueError as exc:
+        return _error(str(exc))
+    except IntegrityError:
+        return _error("Could not apply template.", status=409)
 
 
 def _bom_catalogue_refs(payload):

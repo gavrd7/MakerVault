@@ -57,3 +57,15 @@ Use **＋ Repository** for a Git repository URL and its relevant context. MakerV
 ## Costs
 
 Project views combine relevant purchase-cost and BOM information. Treat these as recorded planning/stock figures. They are not a full accounting ledger, exchange-rate calculation or automatically reconciled invoice total. Avoid counting the same purchase twice when interpreting separate cost summaries.
+
+
+## Clone a project or reuse a template
+
+From an open project, choose **Clone project**, review its details and BOM, and give the copy a name. It starts in **Planning** with no start, due or completion dates. Existing stock and stock allocations stay with the original. To copy a cover, gallery image or current project file, select it explicitly. Copies use your storage quota and are independent of the original. File history, generated G-code, linked repositories and related print records are not copied.
+
+Choose **Save as template** in a project to keep either its project details and BOM or its BOM alone. To start without a source project, open **Project templates** from the Projects toolbar and choose **New project template** or **New BOM template**. Add and edit requirements using the same fields as the project BOM. Templates are private to your account; editing or deleting one does not change projects already made from it.
+
+- **Project templates** create a new Planning project.
+- **BOM templates** append requirements to a project you choose. They do not combine or replace its existing BOM rows.
+- The preview shows current available stock for catalogue requirements counted as items. This is a guide, not a reservation. Confirm or allocate stock separately in the project BOM.
+- If a catalogue part is no longer available to the template, edit the template before applying it. Templates do not contain project files or reserve stock.

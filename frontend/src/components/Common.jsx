@@ -3,8 +3,9 @@ import { createPortal } from "react-dom";
 import { apiFetch } from "../api";
 import GenericComponentIllustration from "./GenericComponentIllustration";
 import { componentIllustrationKind } from "./componentIllustrations";
+import "./mobileFormDialog.css";
 
-export function Modal({ title, subtitle, onClose, children, wide = false, className = "" }) {
+export function Modal({ title, subtitle, onClose, children, wide = false, className = "", mobileForm = false }) {
   const dialogRef = useRef(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -46,7 +47,7 @@ export function Modal({ title, subtitle, onClose, children, wide = false, classN
     };
   }, []);
 
-  const modal = <div className="modalBackdrop" role="presentation" onMouseDown={e => {
+  const modal = <div className={mobileForm ? "modalBackdrop mobileFormBackdrop" : "modalBackdrop"} role="presentation" onMouseDown={e => {
     if (e.target === e.currentTarget) onClose();
   }}>
     <section ref={dialogRef} className={`modal ${wide ? "modalWide" : ""} ${className}`.trim()} role="dialog" aria-modal="true" aria-label={title}>
