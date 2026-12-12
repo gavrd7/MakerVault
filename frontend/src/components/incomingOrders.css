@@ -1,0 +1,30 @@
+.incomingOrdersModal fieldset,.incomingOrdersModal .formGrid label{min-width:0}
+.incomingOrdersModal .formActions{flex-wrap:wrap}
+.incomingOrdersModal .cameraSourceIdentity{overflow-wrap:anywhere}
+.incomingOrderRows{display:grid;gap:10px}
+.incomingNewOrder{margin-bottom:12px}
+.incomingLineActions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.incomingOrderFooter{margin-top:16px}
+.incomingReceived{background:#164330;border-color:#2b7556;color:#d5ffea}
+.incomingReceived:hover{background:#1d523d;border-color:#469571}
+@media(max-width:700px){
+  .incomingOrdersModal .incomingOrderLine{grid-template-columns:minmax(0,1fr)}
+  .incomingLineActions{justify-content:flex-start}
+  .incomingOrderListActions{gap:6px}
+  .incomingOrderListActions > button{min-width:44px;min-height:44px;padding:8px 10px}
+}
+
+.incomingOrderInvoice p{overflow-wrap:anywhere}
+.incomingOrderTracking{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.incomingOrderTracking span{min-width:0;overflow-wrap:anywhere}
+.incomingOrderTracking .buttonLink{display:inline-flex;align-items:center;min-height:44px}
+.incomingOrderInvoice .incomingInvoiceActions{display:flex;flex-wrap:wrap}
+.incomingOrderInvoice .incomingInvoiceActions button{width:auto;min-height:44px}
+@media(max-width:620px){
+  .incomingOrderInvoice .incomingInvoiceActions button{padding-inline:10px}
+}
+.formGrid label.incomingInvoiceProject{grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px}
+.formGrid label.incomingInvoiceProject input{width:auto;margin:0}
+@media(max-width:360px){
+  .incomingOrderInvoice .incomingInvoiceActions button{padding-inline:6px;font-size:14px}
+}

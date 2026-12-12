@@ -40,3 +40,17 @@ Open the record and use **Release from allocation** when available. Choose the s
 To delete an inventory row, release all BOM allocations first and use **Delete** if your account has that permission. Deletion removes the record; use a suitable lifecycle status instead when you want to retain a history of a retired or unavailable item.
 
 [Projects and BOMs →](projects.md)
+
+## Track incoming purchases
+
+Open **Incoming stock** from Inventory. Create an order with the supplier, reference, currency, order date, expected date, and any shipping, tax or fees. Enter the ordered item count and unit price on each line. An optional project or BOM link is for planning only: it does not reserve stock or change the project’s requirements.
+
+Open the order and choose **Mark as received** on the relevant line when items arrive. Enter the quantity that actually arrived. Choose **Inventory** to create one new record per physical item. You can leave the storage location blank and add it later, or choose eligible grouped stock to add the quantity to that existing record. Serialised and individually tracked items stay separate. Prices are recorded on the order with four decimal places; individual inventory records use their normal two-decimal price. Receiving in several batches keeps the rest of the order incoming until it is received or cancelled.
+
+**Mark order as received** opens the receipt form for each outstanding line in turn; each receipt still needs confirmation. You can stop between lines without undoing confirmed receipts. **Mark as cancelled** on a line or **Mark order as cancelled** in the footer cancels only the selected unreceived balance. Already received stock and receipt history stay intact. Use **Receive** or **Cancel** on an order in the Incoming stock list to open the same guided receipt or cancellation confirmation. To record a supplier return, use **Return** next to the corresponding receipt item. Only unreturned stock that is still available and unallocated can be removed. A return does not reopen the incoming balance; record a replacement as a separate order when appropriate.
+
+From an order's **Review** screen, **Upload invoice** saves a PDF or image to your private Files and links it to the order. By default it is a standalone file. For an order linked to a project, tick **Also save under the linked project** to file it there. Replacing or unlinking the invoice does not delete earlier uploads from Files.
+
+Incoming totals stay separate from physical and allocated stock. Review the received records in Inventory and allocate them to a project only when needed.
+
+Enter a courier and tracking number on the order if available. For supported couriers, **Open courier tracking** opens their official site; you may need to paste the saved number there. Other courier names and references can be recorded without a link. MakerVault does not contact couriers in the background.
