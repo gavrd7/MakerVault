@@ -2,6 +2,7 @@ import React, {useEffect, useRef, useState} from "react";
 import {apiFetch} from "../api";
 import {Modal} from "./Common";
 import {BomItemModal} from "./ProjectBomSection";
+import "./projectTemplateModal.css";
 
 const templatesUrl = "/api/project-templates/";
 const emptyProject = {summary: "", description: "", notes: "", tags: [], reference_url: "", priority: null};
@@ -14,7 +15,7 @@ function errorText(error) {
 function Requirements({rows, boards, components, inventory, target, onEdit, onRemove, onAdd}) {
   const boardsById = new Map((boards || []).map(row => [row.id, row.display_name || row.name]));
   const componentsById = new Map((components || []).map(row => [row.id, row.name]));
-  return <section className="projectSection full">
+  return <section className="projectSection full projectTemplateRequirements">
     <h3>Requirements ({rows.length})</h3>
     {!rows.length && <p>No BOM requirements.</p>}
     {rows.map((row, index) => {
@@ -146,9 +147,9 @@ export default function ProjectTemplateModal({mode, source, kind: initialKind, p
   const requirements = view === "clone" || view === "capture" ? (source?.bom || []) : snapshot.bom;
   const updateProject = (field, value) => setSnapshot(current => ({...current, project: {...current.project, [field]: value}}));
   const canApply = kind === "project" ? permissions.add_project : permissions.change_project;
-  return <Modal title={title} onClose={close} wide>
+  return <Modal title={title} onClose={close} wide mobileForm>
     {error && <p className="formError" role="alert">{error}</p>}
-    {view === "list" ? <>
+    {view === "list" ? <div className="projectTemplateList">
       <div className="formActions">
         {permissions.add_project && <><button type="button" onClick={() => newTemplate("project")}>New project template</button>
           <button type="button" onClick={() => newTemplate("bom")}>New BOM template</button></>}
@@ -159,7 +160,7 @@ export default function ProjectTemplateModal({mode, source, kind: initialKind, p
         <div className="cameraSourceIdentity"><strong>{row.name}</strong><small>{row.kind === "project" ? "Project template" : "BOM template"}</small></div>
         <button type="button" disabled={busy} onClick={() => openTemplate(row.id)}>Review</button>
       </div>)}
-    </> : <form className="formGrid" onSubmit={save}>
+    </div> : <form className="formGrid" onSubmit={save}>
       {(view !== "view" || kind === "project") && <label className="full">{view === "view" || view === "clone" ? "New project name" : "Template name"}
         <input required maxLength={255} value={name} onChange={event => setName(event.target.value)}/>
       </label>}
@@ -196,13 +197,13 @@ export default function ProjectTemplateModal({mode, source, kind: initialKind, p
         onEdit={view === "edit" ? setEditLine : null}
         onRemove={view === "edit" ? index => setSnapshot(current => ({...current, bom: current.bom.filter((_, i) => i !== index)})) : null}
         onAdd={view === "edit" ? () => setEditLine(snapshot.bom.length) : null}/>
-      {view === "clone" && permissions.add_file && <fieldset className="full">
+      {view === "clone" && permissions.add_file && <fieldset className="full projectTemplateAttachments">
         <legend>Copy attachments (optional)</legend>
         <p>Nothing is selected by default. Copies use your storage quota and do not include file version history or generated G-code.</p>
-        {source.cover_image && <label><input type="checkbox" checked={copyCover} onChange={event => setCopyCover(event.target.checked)}/> Project cover</label>}
+        {source.cover_image && <label className="projectTemplateAttachment"><input type="checkbox" checked={copyCover} onChange={event => setCopyCover(event.target.checked)}/><span>Project cover</span></label>}
         {[...(source.gallery || []), ...(source.files || [])].filter(file => file.category !== "gcode").map(file =>
-          <label key={file.id}><input type="checkbox" checked={attachments.includes(file.id)} onChange={event =>
-            setAttachments(current => event.target.checked ? [...current, file.id] : current.filter(id => id !== file.id))}/> {file.name}</label>)}
+          <label className="projectTemplateAttachment" key={file.id}><input type="checkbox" checked={attachments.includes(file.id)} onChange={event =>
+            setAttachments(current => event.target.checked ? [...current, file.id] : current.filter(id => id !== file.id))}/><span>{file.name}</span></label>)}
       </fieldset>}
       <p className="full">Inventory and stock allocations are not copied or changed.</p>
       <div className="formActions full">
