@@ -56,3 +56,11 @@ The repository's `.env.example` is the full deployment reference. This table cov
 | Inspect legacy encryption migration | `sudo docker compose exec makervault python manage.py migrate_private_storage --dry-run` |
 
 Do not use `down -v` for routine operations. Do not publish fully expanded configuration output: it can include secrets.
+
+## SMTP and password recovery
+
+Use **Settings → Users & storage → Configure SMTP** as a superuser or configure the instance in `.env`. Use your SMTP provider’s host and sender address. Start with port 587 and STARTTLS, or port 465 and SSL. Use plain transport only with a trusted unauthenticated relay. Send a test email to your administrator address before relying on password reset.
+
+In `.env`, set `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` and `EMAIL_TIMEOUT` (seconds). For STARTTLS set `EMAIL_USE_TLS=true` and `EMAIL_USE_SSL=false`. Reverse these for SSL. Recreate the application container after editing the environment.
+
+Saving in Settings replaces the whole active configuration immediately, without editing the file. Re-enter credentials on every save. MakerVault encrypts the saved configuration using a key derived from `DJANGO_SECRET_KEY`. Keep that key safe when restoring backups. After key rotation re-enter the settings. **Restore .env settings** removes the override. An empty environment host with no override disables email.

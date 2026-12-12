@@ -91,6 +91,7 @@ INSTALLED_APPS = [
     "allauth.socialaccount.providers.openid_connect",
     "allauth.mfa",
     "core",
+    "mailconfig",
 ]
 
 SITE_ID = 1
@@ -206,7 +207,6 @@ if OIDC_ENABLED:
 
 EMAIL_HOST = os.getenv("EMAIL_HOST", "").strip()
 if EMAIL_HOST:
-    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
     EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
     EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
     EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
@@ -215,8 +215,7 @@ if EMAIL_HOST:
     if EMAIL_USE_SSL and EMAIL_USE_TLS:
         raise ImproperlyConfigured("EMAIL_USE_SSL and EMAIL_USE_TLS cannot both be true.")
     EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "15"))
-else:
-    EMAIL_BACKEND = "django.core.mail.backends.dummy.EmailBackend"
+EMAIL_BACKEND = "mailconfig.backend.EmailBackend"
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "MakerVault <makervault@localhost>")
 
 STATIC_URL = "/static/"
