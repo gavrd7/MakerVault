@@ -6,6 +6,7 @@ from django.contrib.auth.models import Group
 from .models import (
     FileAsset,
     InventoryItem,
+    PurchaseOrder,
     Model3D,
     PrintJob,
     PrintedPart,
@@ -81,6 +82,7 @@ def admin_user_summary(user) -> dict:
             "projects": Project.objects.filter(owner=user).count(),
             "project_templates": ProjectTemplate.objects.filter(owner=user).count(),
             "inventory": InventoryItem.objects.filter(owner=user).count(),
+            "purchase_orders": PurchaseOrder.objects.filter(owner=user).count(),
             "files": FileAsset.objects.filter(owner=user).count(),
             "printers": Printer.objects.filter(owner=user).count(),
             "spools": Spool.objects.filter(owner=user).count(),
@@ -132,6 +134,7 @@ def purge_user_private_data(user) -> dict:
         FileAsset.objects.filter(owner=user).delete()
         ProjectTemplate.objects.filter(owner=user).delete()
         Project.objects.filter(owner=user).delete()
+        PurchaseOrder.objects.filter(owner=user).delete()
         InventoryItem.objects.filter(owner=user).delete()
         Spool.objects.filter(owner=user).delete()
         Printer.objects.filter(owner=user).delete()
