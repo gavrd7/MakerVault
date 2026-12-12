@@ -1,0 +1,70 @@
+.projectDetailScroll .projectSectionHead {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.projectDetailScroll .projectWiringSection > .projectSectionHead {
+  margin-bottom: 12px;
+}
+
+.projectDetailScroll > .printingSection {
+  margin-block: 24px;
+}
+
+.projectDetailScroll > .printingSection > .panelHead {
+  flex-wrap: wrap;
+}
+
+.projectDetailScroll > .printingSection > .panelHead > div {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.projectDetailScroll > .printingSection > :is(.formGrid, .printingList) {
+  padding-inline: 18px;
+}
+
+.projectDetailScroll > .printingSection > .formGrid {
+  padding-block-start: 14px;
+}
+
+.projectDetailScroll > .printingSection > .printingList {
+  padding-block-end: 16px;
+}
+
+.projectDetailScroll .projectTitleActions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.projectWorkspaceActions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(124px, 100%), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.projectActionGroup {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.projectActionGroup > span {
+  color: #aeb8c7;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.projectActionGroup > button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.projectRemovalActions {
+  display: flex;
+  justify-content: flex-end;
+  padding-block-start: 10px;
+  border-block-start: 1px solid #29313c;
+}

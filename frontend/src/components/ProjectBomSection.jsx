@@ -212,7 +212,7 @@ export function BomItemModal({ project, item, boards, components, currency, onCl
     }
   }
 
-  return <Modal title={item ? "Edit BOM item" : "Add BOM item"} subtitle="Define a required part or material for this project." onClose={onClose} wide>
+  return <Modal title={item ? "Edit BOM item" : "Add BOM item"} subtitle="Define a required part or material for this project." onClose={onClose} wide mobileForm={Boolean(onSaveRequirement)}>
     <form className="formGrid" onSubmit={submit}>
       {error && <div className="formError full">{error}</div>}
 
