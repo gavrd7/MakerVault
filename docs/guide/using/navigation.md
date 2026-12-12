@@ -34,3 +34,9 @@ Catalogue edits may affect the descriptions other users see. Your inventory quan
 ## Search, tags and wiring
 
 Use the shell search to locate a record, or open Search for filters. Maker Tags links a QR/NFC/RFID identity to an owned record and keeps reassignment history; supported reader/browser capabilities determine which scan methods are available. Interactive Wiring stores diagrams with board/component nodes, pin connections and export options. Its basic electrical checks depend on available catalogue data and do not replace device specifications or an electrical design review.
+
+## Preview notification preferences
+
+Open **Settings → User Account → Notifications**. All choices start off. Select print events or project deadlines, choose your time zone and save. The preview counts your unfinished, unarchived projects due today or tomorrow and those already overdue. Reopen the panel to refresh the counts.
+
+This preview only saves preferences. It sends no messages, requires no credentials and does not change printer behaviour.

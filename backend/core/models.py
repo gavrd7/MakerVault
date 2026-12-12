@@ -2009,3 +2009,12 @@ class BOMSubstitution(TimeStampedModel):
 
 # Incoming orders are separate from physical inventory until a receipt posts.
 from .purchase_order_models import PurchaseMovement, PurchaseOrder, PurchaseOrderLine, PurchaseStockDelta  # noqa: E402,F401
+
+
+class NotificationPreferences(models.Model):
+    owner = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    print_completed = models.BooleanField(default=False)
+    print_failed = models.BooleanField(default=False)
+    upcoming = models.BooleanField(default=False)
+    overdue = models.BooleanField(default=False)
+    time_zone = models.CharField(max_length=128, default="UTC")
