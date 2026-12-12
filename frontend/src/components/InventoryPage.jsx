@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { AgGridReact } from "ag-grid-react";
 import { themeQuartz } from "ag-grid-community";
 import { apiFetch } from "../api";
+import IncomingOrdersModal from "./IncomingOrdersModal";
 import { Badge, BoardImage, LoadingBlock, Modal } from "./Common";
 
 const STATUS_LABELS = {
@@ -24,6 +25,7 @@ function formatDateTime(value) {
 export default function InventoryPage({ inventory, setInventory, boards, components, projects, config, refreshDashboard, onOpenMakerTags = () => {}, openItemId = "", openToken = null }) {
   const [search, setSearch] = useState("");
   const [showAdd, setShowAdd] = useState(false);
+  const [showOrders, setShowOrders] = useState(false);
   const [selected, setSelected] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [message, setMessage] = useState("");
@@ -120,6 +122,7 @@ export default function InventoryPage({ inventory, setInventory, boards, compone
         <div><h3>Inventory</h3><p>Click an item for its full record. Total, BOM-allocated and free quantities stay visible while you quick-edit stock details.</p></div>
         <div className="toolbarActions">
           <input className="searchInput" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search inventory…" />
+          <button type="button" onClick={() => setShowOrders(true)}>Incoming stock</button>
           {config?.permissions?.add_inventory && <button className="primary" onClick={() => setShowAdd(true)}>Add item</button>}
         </div>
       </div>
@@ -163,6 +166,13 @@ export default function InventoryPage({ inventory, setInventory, boards, compone
         await refreshDashboard();
       }}
     />}
+    {showOrders && <IncomingOrdersModal inventory={inventory} boards={boards} components={components}
+      projects={projects} config={config} onClose={() => setShowOrders(false)}
+      onInventoryChanged={async () => {
+        const data = await apiFetch("/api/inventory/");
+        setInventory(data.rows);
+        await refreshDashboard();
+      }}/>}
     {showAdd && <AddInventoryModal
       boards={boards}
       components={components}

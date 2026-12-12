@@ -2005,3 +2005,7 @@ class BOMSubstitution(TimeStampedModel):
 
     class Meta:
         ordering = ["-created_at", "-pk"]
+
+
+# Incoming orders are separate from physical inventory until a receipt posts.
+from .purchase_order_models import PurchaseMovement, PurchaseOrder, PurchaseOrderLine, PurchaseStockDelta  # noqa: E402,F401
