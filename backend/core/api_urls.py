@@ -1,4 +1,6 @@
 from django.urls import path
+
+from .bom_substitution_api import bom_substitutions
 from . import printer_gcode_api
 from . import home_assistant_api
 from . import slicer_api
@@ -207,6 +209,7 @@ urlpatterns = [
     path("projects/<uuid:project_id>/repositories/<int:repository_id>/", api_views.project_repository_detail, name="api-project-repository-detail"),
     path("projects/<uuid:project_id>/bom/", api_views.project_bom_items, name="api-project-bom-items"),
     path("projects/<uuid:project_id>/bom/<int:bom_id>/", api_views.project_bom_item_detail, name="api-project-bom-item-detail"),
+    path("projects/<uuid:project_id>/bom/<int:bom_id>/substitutions/", bom_substitutions, name="api-bom-substitutions"),
     path("projects/<uuid:project_id>/bom/<int:bom_id>/allocations/", api_views.project_bom_allocations, name="api-project-bom-allocations"),
     path("projects/<uuid:project_id>/bom/<int:bom_id>/allocations/<int:allocation_id>/", api_views.project_bom_allocation_detail, name="api-project-bom-allocation-detail"),
     path("import/board/preview/", api_views.import_board_preview, name="api-import-board-preview"),

@@ -1991,3 +1991,17 @@ class SlicerEngineAccessSettings(TimeStampedModel):
     @classmethod
     def current(cls):
         return cls.objects.order_by("pk").first() or cls()
+
+
+class BOMSubstitution(TimeStampedModel):
+    """Audit record of an explicit requirement change, independent of its stock row."""
+
+    bom_item = models.ForeignKey(BOMItem, on_delete=models.CASCADE, related_name="substitutions")
+    changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+                                  null=True, blank=True)
+    original = models.JSONField()
+    replacement = models.JSONField()
+    evidence = models.JSONField()
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]

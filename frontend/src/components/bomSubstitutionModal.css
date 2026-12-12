@@ -1,0 +1,21 @@
+.bomSubstitutionCandidate .bomRowActions {
+  align-self: center;
+}
+
+.bomSubstitutionCandidate .bomRowActions button {
+  min-height: 44px;
+  padding: 8px 14px;
+  font-size: 0.875rem;
+}
+
+.formGrid label.bomSubstitutionReview {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.formGrid .bomSubstitutionReview input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
