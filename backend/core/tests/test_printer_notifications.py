@@ -145,3 +145,28 @@ class PrinterNotificationTests(TestCase):
         with self.captureOnCommitCallbacks(execute=True):
             notification_tick()
         self.assert_alerts("paused")
+
+    def test_creality_error_at_zero_before_job_exists(self):
+        for _ in range(2):
+            self.refresh(0, progress=0, error={"errcode": 500, "key": 121})
+        self.assert_alerts("printer_error")
+        self.refresh(0, progress=0)
+        self.refresh(5, progress=0, error={"errcode": 500, "key": 121})
+        self.assert_alerts("printer_error", "paused", "printer_error")
+        self.assertFalse(PrintJob.objects.exists())
+
+    def test_preprint_error_during_london_quiet_hours(self):
+        now = timezone.now().replace(month=12, day=13, hour=3, minute=5)
+        self.prefs.time_zone = "Europe/London"
+        self.prefs.enabled_since = now
+        self.prefs.options.update(start="00:00", end="07:00", events=["printer_error"])
+        self.prefs.save()
+        with patch("django.utils.timezone.now", return_value=now):
+            self.refresh(5, progress=0, error={"errcode": 500, "key": 121})
+            row = Notification.objects.get()
+            self.assertTrue(row.unread)
+            self.assertEqual(row.deliveries, {"gotify": "pending"})
+            self.http.request.assert_not_called()
+        with patch("django.utils.timezone.now", return_value=now.replace(hour=7)), self.captureOnCommitCallbacks(execute=True):
+            notification_tick()
+        self.assert_alerts("printer_error")
