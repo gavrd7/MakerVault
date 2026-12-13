@@ -171,3 +171,56 @@ class ProviderTests(TestCase):
         self.configure()
         self.assertEqual(self.configure(action="remove").status_code, 200)
         self.assertEqual(self.select(["inbox"]).status_code, 200)
+
+
+class EmailDestinationTests(TestCase):
+    url = "/api/account/notifications/"
+
+    def setUp(self):
+        from allauth.account.models import EmailAddress
+        self.user = get_user_model().objects.create_user("maker", "main@example.org")
+        self.client.force_login(self.user)
+        EmailAddress.objects.create(user=self.user, verified=True, primary=True, email=self.user.email)
+        self.alternate = EmailAddress.objects.create(user=self.user, verified=True, email="alerts@example.org")
+        EmailAddress.objects.create(user=self.user, verified=False, email="unverified@example.org")
+        EmailAddress.objects.create(user=get_user_model().objects.create_user("other"),
+                                    verified=True, email="private@example.org")
+
+    def assign(self, email):
+        return self.client.post(self.url, {"action": "assign_email", "email": email},
+                                content_type="application/json")
+
+    def test_verified_address_only_and_recheck_at_send(self):
+        from django.core import mail
+        from core.notification_channels import send
+        data = self.client.get(self.url).json()
+        self.assertEqual(data["notification_email"], self.user.email)
+        self.assertEqual(data["verified_emails"], [self.user.email, self.alternate.email])
+        for address in ("private@example.org", "unverified@example.org", "", None):
+            self.assertEqual(self.assign(address).status_code, 400)
+        self.assertEqual(self.assign(self.alternate.email).status_code, 200)
+        prefs = NotificationPreferences.objects.get(owner=self.user)
+        self.assertTrue(send(prefs, "email", "Hello"))
+        self.assertEqual(mail.outbox[0].to, [self.alternate.email])
+        self.alternate.verified = False
+        self.alternate.save()
+        self.assertFalse(send(prefs, "email", "Hello again"))
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_change_cancels_pending_and_delete_only_disables_email(self):
+        from django.utils import timezone
+        prefs = NotificationPreferences.objects.create(owner=self.user, enabled_since=timezone.now(),
+                                                       options={"channels": ["email", "inbox"]})
+        row = Notification.objects.create(owner=self.user, deliveries={"email": "pending"}, next_attempt=timezone.now())
+        self.assertEqual(self.assign(self.alternate.email).status_code, 200)
+        row.refresh_from_db()
+        self.assertEqual(row.deliveries["email"], "cancelled")
+        prefs.refresh_from_db()
+        self.assertIn("email", prefs.options["channels"])
+        self.assertEqual(self.client.post(self.url, {"action": "remove_email"},
+                                          content_type="application/json").status_code, 200)
+        data = self.client.get(self.url).json()
+        self.assertIsNone(data["notification_email"])
+        self.assertEqual(data["options"]["channels"], ["inbox"])
+        self.assertIn(self.alternate.email, data["verified_emails"])
+        self.assertNotIn("email", data["available"])

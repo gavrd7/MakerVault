@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { apiFetch } from "../api";
 import { Modal } from "./Common";
 import "./ApiKeysPanel.css";
-import NotificationProviders, { ProviderTest } from "./NotificationProviders";
+import NotificationProviders from "./NotificationProviders";
 
 const endpoint = "/api/account/notifications/";
 
@@ -71,6 +71,7 @@ export default function NotificationsPanel() {
         const pending = current.options || result.options;
         return { ...current, options: { ...pending, channels: pending.channels.filter(k => k !== removed) } };
       });
+      return data;
     }
     finally { setBusy(false); }
   }
@@ -101,7 +102,7 @@ export default function NotificationsPanel() {
       <p>Choose where to receive alerts. Clear all channels to turn notifications off.</p>
     </div>
     {!draft && !error && <p role="status">Loading preferences…</p>}
-    {result?.can_configure && <NotificationProviders result={result} disabled={busy} reload={reload} subscribe={subscribe} />}
+    {result && <NotificationProviders result={result} disabled={busy} reload={reload} subscribe={subscribe} />}
     {draft && <form className="apiKeysForm" onSubmit={e => { e.preventDefault(); submit(false); }}>
       <fieldset className="apiKeysScopes" disabled={busy}>
         <legend>Delivery channels</legend>
@@ -112,10 +113,8 @@ export default function NotificationsPanel() {
             return <div className="apiKeysActions" key={key}><label className="apiKeysScope">
               <input type="checkbox" checked={checked} disabled={unavailable && !checked}
                 onChange={() => toggle("channels", key)} />
-              <span>{label}{unavailable && (key === "email" ? (result.email_verified ? " (configure SMTP)" : " (verify your account email)") : " (not configured)")}</span>
+              <span>{label}{unavailable && (key === "email" ? (result.notification_email ? " (configure SMTP)" : " (choose a verified address)") : " (not configured)")}</span>
             </label>
-              {!unavailable && key !== "inbox" && (key === "email" || !result.can_configure) &&
-                <ProviderTest name={key} result={result} subscribe={subscribe} disabled={busy} />}
             </div>;
           })}
           <small>External channels receive alert details. Browser push uses the last registered device and shows a generic alert.</small>

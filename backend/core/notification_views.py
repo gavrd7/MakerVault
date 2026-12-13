@@ -115,6 +115,20 @@ def preferences(request):
     if request.method == "POST":
         try:
             data = json.loads(request.body)
+            if isinstance(data, dict) and data.get("action") in ("assign_email", "remove_email"):
+                remove = data["action"] == "remove_email"
+                address = data.get("email")
+                if not remove and (not isinstance(address, str) or not address or len(address) > 254
+                                   or not channels.verified_addresses(request.user).filter(email=address).exists()):
+                    return JsonResponse({"error": "Choose a verified email address on your account."}, status=400)
+                if prefs.pk:
+                    cancel_pending(prefs, {"email"})
+                prefs.notification_email = "" if remove else address
+                if remove:
+                    remove_channel(prefs, "email")
+                else:
+                    prefs.save()
+                return JsonResponse({"saved": True})
             if isinstance(data, dict) and data.get("action") == "provider_test":
                 name = data.get("channel")
                 if name not in channels.available(prefs):
@@ -172,7 +186,8 @@ def preferences(request):
         "public_key": providers.push_public(),
         "can_configure": request.user.is_superuser,
         "push_environment": any(providers.push_environment().values()),
-        "email_verified": channels.verified(request.user),
+        "notification_email": channels.destination_email(prefs),
+        "verified_emails": list(channels.verified_addresses(request.user).values_list("email", flat=True)),
         "saved_routes": saved_route_names(prefs),
         "time_zones": zones(), "preview": deadline_counts(prefs),
     })

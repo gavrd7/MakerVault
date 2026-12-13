@@ -2022,6 +2022,8 @@ class NotificationPreferences(models.Model):
     observed = models.JSONField(default=dict)
     subscription = models.TextField(blank=True)
     encrypted_routes = models.TextField(blank=True)
+    # NULL retains the original account-email default. Empty means explicitly removed.
+    notification_email = models.EmailField(blank=True, null=True)
     enabled_since = models.DateTimeField(null=True, blank=True)
     last_test = models.DateTimeField(null=True, blank=True)
 

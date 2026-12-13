@@ -18,15 +18,21 @@ CHANNELS = {"inbox": "In-app inbox", "email": "Email", "gotify": "Gotify",
             "push": "Browser / PWA push"}
 
 
-def verified(user):
-    return bool(user.email and EmailAddress.objects.filter(
-        user=user, email__iexact=user.email, verified=True).exists())
+def verified_addresses(user):
+    return EmailAddress.objects.filter(user=user, verified=True).order_by("-primary", "email")
+
+
+def destination_email(prefs):
+    address = prefs.owner.email if prefs.notification_email is None else prefs.notification_email
+    if address:
+        return verified_addresses(prefs.owner).filter(email__iexact=address).values_list("email", flat=True).first()
+    return None
 
 
 def available(prefs):
     result = ["inbox"]
     result.extend(routes(prefs))
-    if verified(prefs.owner):
+    if destination_email(prefs):
         if "mailconfig" in settings.INSTALLED_APPS:
             from mailconfig.backend import configuration
             configured = configuration()["host"]
@@ -80,8 +86,8 @@ def push(prefs):
 
 def send(prefs, channel, message):
     if channel == "email":
-        return verified(prefs.owner) and send_mail("MakerVault notification", message, None,
-                                                   [prefs.owner.email]) == 1
+        address = destination_email(prefs)
+        return bool(address) and send_mail("MakerVault notification", message, None, [address]) == 1
     if channel == "push":
         return push(prefs)
     route = routes(prefs)[channel]
