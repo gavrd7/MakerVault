@@ -1,0 +1,66 @@
+/* Fixed UI accent palettes. Never used for statuses, content or slicer geometry. */
+:root, [data-mv-palette="original"] {
+  --mv-accent-action: #7258e8;
+  --mv-accent-hover: #8069ee;
+  --mv-accent-ink: #ffffff;
+  --mv-accent-focus: #ac9bff;
+}
+[data-mv-palette="ocean"] {
+  --mv-accent-action: #17619a;
+  --mv-accent-hover: #24699e;
+  --mv-accent-ink: #ffffff;
+  --mv-accent-focus: #78caff;
+}
+[data-mv-palette="plum"] {
+  --mv-accent-action: #943869;
+  --mv-accent-hover: #a33d75;
+  --mv-accent-ink: #ffffff;
+  --mv-accent-focus: #ff9ad4;
+}
+
+html:is([data-mv-palette="ocean"], [data-mv-palette="plum"]) {
+  & :is(.shell, .modal) .primary {
+    border-color: var(--mv-accent-focus);
+    background: var(--mv-accent-action);
+    color: var(--mv-accent-ink);
+  }
+  & :is(.shell, .modal) .primary:hover:not(:disabled) {
+    background: var(--mv-accent-hover);
+  }
+  & :is(aside nav button, .settingsTabs button)[aria-selected="true"],
+  & aside nav button.active {
+    box-shadow: inset 3px 0 var(--mv-accent-focus);
+  }
+  & :is(.shell, .modal) :is(button, a, input, select, textarea):focus-visible {
+    outline: 2px solid var(--mv-accent-focus);
+    outline-offset: 2px;
+  }
+}
+
+.appearanceForm {
+  padding: 16px 20px 20px;
+  display: grid;
+  gap: 12px;
+  max-width: 520px;
+}
+.appearancePreview {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  background: #111820;
+  border: 1px solid #344052;
+  border-radius: 10px;
+}
+.appearancePreviewAction, .appearancePreviewFocus {
+  padding: 7px 10px;
+  border-radius: 8px;
+}
+.appearancePreviewAction {
+  color: var(--mv-accent-ink);
+  background: var(--mv-accent-action);
+  border: 1px solid var(--mv-accent-focus);
+}
+.appearancePreviewFocus {
+  outline: 2px solid var(--mv-accent-focus);
+  outline-offset: -2px;
+}

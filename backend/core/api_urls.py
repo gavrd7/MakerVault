@@ -3,7 +3,7 @@ from django.urls import path
 from .bom_substitution_api import bom_substitutions
 from . import printer_gcode_api
 from . import purchase_order_api, purchase_order_invoices
-from . import home_assistant_api
+from . import appearance, home_assistant_api
 from . import notification_stream, notification_views
 from . import slicer_api
 from . import slicer_job_bulk
@@ -227,6 +227,7 @@ urlpatterns = [
     path("import/board/preview/", api_views.import_board_preview, name="api-import-board-preview"),
     path("import/board/commit/", api_views.import_board_commit, name="api-import-board-commit"),
     path("config/", api_views.public_config, name="api-config"),
+    path("account/appearance/", appearance.preferences, name="api-appearance"),
     path("attributions/", api_views.attributions, name="api-attributions"),
     path("settings/printing-integrations/", api_views.printing_integration_settings, name="api-printing-integration-settings"),
     path("settings/home-assistant/", home_assistant_api.home_assistant_settings, name="api-home-assistant-settings"),

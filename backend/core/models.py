@@ -19,6 +19,24 @@ class TimeStampedModel(models.Model):
         abstract = True
 
 
+class AppearancePreference(models.Model):
+    class Palette(models.TextChoices):
+        ORIGINAL = "original", "Original"
+        OCEAN = "ocean", "Ocean"
+        PLUM = "plum", "Plum"
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    palette = models.CharField(max_length=12, choices=Palette.choices, default=Palette.ORIGINAL)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(palette__in=("original", "ocean", "plum")),
+                name="core_appearance_palette_supported",
+            )
+        ]
+
+
 class UserStorageProfile(TimeStampedModel):
     """Per-user storage policy and accounting state."""
 

@@ -71,3 +71,9 @@ MAKERVAULT_NOTIFICATION_ROUTES='{"42":{"gotify":{"url":"https://gotify.example.o
 Use a dedicated Gotify application, a saved Apprise API configuration, a private ntfy topic or a Home Assistant notify service. External alerts can contain printer names, project names and order references. Use only trusted destinations. Redirects are not followed.
 
 To supply existing browser push keys instead, configure `MAKERVAULT_VAPID_PUBLIC` (base64url uncompressed P-256 public key), `MAKERVAULT_VAPID_PRIVATE` (matching private key file path readable by the worker) and `MAKERVAULT_VAPID_CONTACT` (a mailto URI). Use HTTPS. Save the browser channel and grant permission. On iOS use the installed Home Screen app. One subscription is retained per account. Disable and save before enabling on another device. Push contains a generic notice. Open the bell for details.
+
+### Appearance
+
+Open **Settings → Appearance** to preview the Original, Ocean or Plum accent palette. Choose **Save appearance** to apply it to your signed-in workspace. The choice follows your account on other devices when they next open MakerVault. **Reset to default** restores the Original palette.
+
+Palettes change key interface accents without changing layouts, printer status indicators, material colours, charts or model previews. Sign-in screens retain MakerVault's standard appearance.

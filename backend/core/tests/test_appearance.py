@@ -1,0 +1,69 @@
+from django.contrib.auth import get_user_model
+from django.test import Client, TestCase, override_settings
+
+from core.models import AppearancePreference
+
+
+@override_settings(STORAGES={
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+})
+class AppearanceTests(TestCase):
+    url = "/api/account/appearance/"
+
+    @classmethod
+    def setUpTestData(cls):
+        user_model = get_user_model()
+        cls.alex = user_model.objects.create_user(username="alex")
+        cls.blair = user_model.objects.create_user(username="blair", is_superuser=True)
+
+    def save(self, palette, client=None):
+        return (client or self.client).patch(self.url, {"palette": palette}, content_type="application/json")
+
+    def test_default_applies_without_creating_account_state(self):
+        self.client.force_login(self.alex)
+        self.assertEqual(self.client.get(self.url).json(), {"palette": "original"})
+        shell = self.client.get("/")
+        self.assertContains(shell, 'data-mv-palette="original"')
+        self.assertIn("no-store", shell.headers["Cache-Control"])
+        self.assertFalse(AppearancePreference.objects.exists())
+
+    def test_saved_palette_is_rendered_before_the_stylesheet_only_for_its_owner(self):
+        self.client.force_login(self.alex)
+        self.assertEqual(self.save("ocean").json(), {"palette": "ocean"})
+        other_browser = Client()
+        other_browser.force_login(self.alex)
+        self.assertContains(other_browser.get("/"), 'data-mv-palette="ocean"')
+        self.client.force_login(self.blair)
+        self.assertContains(self.client.get("/"), 'data-mv-palette="original"')
+        self.assertEqual(self.save("plum").status_code, 200)
+        self.assertEqual(other_browser.get(self.url).json(), {"palette": "ocean"})
+        self.assertEqual(self.save("original", other_browser).json(), {"palette": "original"})
+        self.assertFalse(AppearancePreference.objects.filter(user=self.alex).exists())
+        self.assertEqual(self.client.get(self.url).json(), {"palette": "plum"})
+
+    def test_rejects_invalid_styles_and_other_account_fields(self):
+        self.client.force_login(self.alex)
+        for palette in ("", "light", "</style>", ["ocean"], None):
+            with self.subTest(palette=palette):
+                self.assertEqual(self.save(palette).status_code, 400)
+        self.assertEqual(self.client.patch(
+            self.url, {"palette": "plum", "user": self.blair.pk}, content_type="application/json",
+        ).status_code, 400)
+        self.assertFalse(AppearancePreference.objects.exists())
+
+    def test_session_and_csrf_are_required(self):
+        self.assertEqual(self.save("plum").status_code, 302)
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.alex)
+        self.assertEqual(self.save("plum", client).status_code, 403)
+        client.get("/")
+        csrf = client.cookies["csrftoken"].value
+        self.assertEqual(client.patch(
+            self.url, {"palette": "plum"}, content_type="application/json", headers={"X-CSRFToken": csrf},
+        ).status_code, 200)
+
+    def test_account_deletion_cascades_preference(self):
+        AppearancePreference.objects.create(user=self.alex, palette="ocean")
+        get_user_model().objects.filter(pk=self.alex.pk).delete()
+        self.assertFalse(AppearancePreference.objects.exists())
