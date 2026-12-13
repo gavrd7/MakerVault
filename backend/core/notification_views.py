@@ -1,15 +1,16 @@
 """Session-only preferences, test queue and inbox."""
 import json
-from cryptography.fernet import InvalidToken
 import re
 from datetime import timedelta
 from functools import lru_cache
 from zoneinfo import ZoneInfo, available_timezones
 
+from cryptography.fernet import InvalidToken
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
+from django.core.cache import cache
 from django.db.models import Count, Q
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
@@ -17,7 +18,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from . import notification_channels as channels
-from .models import Notification, NotificationPreferences, Project
+from .models import Notification, NotificationPreferences, NotificationPushKey, Project
 from .notification_events import ADMIN, GROUPS, LABELS, BASE as EVENTS
 from .notifications import enqueue
 from . import notification_providers as providers
@@ -45,6 +46,31 @@ def deadline_counts(prefs):
 DEFAULTS = dict(channels=[], events=[], start="", end="", hours=500, units=2, grams=100)
 
 
+def cancel_pending(prefs, disabled):
+    if disabled:
+        # Do not forward old queued messages to a replacement destination.
+        pending = Notification.objects.select_for_update().filter(owner=prefs.owner, next_attempt__isnull=False)
+        for row in pending:
+            if row.deliveries.keys() & disabled:
+                for name in disabled:
+                    if row.deliveries.get(name) == "pending":
+                        row.deliveries[name] = "cancelled"
+                if "pending" not in row.deliveries.values():
+                    row.next_attempt = None
+                row.save(update_fields=["deliveries", "next_attempt"])
+
+
+def remove_channel(prefs, name):
+    prefs.options = {**DEFAULTS, **prefs.options}
+    prefs.options["channels"] = [k for k in prefs.options.get("channels", []) if k != name]
+    if not prefs.options["channels"]:
+        prefs.enabled_since = None
+        prefs.observed = {}
+    if name == "push":
+        prefs.subscription = ""
+    prefs.save()
+
+
 def save_options(prefs, options, subscription):
     if not isinstance(options, dict) or set(options) != set(DEFAULTS):
         raise ValueError
@@ -67,17 +93,7 @@ def save_options(prefs, options, subscription):
     elif not prefs.subscription:
         raise ValueError
     disabled = set(prefs.options.get("channels", [])) - set(options["channels"])
-    if disabled:
-        # Do not forward old queued messages to a replacement destination.
-        pending = Notification.objects.select_for_update().filter(owner=prefs.owner, next_attempt__isnull=False)
-        for row in pending:
-            if row.deliveries.keys() & disabled:
-                for name in disabled:
-                    if row.deliveries.get(name) == "pending":
-                        row.deliveries[name] = "cancelled"
-                if "pending" not in row.deliveries.values():
-                    row.next_attempt = None
-                row.save(update_fields=["deliveries", "next_attempt"])
+    cancel_pending(prefs, disabled)
     prefs.options = options
     prefs.enabled_since = (prefs.enabled_since or timezone.now()) if options["channels"] else None
     if not prefs.enabled_since:
@@ -98,6 +114,27 @@ def preferences(request):
     if request.method == "POST":
         try:
             data = json.loads(request.body)
+            if isinstance(data, dict) and data.get("action") == "provider_test":
+                name = data.get("channel")
+                if name not in channels.available(prefs):
+                    raise ValueError
+                now = timezone.now()
+                recent = Notification.objects.filter(owner=request.user, created__gte=now-timedelta(minutes=1),
+                                                     event__in=["test", "provider_test"])
+                if recent.filter(deliveries__has_key=name).exists():
+                    return JsonResponse({"error": "Wait a minute before testing this provider again."}, status=429)
+                if name == "inbox":
+                    raise ValueError
+                if name == "push":
+                    encrypted = channels.encrypt_subscription(request.user, data.get("subscription"))
+                if not prefs.pk:
+                    prefs.save()
+                row = enqueue(prefs, "provider_test", channels.CHANNELS[name], now, channel=name)
+                if name == "push":
+                    cache.set(f"notification-push-test-{row.pk}", encrypted, 600)
+                prefs.last_test = now
+                prefs.save(update_fields=["last_test"])
+                return JsonResponse({"queued": True, "id": row.pk})
             if isinstance(data, dict) and data.get("action") == "test":
                 channel = data.get("channel")
                 if channel is not None and (channel not in prefs.options.get("channels", [])
@@ -187,17 +224,41 @@ def provider_settings(request):
         data = json.loads(request.body)
         if not isinstance(data, dict):
             raise ValueError
-        if data.get("action") == "push":
+        action, name = data.get("action"), data.get("provider")
+        if action == "push":
             providers.provision_push(data.get("contact"))
-        elif data.get("action") in ("save", "remove"):
+        elif name == "push" and not any(providers.push_environment().values()):
+            if action == "edit":
+                return JsonResponse({"contact": providers.push_credentials()[1].removeprefix("mailto:")})
+            if action == "save":
+                providers.provision_push(data.get("contact"), edit=True)
+            elif action == "remove" and data.get("confirm_instance") is True:
+                key = NotificationPushKey.objects.select_for_update().get(pk=1)
+                pending = Notification.objects.filter(next_attempt__isnull=False, deliveries__push="pending")
+                affected = NotificationPreferences.objects.filter(~Q(subscription="") | Q(owner_id__in=pending.values("owner_id")))
+                for prefs in affected.select_for_update().order_by("pk"):
+                    cancel_pending(prefs, {"push"})
+                    remove_channel(prefs, "push")
+                key.delete()
+            else:
+                raise ValueError
+        elif name in providers.HTTP_PROVIDERS and action in ("edit", "save", "remove"):
             get_user_model().objects.select_for_update().get(pk=request.user.pk)
             prefs, _ = NotificationPreferences.objects.select_for_update().get_or_create(
                 owner=request.user, defaults={"time_zone": settings.TIME_ZONE})
-            if data.get("provider") in prefs.options.get("channels", []):
-                return JsonResponse({"error": "Disable this channel before changing its destination."}, status=409)
+            if action == "edit":
+                route = providers.stored_routes(prefs).get(name)
+                if not route:
+                    raise ValueError
+                return JsonResponse({"url": route["url"], "has_token": bool(route.get("token"))})
             providers.change_route(prefs, data)
+            cancel_pending(prefs, {name})
+            if action == "remove":
+                remove_channel(prefs, name)
         else:
             raise ValueError
+    except NotificationPushKey.DoesNotExist:
+        return JsonResponse({"error": "Browser push is not configured."}, status=409)
     except InvalidToken:
         return JsonResponse({"error": "Restore the original Django secret to unlock provider settings."}, status=409)
     except (ValueError, RecursionError):

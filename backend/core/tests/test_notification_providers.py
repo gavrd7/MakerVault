@@ -9,7 +9,6 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 
 from core.models import Notification, NotificationPreferences, NotificationPushKey
-from core.notification_channels import encrypt_subscription, push
 from core.notifications import deliver
 
 
@@ -44,7 +43,9 @@ class ProviderTests(TestCase):
             self.assertNotIn(value.encode(), response.content)
         self.assertIn("gotify", response.json()["available"])
         self.client.force_login(self.other)
-        self.assertNotIn("gotify", self.client.get(self.url).json()["available"])
+        response = self.client.get(self.url).json()
+        self.assertNotIn("gotify", response["available"])
+        self.assertEqual(response["options"]["channels"], [])
         self.assertEqual(self.configure().status_code, 403)
         self.assertEqual(self.select(["gotify"]).status_code, 400)
 
@@ -71,15 +72,16 @@ class ProviderTests(TestCase):
         self.assertEqual(row.deliveries, {"gotify": "sent"})
         self.assertEqual(connection.return_value.request.call_args.kwargs["headers"]["X-Gotify-Key"], "do-not-show")
 
-    def test_pending_delivery_cancelled_on_disable(self):
+    def test_active_removal_cancels_pending_delivery(self):
         self.configure()
         self.select(["gotify", "inbox"])
         self.post({"action": "test"})
-        self.assertEqual(self.configure(action="remove").status_code, 409)
-        self.select(["inbox"])
+
         self.assertEqual(self.configure(action="remove").status_code, 200)
         self.assertEqual(Notification.objects.get().deliveries["gotify"], "cancelled")
-        self.assertNotIn("gotify", self.client.get(self.url).json()["available"])
+        response = self.client.get(self.url).json()
+        self.assertNotIn("gotify", response["available"])
+        self.assertEqual(response["options"]["channels"], ["inbox"])
 
     @patch("requests.Session.post")
     def test_generate_and_sign_browser_notification(self, post):
@@ -102,8 +104,70 @@ class ProviderTests(TestCase):
                     Encoding.X962, PublicFormat.UncompressedPoint)).decode().rstrip("="),
             },
         }
-        prefs = NotificationPreferences(owner=self.other, subscription=encrypt_subscription(self.other, subscription))
         post.return_value.status_code = 201
-        self.assertTrue(push(prefs))
+        response = self.post({"action": "provider_test", "channel": "push", "subscription": subscription})
+        self.assertEqual(response.status_code, 200)
+        deliver(response.json()["id"])
+        self.assertEqual(Notification.objects.get().deliveries, {"push": "sent"})
+        self.assertEqual(NotificationPreferences.objects.get(owner=self.other).subscription, "")
         self.assertFalse(post.call_args.kwargs["allow_redirects"])
         self.assertNotIn(b"New MakerVault notification", post.call_args.kwargs["data"])
+
+    def test_edit_active_destination(self):
+        for channel in ("gotify", "apprise", "ntfy", "home_assistant"):
+            self.configure(provider=channel)
+            self.select([channel, "inbox"])
+            data = self.post({"action": "edit", "provider": channel}, "providers/").json()
+            self.assertEqual(data, {"url": "https://example.org/private/message", "has_token": True})
+            self.assertEqual(self.configure(provider=channel, keep_token=True, token="").status_code, 200)
+            self.assertEqual(self.configure(provider=channel, url="https://new.example.org",
+                                            keep_token=True, token="").status_code, 400)
+            self.assertEqual(self.configure(provider=channel, url="https://new.example.org").status_code, 200)
+            self.assertEqual(self.client.get(self.url).json()["options"]["channels"], [channel, "inbox"])
+            self.assertEqual(self.configure(provider=channel, action="remove").status_code, 200)
+
+    @patch("core.notification_channels.send", return_value=True)
+    def test_direct_before_enabling_and_per_provider_limit(self, send):
+        self.assertEqual(self.post({"action": "provider_test", "channel": "gotify"}).status_code, 400)
+        for channel in ("gotify", "apprise", "ntfy", "home_assistant"):
+            self.configure(provider=channel)
+            request = {"action": "provider_test", "channel": channel}
+            response = self.post(request)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(self.post(request).status_code, 429)
+            deliver(response.json()["id"])
+            self.assertEqual(send.call_args.args[1], channel)
+            self.assertEqual(Notification.objects.get(pk=response.json()["id"]).deliveries, {channel: "sent"})
+        self.assertEqual(send.call_count, 4)
+        self.assertEqual(self.client.get(self.url).json()["options"]["channels"], [])
+
+    def test_edit_cancels_old_queue(self):
+        self.configure()
+        self.configure(provider="ntfy")
+        self.select(["gotify", "ntfy"])
+        self.post({"action": "test"})
+        self.configure(url="https://new.example.org/message")
+        self.assertEqual(Notification.objects.get().deliveries, {"gotify": "cancelled", "ntfy": "pending"})
+
+    def test_push_contact_and_removal(self):
+        self.post({"action": "push", "contact": "admin@example.org"}, "providers/")
+        original = NotificationPushKey.objects.get().public_key
+        payload = {"action": "save", "provider": "push", "contact": "new@example.org"}
+        self.assertEqual(self.post(payload, "providers/").status_code, 200)
+        self.assertEqual(NotificationPushKey.objects.get().public_key, original)
+        self.assertEqual(self.post({"action": "edit", "provider": "push"}, "providers/").json(),
+                         {"contact": "new@example.org"})
+        prefs = NotificationPreferences.objects.create(owner=self.other, subscription="test",
+                                                        options={"channels": ["push", "inbox"]})
+        remove = {"action": "remove", "provider": "push"}
+        self.assertEqual(self.post(remove, "providers/").status_code, 400)
+        self.assertEqual(self.post(dict(remove, confirm_instance=True), "providers/").status_code, 200)
+        prefs.refresh_from_db()
+        self.assertFalse(NotificationPushKey.objects.exists())
+        self.assertEqual(prefs.subscription, "")
+        self.assertEqual(prefs.options["channels"], ["inbox"])
+
+    def test_remove_before_preferences_have_been_saved(self):
+        self.configure()
+        self.assertEqual(self.configure(action="remove").status_code, 200)
+        self.assertEqual(self.select(["inbox"]).status_code, 200)

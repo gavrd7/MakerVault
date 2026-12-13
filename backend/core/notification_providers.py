@@ -1,4 +1,4 @@
-"""Write-only, administrator-managed notification destinations."""
+"""Administrator-managed notification destinations with write-only tokens."""
 import base64
 import hashlib
 import json
@@ -66,9 +66,16 @@ def change_route(prefs, data):
         raise ValueError
     config = stored_routes(prefs)
     if data["action"] == "remove":
-        config.pop(name, None)
+        if name not in config:
+            raise ValueError
+        del config[name]
     else:
         row = {"url": data.get("url"), "token": data.get("token", "")}
+        if data.get("keep_token") is True:
+            previous = config.get(name)
+            if not previous or row["url"] != previous["url"] or row["token"]:
+                raise ValueError
+            row["token"] = previous["token"]
         if not valid_route(row):
             raise ValueError
         config[name] = row
@@ -95,13 +102,21 @@ def push_credentials():
     return json.loads(cipher("vapid").decrypt(row.encrypted_credentials.encode()))
 
 
-def provision_push(contact):
+def provision_push(contact, *, edit=False):
     if any(push_environment().values()) or not isinstance(contact, str):
         raise ValueError
     try:
         validate_email(contact)
     except ValidationError as exc:
         raise ValueError from exc
+
+    if edit:
+        row = NotificationPushKey.objects.select_for_update().get(pk=1)
+        private, _ = push_credentials()
+        payload = json.dumps([private, "mailto:" + contact]).encode()
+        row.encrypted_credentials = cipher("vapid").encrypt(payload).decode()
+        row.save(update_fields=["encrypted_credentials"])
+        return
 
     def encode(value):
         return base64.urlsafe_b64encode(value).decode().rstrip("=")

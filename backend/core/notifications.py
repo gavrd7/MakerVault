@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 from allauth.account.signals import password_changed, password_reset
 from django.contrib.auth.signals import user_logged_in
 from django.db import transaction
+from django.core.cache import cache
 from django.dispatch import receiver
 from django.db.models.signals import post_save
 from django.utils import timezone
@@ -18,7 +19,7 @@ from .notification_events import LABELS, PRINTER_ALERTS, observations, printer_o
 def enqueue(prefs, event, detail, now, *, channel=None):
     targets = [channel] if channel else prefs.options.get("channels", [])
     external = {name: "pending" for name in targets if name != "inbox"}
-    message = "MakerVault test notification" if event == "test" else LABELS[event]
+    message = "MakerVault test notification" if event in {"test", "provider_test"} else LABELS[event]
     if detail:
         message += " · " + str(detail)
     return Notification.objects.create(owner=prefs.owner, event=event, message=message[:400],
@@ -113,13 +114,15 @@ def deliver(pk):
         if not row:
             return
         prefs = NotificationPreferences.objects.select_related("owner").filter(owner=row.owner, owner__is_active=True).first()
-        if (not prefs or not prefs.enabled_since or row.created < prefs.enabled_since
-                or (row.event != "test" and row.event not in selected(prefs))):
+        direct = row.event == "provider_test"
+        if (not prefs or (direct and now - row.created >= timedelta(minutes=10))
+                or (not direct and (not prefs.enabled_since or row.created < prefs.enabled_since
+                                    or (row.event != "test" and row.event not in selected(prefs))))):
             row.next_attempt = None
             row.deliveries = {k: "cancelled" if v == "pending" else v for k, v in row.deliveries.items()}
             row.save()
             return
-        if row.event != "test" and quiet(prefs, now):
+        if not direct and row.event != "test" and quiet(prefs, now):
             row.next_attempt = now + timedelta(minutes=1)
             row.save(update_fields=["next_attempt"])
             return
@@ -129,15 +132,26 @@ def deliver(pk):
     for name, status in row.deliveries.items():
         if status != "pending":
             continue
-        if name not in prefs.options.get("channels", []):
+        if not direct and name not in prefs.options.get("channels", []):
             row.deliveries[name] = "cancelled"
         else:
             try:
+                if direct and name == "push":
+                    prefs.subscription = cache.get(f"notification-push-test-{pk}") or ""
                 ok = row.attempts <= 4 and channels.send(prefs, name, row.message)
             except Exception:
                 ok = False
-            row.deliveries[name] = "sent" if ok else "failed" if row.attempts >= 4 else "pending"
-        Notification.objects.filter(pk=pk).update(deliveries=row.deliveries)
+            row.deliveries[name] = "sent" if ok else "failed" if direct or row.attempts >= 4 else "pending"
+        # A provider can be changed while another channel is sending.
+        # Never overwrite a cancellation with a stale copy of the whole outbox.
+        with transaction.atomic():
+            latest = Notification.objects.select_for_update().filter(pk=pk).first()
+            if latest is None:
+                return
+            if latest.deliveries.get(name) == "pending":
+                latest.deliveries[name] = row.deliveries[name]
+                latest.save(update_fields=["deliveries"])
+            row.deliveries.update(latest.deliveries)
     retry = "pending" in row.deliveries.values()
     due = timezone.now() + timedelta(minutes=4 ** (row.attempts - 1)) if retry else None
     Notification.objects.filter(pk=pk).update(next_attempt=due)
