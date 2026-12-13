@@ -27,6 +27,7 @@ from core.models import (
     ModelRevisionAsset,
     Printer,
     PrinterCatalogModel,
+    PrinterConnection,
     PrinterFilamentSlot,
     PrinterManufacturer,
     PrintingIntegrationSetting,
@@ -843,6 +844,59 @@ class PrintingFoundationTests(TestCase):
             row["catalogue"]["image_multi_material_source_provider"],
             "Creality official store",
         )
+
+    def test_shopify_printer_photo_uses_local_image_or_base_photo(self):
+        shopify = "https://cdn.shopify.com/s/files/k2-combo.png"
+        base = "https://cdn.creality.com/k2.png"
+        model = PrinterCatalogModel.objects.create(
+            manufacturer=PrinterManufacturer.objects.create(name="Creality"),
+            name="K2",
+            multi_material_system="creality_cfs",
+            features={
+                "official_image_url": base,
+                "official_image_multi_material_url": shopify,
+                "official_image_multi_material_source_provider": "Creality official store",
+            },
+        )
+        printer = Printer.objects.create(
+            owner=self.user,
+            name="K2",
+            catalog_model=model,
+            model="K2",
+            multi_material_installed=True,
+        )
+        PrinterConnection.objects.create(
+            printer=printer, adapter="creality_local", endpoint_url="ws://printer.test:9999",
+        )
+
+        def images():
+            dashboard = self.client.get("/api/dashboard/")
+            printing = self.client.get("/api/printing/")
+            self.assertEqual(dashboard.status_code, 200, dashboard.content)
+            self.assertEqual(printing.status_code, 200, printing.content)
+            live = next(row for row in dashboard.json()["live_printers"] if row["id"] == str(printer.id))
+            owned = next(row for row in printing.json()["printers"] if row["id"] == str(printer.id))
+            return live["image"], owned["catalogue"]
+
+        live, catalogue = images()
+        self.assertEqual(live, base)
+        self.assertEqual(catalogue["image_multi_material"], "")
+        self.assertFalse(catalogue["image_multi_material_remote_official"])
+        self.assertEqual(catalogue["image_multi_material_source_provider"], "Creality official store")
+
+        # Older databases may hold the same URL in the seeder's metadata.
+        model.image_multi_material_metadata = {"external_image_url": shopify}
+        model.save(update_fields=["image_multi_material_metadata"])
+        live, catalogue = images()
+        self.assertEqual(live, base)
+        self.assertEqual(catalogue["image_multi_material"], "")
+
+        model.image_multi_material = "printers/k2-combo.png"
+        model.save(update_fields=["image_multi_material"])
+        live, catalogue = images()
+        self.assertEqual(live, model.image_multi_material.url)
+        self.assertEqual(catalogue["image_multi_material"], live)
+        self.assertTrue(catalogue["image_multi_material_cached"])
 
     def test_seed_printing_catalogue_merges_new_feature_metadata(self):
         maker = PrinterManufacturer.objects.create(name="Creality")
