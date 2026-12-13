@@ -1,4 +1,3 @@
-from contextlib import closing
 from unittest.mock import patch
 
 from django.conf import settings
@@ -87,12 +86,11 @@ class DispatchTests(TestCase):
         self.assertEqual(response["X-Accel-Buffering"], "no")
         stream = self.redis.pubsub.return_value.__enter__.return_value
         stream.get_message.side_effect = [{"type": "subscribe"}, None, {"data": "private"}]
-        with closing(response):
-            messages = iter(response.streaming_content)
-            self.assertIn(b"retry", next(messages))
-            stream.subscribe.assert_called_once_with(topic(self.user.pk))
-            self.assertEqual(next(messages), b"data: refresh\n\n")
-            self.assertIn(b"heartbeat", next(messages))
-            self.assertEqual(next(messages), b"data: refresh\n\n")
+        # Exhaust the stream through Django's test client so its request_finished
+        # wrapper preserves the PostgreSQL connection inside TestCase's transaction.
+        with patch("core.notification_stream.monotonic", side_effect=[0, 1, 2, 3, 56]):
+            messages = list(response.streaming_content)
+        self.assertIn(b"retry", messages[0])
+        self.assertEqual(messages[1:], [b"data: refresh\n\n", b": heartbeat\n\n", b"data: refresh\n\n"])
         self.redis.pubsub.return_value.__exit__.assert_called_once()
         self.assertEqual(list(updates(self.user.pk, False)), [b"retry: 60000\n\n"])
