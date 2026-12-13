@@ -20,3 +20,25 @@ This audit follows the staging report that the Settings heading and active tab c
 - Each replaced Original colour remains its declaration's fallback. The selected palette defines the workspace roles once, and both authenticated documents load that stylesheet. Only the signed-in, same-origin embedded account document adopts its parent's palette; directly opened account pages do not.
 - Tests compare computed browser colours on actual app routes and dialogs rather than just comparing swatches. Also check desktop and phone widths, overlay headers, nested text, grid surfaces, navigation selection, account iframe boundaries, and persistence/discard behaviour. Preserve contrast between text, surfaces, controls and focus for each palette.
 - This is not a claim that every possible state has been rendered. For the next visual review include seeded records, error and disabled states, long scrollable dialogs, dropdowns, terminal illustrations and copy/selection, installed slicer and advanced preview overlays, real Safari/PWA, and keyboard and forced-colour modes. Review any remaining purple/blue literal by its role, not by global replacement. No colour-mode switch is exposed by this pass.
+
+## Re-run the colour inventories
+
+From a checkout with frontend dev dependencies installed:
+
+```sh
+node frontend/scripts/auditAppearanceSources.mjs > appearance-source-inventory.json
+```
+
+For rendered colours, start a disposable, loopback-only MakerVault instance with built frontend assets and use the same environment variables and test account as `appearance-smoke.mjs`:
+
+```sh
+node frontend/tests/browser/appearance-inventory.mjs > appearance-rendered-inventory.json
+```
+
+The source report gives the file, line, selector and media context for colour declarations, plus candidate literals in JS, JSX and SVG. The browser report compares Original with every named palette on each measurable rendered element and generated pseudo-element, including the embedded Settings documents. It covers text, backgrounds, borders, outlines, shadows, input accents and SVG fill/stroke. It changes only the page's theme attribute during capture and does not save preferences or log record text, URLs, or image contents. Treat unchanged colours as candidates for review, not automatically as defects.
+
+This pass found 2,083 source entries across 47 files and inspected 8,490 colour observations across 56 document snapshots in Chromium at desktop and phone widths. The browser sweep covered available top-level views, Settings tabs, embedded account/security and representative Board Catalogue, Files, Projects, Inventory and Notifications dialogs. This is an isolated app without live printers or a configured slicing workflow; deeper workbench views were reviewed in source, not qualified against a native runtime.
+
+Confirmed UI leftovers addressed in this pass include ordinary links, mobile account shortcut borders, loading spinners, ordinary storage-meter fill, search result and filter colours, nested BOM borders, selection controls and specialised slicer dialog chrome. Threshold colours on storage, printer/job and other status colours, artwork backgrounds, white action labels and scrims remain fixed for their function or contrast.
+
+One residual needing explicit role review is the shared accent badge. The same style currently labels neutral metadata (for example, a search term or model metadata) and functional status (for example, printing, stock in use and pending BOM allocation). Do not globally recolour it. Separate decorative usage from functional status before extending palette coverage there. Use seeded entries and state-specific probes for populated cards, enabled/disabled controls, keyboard navigation, validation failures, and optional hardware-driven views before calling the audit exhaustive. Also confirm results on real iPhone Safari/installed PWA.

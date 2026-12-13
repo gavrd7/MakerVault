@@ -1,3 +1,9 @@
+/* Low-specificity default: unstyled links follow the workspace palette, but
+   link-buttons and purpose-specific link colours keep their own roles. */
+:where(html[data-mv-palette]:not([data-mv-palette="original"])) :where(a:any-link) {
+  color: var(--mv-ui-accent, revert);
+}
+
 html:is(
   [data-mv-palette="ocean"], [data-mv-palette="plum"], [data-mv-palette="forest"],
   [data-mv-palette="ember"], [data-mv-palette="graphite"], [data-mv-palette="midnight"]
