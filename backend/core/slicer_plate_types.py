@@ -10,8 +10,16 @@ import re
 from .slicer_profiles import SlicerProfileError
 from .slicer_native_resolution import resolved_native_profile
 from .slicer_bed_artwork import (
-    SOURCES, _VERSION, _official_machine_model,
+    SOURCES, _official_machine_model,
 )
+from .slicer_official_profiles import OfficialProfileError
+from .slicer_official_release_resolver import resolve_official_release
+
+
+ORCA_FAMILY_PLATE_ENGINES = frozenset({
+    "orcaslicer", "snapmakerorca", "elegooslicer", "anycubicslicernext",
+})
+NATIVE_PLATE_ENGINES = ORCA_FAMILY_PLATE_ENGINES | {"crealityprint", "bambustudio"}
 
 PLATES = {
     "cool": ("Cool Plate", "cool_plate_temp"),
@@ -31,6 +39,8 @@ ORCA_BED_ENUM = {
 
 
 def native_plate_key(value):
+    if isinstance(value, list):
+        value = value[0] if len(value) == 1 else None
     if type(value) is int:
         value = str(value)
     if not isinstance(value, str):
@@ -44,25 +54,60 @@ def _default_from_model(profile, native):
     value = native_plate_key(native.get("default_bed_type"))
     if value:
         return value
-    if profile is None or profile.engine != "orcaslicer":
+    engine = getattr(profile, "engine", None)
+    provider = SOURCES.get(engine) if engine in NATIVE_PLATE_ENGINES else None
+    if not provider:
         return None
-    source = SOURCES["orcaslicer"][0]
-    match = _VERSION.fullmatch(str(profile.engine_version or ""))
-    if not match:
+    source, vendors = provider
+    provenance = str(getattr(profile, "provenance", "") or "")
+    if not provenance.startswith(source + "@"):
         return None
-    ref = "v" + match.group(1)
+    try:
+        release = resolve_official_release(engine, getattr(profile, "engine_version", ""))
+    except OfficialProfileError:
+        return None
+    if release.source != source:
+        return None
     origin = re.fullmatch(
-        re.escape(source) + "@" + re.escape(ref) +
-        r"/([A-Za-z0-9_-]+)/machine/([A-Za-z0-9_. -]+\.json)",
-        str(profile.provenance or ""),
+        re.escape(source) + "@" + re.escape(release.ref) +
+        r"/([A-Za-z0-9_ -]+)/machine/(?:[A-Za-z0-9_ +()-]+/){0,2}[A-Za-z0-9_. +()-]+\.json",
+        provenance,
     )
-    if not origin or origin.group(1) not in SOURCES["orcaslicer"][1]:
+    if not origin or origin.group(1) not in vendors:
         return None
     model = native.get("printer_model")
     if not isinstance(model, str) or not 0 < len(model) <= 200:
         return None
-    entry = _official_machine_model(source, ref, origin.group(1), model)
+    entry = _official_machine_model(source, release.ref, origin.group(1), model)
     return native_plate_key(entry.get("default_bed_type")) if entry else None
+
+
+def _excluded_plates(native):
+    unsupported = native.get("not_support_bed_types")
+    if isinstance(unsupported, str):
+        unsupported = re.split(r"[;,]", unsupported)
+    if not isinstance(unsupported, list):
+        return set()
+    return {key for value in unsupported if (key := native_plate_key(value))}
+
+
+def _native_plate_metadata(profile, native, *, opts_in):
+    default = _default_from_model(profile, native)
+    multi = native.get("support_multi_bed_types")
+    if isinstance(multi, list):
+        multi = multi[0] if len(multi) == 1 else None
+    marker = str(multi).strip().casefold()
+    multi_enabled = marker in ("1", "true") if opts_in else marker not in ("0", "false")
+    excluded = _excluded_plates(native)
+    if default in excluded:
+        raise SlicerProfileError("Native printer default plate conflicts with supported bed types.")
+    if multi_enabled:
+        supported = [key for key in PLATES if key not in excluded]
+    else:
+        supported = [default] if default else []
+    return {"default": default, "supported": supported,
+            "excluded": [key for key in PLATES if key in excluded],
+            "default_source": "native printer profile" if default else "not declared"}
 
 
 def inspect_native_plates(profile):
@@ -70,27 +115,17 @@ def inspect_native_plates(profile):
     native = json.loads(resolved_native_profile(profile))
     if not isinstance(native, dict):
         raise SlicerProfileError("Native printer profile is not an object.")
-    multi = native.get("support_multi_bed_types")
-    if isinstance(multi, list):
-        multi = multi[0] if multi else None
-    # Only a positive explicit native capability enables the multi-bed
-    # catalogue. Missing flags must not imply every possible plate fits.
-    supported = list(PLATES) if str(multi).lower() in ("1", "true") else []
-    unsupported = native.get("not_support_bed_types")
-    if isinstance(unsupported, str):
-        unsupported = re.split(r"[;,]", unsupported)
-    if isinstance(unsupported, list):
-        excluded = {native_plate_key(value) or str(value).strip().lower()
-                    for value in unsupported}
-        supported = [key for key in supported if key not in excluded]
-    default = _default_from_model(profile, native)
-    if not supported and default:
-        supported = [default]
-    if default and default not in supported:
-        # A native profile must not claim its own default is unsupported.
-        raise SlicerProfileError("Native printer default plate conflicts with supported bed types.")
-    return {"default": default, "supported": supported,
-            "default_source": "native printer model" if default else "not declared"}
+    return _native_plate_metadata(profile, native, opts_in=True)
+
+
+def plate_is_allowed(engine, plate_type, metadata):
+    if plate_type not in PLATES or plate_type in metadata.get("excluded", []):
+        return False
+    supported = metadata["supported"]
+    # A user can identify the actual fitted Orca-family plate when the
+    # profile lacks a declaration. Never treat this as inferred hardware
+    # support; the worker still validates the selected filament temperature.
+    return plate_type in supported or (not supported and engine in ORCA_FAMILY_PLATE_ENGINES)
 
 
 def effective_orca_plate(plate_type, process, printer_profile=None):
@@ -99,8 +134,9 @@ def effective_orca_plate(plate_type, process, printer_profile=None):
         raise ValueError("Unsupported native Orca build plate.")
     if plate_type != "default":
         if printer_profile is not None:
-            supported = inspect_native_plates(printer_profile)["supported"]
-            if supported and plate_type not in supported:
+            metadata = inspect_native_plates(printer_profile)
+            engine = getattr(printer_profile, "engine", "orcaslicer")
+            if not plate_is_allowed(engine, plate_type, metadata):
                 raise ValueError("Selected build plate is not supported by the imported printer profile.")
         return plate_type
     # 'Native / profile default' refers to the printer's declared machine
@@ -120,6 +156,10 @@ def effective_orca_plate(plate_type, process, printer_profile=None):
             )
     current = native_plate_key(process.get("curr_bed_type"))
     if current:
+        if printer_profile is not None and not plate_is_allowed(
+            getattr(printer_profile, "engine", "orcaslicer"), current, metadata,
+        ):
+            raise ValueError("Process build plate is not supported by the imported printer profile.")
         return current
     raise ValueError(
         "The native printer default build plate is unknown. Select an explicit "
@@ -160,32 +200,15 @@ def inspect_engine_plates(profile):
     compatibility promises: execution validates the exact filament vector.
     """
     engine = getattr(profile, "engine", None)
-    if engine in ("orcaslicer", "snapmakerorca", "elegooslicer"):
+    if engine in ORCA_FAMILY_PLATE_ENGINES:
         return inspect_native_plates(profile)
-    if engine not in ("crealityprint", "bambustudio"):
-        return {"default": None, "supported": [], "default_source": "not declared"}
+    if engine not in NATIVE_PLATE_ENGINES:
+        return {"default": None, "supported": [], "excluded": [], "default_source": "not declared"}
     native = json.loads(resolved_native_profile(profile))
     if not isinstance(native, dict):
-        raise SlicerProfileError("Native Creality printer profile is not an object.")
-    default = native_plate_key(native.get("default_bed_type"))
-    # Creality presets may omit Orca's support_multi_bed_types marker.
-    # Expose selectable native temperatures, but never claim the machine
-    # physically supports a surface that its profile explicitly excludes.
-    multi = native.get("support_multi_bed_types")
-    if isinstance(multi, list):
-        multi = multi[0] if multi else None
-    supported = list(PLATES) if str(multi).lower() not in ("0", "false") else []
-    excluded = native.get("not_support_bed_types") or []
-    if isinstance(excluded, str):
-        excluded = re.split(r"[;,]", excluded)
-    if isinstance(excluded, list):
-        denied = {native_plate_key(value) or str(value).strip().lower()
-                  for value in excluded}
-        supported = [key for key in supported if key not in denied]
-    if default and default not in supported:
-        raise SlicerProfileError("Native default plate conflicts with its supported bed types.")
-    return {"default": default, "supported": supported,
-            "default_source": "native printer preset" if default else "not declared"}
+        raise SlicerProfileError("Native printer profile is not an object.")
+    # Creality and Bambu may omit the Orca multi-bed marker.
+    return _native_plate_metadata(profile, native, opts_in=False)
 
 
 def effective_creality_plate(plate_type, process, printer_profile=None):
@@ -200,7 +223,10 @@ def effective_creality_plate(plate_type, process, printer_profile=None):
             return allowed["default"]
     if plate_type != "default":
         return plate_type
-    return native_plate_key(process.get("curr_bed_type"))
+    current = native_plate_key(process.get("curr_bed_type"))
+    if current and printer_profile is not None and current in allowed.get("excluded", []):
+        raise ValueError("Process build plate is excluded by the native printer profile.")
+    return current
 
 
 def apply_creality_plate(process_bytes, filament_bytes, plate_type, printer_profile=None):

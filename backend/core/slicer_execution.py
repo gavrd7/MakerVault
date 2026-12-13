@@ -32,7 +32,10 @@ from .slicer_material_gcode_audit import audit_native_tool_usage, MaterialGcodeA
 from .slicer_gcode_bounds import audit_extrusion_xy_bounds, GcodeExtrusionBoundsError
 from .slicer_flush_settings import apply_orca_flush_settings, apply_bambu_flush_settings
 from .slicer_native_overrides import apply_orca_job_overrides
-from .slicer_plate_types import apply_creality_plate, effective_creality_plate, validate_plate_temperature
+from .slicer_plate_types import (
+    NATIVE_PLATE_ENGINES, apply_creality_plate, effective_creality_plate,
+    inspect_engine_plates, validate_plate_temperature,
+)
 from .slicer_variable_layers import audit_orca_variable_layers, audit_bambu_variable_layers, validate_orca_variable_support_compatibility
 from .slicer_paint_assets import expand_painted_settings
 from .slicer_process_settings import apply_process_overrides
@@ -1129,8 +1132,28 @@ def validate_queue_plate_geometry(job):
     return plate
 
 
+def _draft_bed_identity(job):
+    return job.engine, job.engine_version, job.printer_profile_id
+
+
 def queue_draft(job_id, user):
     installed = verified_installation()
+    # Older drafts may still store "default". Resolve only those drafts with
+    # a matching worker and never fetch upstream metadata under a row lock.
+    bed_identity = None
+    declared_bed = None
+    if installed:
+        legacy = SliceJob.objects.select_related("printer_profile").filter(
+            pk=job_id, owner=user, status="draft", plate="default",
+            engine__in=NATIVE_PLATE_ENGINES & set(installed),
+        ).first()
+        if (legacy and legacy.printer_profile_id and
+                legacy.printer_profile.owner_id == legacy.owner_id):
+            bed_identity = _draft_bed_identity(legacy)
+            try:
+                declared_bed = inspect_engine_plates(legacy.printer_profile)["default"]
+            except (SlicerProfileError, ValueError, OSError, TypeError):
+                pass
     with transaction.atomic():
         job = SliceJob.objects.select_for_update(of=("self",)).select_related(
             "owner", "printer", "input_asset",
@@ -1139,6 +1162,15 @@ def queue_draft(job_id, user):
         if not job:
             raise SlicerExecutionError("Slice draft not found.")
         validate_scheduling(job, installed)
+        fields = ["status", "progress", "message", "updated_at"]
+        if job.engine in NATIVE_PLATE_ENGINES and job.plate == "default":
+            if not declared_bed or bed_identity != _draft_bed_identity(job):
+                raise SlicerExecutionError(
+                    "No verified default build plate is available. Open the draft and "
+                    "choose the fitted build plate or a printer profile that declares one before slicing."
+                )
+            job.plate = declared_bed
+            fields.append("plate")
         plate = validate_queue_plate_geometry(job)
         if job.engine == "cura":
             from .slicer_cura_runtime import admit_cura_job
@@ -1146,7 +1178,7 @@ def queue_draft(job_id, user):
         job.status = "queued"
         job.progress = 0
         job.message = "Queued for the isolated slicing worker."
-        job.save(update_fields=["status", "progress", "message", "updated_at"])
+        job.save(update_fields=fields)
     try:
         publish_queued_slice(job, model_count=len(plate))
     except Exception:

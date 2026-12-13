@@ -87,7 +87,7 @@ export default function SlicerPrepareWorkspace({
   prusaNativeTools = null, onPrusaNativeToolsChange, onUsePrusaSingleMaterial, prusaProfileTopology = null,
   slotFilamentProfiles = [], onSlotFilamentProfilesChange, filamentProfiles = [], onFilamentProfilesReload, onRememberedProfiles, spools = [],
   processProfiles = [], onSelectProcessProfile, onResetProcessSettings,
-  printerDetails, nozzleMm, selectedPlateType = "Native / profile default",
+  printerDetails, nozzleMm, selectedPlateType = "Native / profile default", bedBlockReason = "",
   localAssets = [], onLocalAssetsChange, onPlateIssuesChange, plateIssues = null,
   validationRefreshKey = 0, allowBundledArtwork = true, curaPreviewMode = null, curaProjectPending = false, onResumeCuraDraft, onExitCuraPreview, curaModelTools = {}, onCuraModelTool, onCuraTowerToggle, onCuraTowerTool, onCuraStandbyTool, onCuraAutoSupports, onCuraSupportStructure, onCuraSupportPlacement, onCuraSparseInfillPattern, onCuraProcess, onCuraExterior, onCuraSeamPosition, onCuraIroning, onCuraAdaptiveLayers, onCuraSpiralVase, onCuraAdhesion, curaSwatchAssignments = {}, onCuraSwatchAssignment,
 }) {
@@ -1628,6 +1628,7 @@ export default function SlicerPrepareWorkspace({
         : "Complete the Prusa native tool editor, assign all model tools and owned filament presets, and specify an MMU tower and purge matrix when required."
       : "";
   const sliceBlockReason = draftBlockReason ||
+    bedBlockReason ||
     prusaNativeBlockReason ||
     paintingRoutingNotice ||
     crealityExperimentalPaintReason ||
@@ -3307,9 +3308,11 @@ export default function SlicerPrepareWorkspace({
             <small>The base slot selects the main native filament preset when a job is saved.
               Different loaded slots can share a preset; select the intended physical bay.</small>
           </div>}
-        {!curaPreviewMode && !curaProjectPending && !draftBlockReason && sliceBlockReason && <p className="slicerActionStatus" role="status">
+        {!curaPreviewMode && !curaProjectPending && !draftBlockReason && sliceBlockReason && <p id="slicer-workbench-slice-status" className="slicerActionStatus" role="status">
           <strong>Slicing unavailable:</strong> {sliceBlockReason}
-          {conflictsBlockSlice
+          {bedBlockReason
+            ? <button type="button" onClick={onChangeProfiles}>Choose build plate</button>
+            : conflictsBlockSlice
             ? <button type="button" onClick={() => {
               setMobilePane("plate");
               editorRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -3458,21 +3461,22 @@ export default function SlicerPrepareWorkspace({
         )}
         <div className="slicerSliceSplit">
           <button type="button" className="primary"
+            aria-describedby={bedBlockReason && !draftBlockReason ? "slicer-workbench-slice-status" : undefined}
             disabled={curaProjectPending || (curaPreviewMode ? curaPreviewMode.nozzleBlocked || curaPreviewMode.objectOverridesBlocked || !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)
-              : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending)}
+              : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || !!bedBlockReason || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending)}
             onClick={onSlice}>Slice</button>
           {!curaProjectPending && (!curaPreviewMode || curaPreviewMode.batchAvailable) && <button type="button" aria-label="More slicing options"
             aria-haspopup="menu" aria-expanded={sliceMenuOpen}
-            disabled={curaPreviewMode ? busy || !projectHasModels : !plateReady || !profilesReady || !workerConfigured}
+            disabled={curaPreviewMode ? busy || !projectHasModels : !!bedBlockReason || !plateReady || !profilesReady || !workerConfigured}
             onClick={()=>setSliceMenuOpen(value=>!value)}>▾</button>}
           {!curaProjectPending && (!curaPreviewMode || curaPreviewMode.batchAvailable) && sliceMenuOpen && <div className="slicerSliceMenu" role="menu">
             <button type="button" role="menuitem"
               disabled={curaPreviewMode
                 ? busy || !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady
-                : !activePlateReady || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending}
+                : !!bedBlockReason || !activePlateReady || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending}
               onClick={()=>{setSliceMenuOpen(false);onSlice?.();}}>Slice active plate</button>
             <button type="button" role="menuitem"
-              disabled={curaPreviewMode ? busy || !projectHasModels : !projectHasModels || objectSettingsPending || projectRoutingPending}
+              disabled={curaPreviewMode ? busy || !projectHasModels : !!bedBlockReason || !projectHasModels || objectSettingsPending || projectRoutingPending}
               onClick={()=>{setSliceMenuOpen(false);onSliceAll?.();}}>
               Slice all plates ({plates.filter(plate=>plate.objects.length).length})
             </button>

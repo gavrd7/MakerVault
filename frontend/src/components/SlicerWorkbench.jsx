@@ -22,7 +22,7 @@ import {captureCuraProjectRecipe, restoreCuraProjectOptions} from "./slicerCuraP
 import {MAX_CURA_NOZZLE_MODELS, checkedCuraNozzleOptions, curaNozzleFields, curaNozzleLabel, curaNozzleOptionsPath, curaNozzleRequest, sameCuraNozzle, curaExteriorPatterns, CURA_EXTERIOR_SURFACES, curaPlateProcess, CURA_PLATE_PROCESS} from "./slicerCuraNozzle.js";
 import {signedCuraSelection} from "./slicerCuraOfficialSelection.js";
 import {restoreCuraDraftOptions, resumeCuraDraftRecipe} from "./slicerCuraDraft.js";
-import {ORCA_PLATE_TYPES,plateOptions} from "./slicerPlateOptions";
+import {ORCA_PLATE_TYPES, bedSliceBlock, hasNativePlateOptions, plateOptions, workbenchPlate} from "./slicerPlateOptions";
 import { engineCompatibilityIssues } from "./slicerEngineCompatibility";
 import { slicerSpoolHex, recolorUnmodifiedPlate } from "./slicerSpoolColour";
 import SlicerSpoolPicker from "./SlicerSpoolPicker";
@@ -446,6 +446,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         ...(config.engine?{engine:config.engine}:{}),
         ...(config.engine_version?{engine_version:config.engine_version}:{}),
         ...(config.nozzle_mm?{nozzle_mm:String(config.nozzle_mm)}:{}),
+        plate: "default",
         printer_profile_id:profileAvailable(config.printer?.profile_id,"printer")
           ?config.printer.profile_id:"",
         filament_profile_id:profileAvailable(config.filament?.profile_id,"filament")
@@ -492,7 +493,6 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
   const manuallyChosenProfiles = useRef(new Set());
   const [profileSuggestions, setProfileSuggestions] = useState({});
   const [nativePlate, setNativePlate] = useState(null);
-  const userChosePlateRef = useRef(false);
   const [importFile, setImportFile] = useState(null);
   const [importKind, setImportKind] = useState("printer");
   const [officialQuery, setOfficialQuery] = useState("");
@@ -603,7 +603,6 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     refreshPlateValidation(epoch => epoch + 1);
     manuallyColouredModels.current.clear();
     manuallyChosenProfiles.current.clear();
-    userChosePlateRef.current = false;
     setProfileSuggestions({});
     setNativePlate(null);
     setMaterialProfileMatches(null);
@@ -640,7 +639,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     setForm(current => {
     if (name === "engine" || name === "engine_version") return {
       ...current, [name]: value,
-      plate: name === "engine" && value !== current.engine ? "default" : current.plate,
+      plate: value !== current[name] ? "default" : current.plate,
       printer_profile_id: "", filament_profile_id: "", process_profile_id: "",
     };
     if (name.endsWith("_preset")) return {
@@ -777,14 +776,11 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     // Per-slot filament presets are independent of the selected default native
     // profile. Do not discard their session bindings on profile changes.
     manuallyChosenProfiles.current.add(kind);
-    if(kind==="printer") {
-      userChosePlateRef.current=false;
-      setForm(current=>({...current,plate:"default"}));
-    }
     const profile = profiles.find(item => item.id === id);
     setForm(current => ({
       ...current,
       [kind + "_profile_id"]: id,
+      ...(kind === "printer" && id !== current.printer_profile_id ? {plate: "default"} : {}),
       ...(profile ? { [kind + "_preset"]: profile.name } : {}),
     }));
   };
@@ -793,7 +789,6 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     // A changed physical printer must never silently reuse the previous
     // machine's verified native presets or nozzle geometry.
     manuallyChosenProfiles.current.clear();
-    userChosePlateRef.current=false;
     setProfileSuggestions({});
     setFlushSettings(null);
     setSlotFilamentProfiles([]);
@@ -814,6 +809,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     setForm(current => ({
       ...current,
       printer_id: String(printerId),
+      plate: "default",
       spool_id: "",
       nozzle_mm: String(printer?.nozzle_mm || "0.40"),
       printer_profile_id: "", filament_profile_id: "", process_profile_id: "",
@@ -858,6 +854,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       for (const [kind, profile] of Object.entries(next)) {
         if (current[kind + "_profile_id"] !== profile.id ||
             current[kind + "_preset"] !== profile.name) {
+          if (kind === "printer" && current.printer_profile_id !== profile.id) updated.plate = "default";
           updated[kind + "_profile_id"] = profile.id;
           updated[kind + "_preset"] = profile.name;
           changed = true;
@@ -905,7 +902,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
   }
 
   useEffect(() => {
-    const id = ["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer", "anycubicslicernext"].includes(form.engine) ? form.printer_profile_id : "";
+    const id = hasNativePlateOptions(form.engine) || form.engine === "prusaslicer" ? form.printer_profile_id : "";
     if (!id) {
       setNativePlate(null);
       return undefined;
@@ -937,21 +934,14 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     : printerBedX > 0 && printerBedY > 0 ? {...currentNativePlate, size_mm: [printerBedX, printerBedY]}
     : currentNativePlate;
   const availablePlateOptions = plateOptions(form.engine, bedTypes);
-  useEffect(() => {
-    if (!bedTypes || availablePlateOptions.some(([key]) => key === form.plate)) return;
-    userChosePlateRef.current = false;
-    setForm(current => ({...current, plate: "default"}));
-  }, [form.engine, form.printer_profile_id, bedTypes, form.plate]);
-  useEffect(() => {
-    if(!["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"].includes(form.engine) || !bedTypes?.default ||
-        userChosePlateRef.current) return;
-    setForm(current => current.plate==="default" ?
-      {...current,plate:bedTypes.default} : current);
-  }, [form.engine, bedTypes?.default]);
-  const choosePlate = key => {
-    userChosePlateRef.current=true;
-    update("plate",key);
-  };
+  const selectedPlateType = workbenchPlate(form.engine, bedTypes,
+    form.printer_profile_id ? form.plate : "default");
+  const bedBlockReason = bedSliceBlock({
+    engine: form.engine, bedTypes, selectedPlate: selectedPlateType,
+    hasPrinterProfile: !!form.printer_profile_id,
+    inspecting: nativePlate?.id !== form.printer_profile_id || nativePlate?.loading === true,
+  });
+  const choosePlate = key => update("plate", key);
 
   async function refresh() {
     setLoading(true);
@@ -1020,7 +1010,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         const record = nextEngines.find(row => row.key === current.engine);
         const active = record?.available ? record.installed_version || "" : "";
         if (active === current.engine_version) return current;
-        return {...current, engine_version: active,
+        return {...current, engine_version: active, plate: "default",
           printer_profile_id: "", filament_profile_id: "", process_profile_id: "",
           printer_preset: "", filament_preset: "", process_preset: ""};
       });
@@ -1159,7 +1149,6 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     setFlushSettings(job.settings?.flush_settings || null);
     setSlotFilamentProfiles(job.settings?.slot_filament_profiles || []);
     setPrusaNativeTools(job.settings?.prusa_native_tools || null);
-    userChosePlateRef.current = !!job.plate && job.plate !== "default";
     setEditorOpen(true);
     setForm(current => ({
       ...current,
@@ -1972,6 +1961,10 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     }
     const exportingProject=mode==="project"||mode==="export-project";
     const sliceNow = !["draft","project","export-project","native-material"].includes(mode);
+    if (sliceNow && bedBlockReason) {
+      setError(bedBlockReason);
+      return;
+    }
     const prusaNativeOffline = form.engine==="prusaslicer" && prusaNativeTools !== null;
     const offlineMultiMaterial = sliceNow && mode !== "all" &&
       (plateNeedsMultiMaterial(plateObjects) || prusaNativeOffline);
@@ -2163,7 +2156,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       try{
         for(const target of targets){
           const payload={
-            ...form,input_asset_id:target.objects[0].asset_id,
+            ...form, plate: selectedPlateType, input_asset_id:target.objects[0].asset_id,
             spool_id:form.spool_id||null,
             settings:{
               plate_objects:target.objects,plate_volumes:canonicalPlate(target).volumes,
@@ -2211,6 +2204,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         method: "POST", compressJson:true,
         body: {
           ...form,
+          plate: selectedPlateType,
           input_asset_id: compactObjects[0]?.asset_id ||
             compactPlates.find(item=>item.objects.length)?.objects[0]?.asset_id,
           spool_id: form.spool_id || null,
@@ -2443,6 +2437,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       if (imported.engine !== "cura") void cacheImportedPrinterArtwork(imported);
       setForm(current => ({
         ...current, engine: imported.engine, engine_version: result.engine_version,
+        ...(imported.kind === "printer" && imported.id !== current.printer_profile_id ? {plate: "default"} : {}),
         [imported.kind + "_profile_id"]: imported.id,
         [imported.kind + "_preset"]: imported.name,
       }));
@@ -2831,13 +2826,13 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       onPrimaryChange={id => update("input_asset_id", String(id))}
       onFilesUploaded={onFilesUploaded} defaultColor={selectedSpoolHex}
       onManualColorChange={instanceId => manuallyColouredModels.current.add(instanceId)}
-      plateType={form.plate} allowBundledArtwork={!customBed.enabled && !curaRecipe && !openedCuraProject}
+      plateType={selectedPlateType} allowBundledArtwork={!customBed.enabled && !curaRecipe && !openedCuraProject}
       plate={displayedPlate}
       canEdit={canPrepare} busy={busy || loading} error={error} notice={notice}
       engine={curaRecipe ? "cura " + curaRecipe.version : form.engine + " " + form.engine_version}
       printer={curaRecipe?.printerLabel || selectedPrinter?.name}
       printerCatalogueImage={curaPrinterCover}
-      printerDetails={curaRecipe ? null : selectedPrinter} nozzleMm={curaRecipe ? (curaRecipe.nozzle?.diameter_mm ?? "0.40") : form.nozzle_mm} plateType={form.plate}
+      printerDetails={curaRecipe ? null : selectedPrinter} nozzleMm={curaRecipe ? (curaRecipe.nozzle?.diameter_mm ?? "0.40") : form.nozzle_mm}
       printerId={form.printer_id}
       nativeToolTopology={nativePlate?.id === form.printer_profile_id ? nativePlate?.plate?.native_tool_topology : null}
       onOpenDevice={onOpenDevice}
@@ -2852,7 +2847,8 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       selectedProfiles={{ printer: form.printer_preset, process: form.process_preset, filament: form.filament_preset,
         printer_id: form.printer_profile_id, process_id: form.process_profile_id, filament_id: form.filament_profile_id }}
       onChangeProfiles={() => setProfileModal("change")}
-      selectedPlateType={ORCA_PLATE_TYPES.find(([id]) => id === form.plate)?.[1] || "Native / profile default"}
+      bedBlockReason={bedBlockReason}
+      selectedPlateType={ORCA_PLATE_TYPES.find(([id]) => id === selectedPlateType)?.[1] || "Native / profile default"}
       workerConfigured={workerConfigured && engines.some(engine => engine.key === form.engine && engine.available)}
       engineCapabilities={curaRecipe
         ? {
@@ -3010,13 +3006,12 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
                 "\n\nYour edits will be preserved. Switch engines anyway?"
               )) return;
               manuallyChosenProfiles.current.clear();
-              userChosePlateRef.current=false;
               setFlushSettings(null);
               setSlotFilamentProfiles([]);
               setPrusaNativeTools(null);
               setForm(current => ({
                 ...current, engine: key,
-                plate: key !== current.engine ? "default" : current.plate,
+                plate: key !== current.engine || targetVersion !== current.engine_version ? "default" : current.plate,
                 engine_version: targetVersion,
                 printer_profile_id: "", filament_profile_id: "", process_profile_id: "",
               }));
@@ -3083,15 +3078,10 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         </div>
         <div className="full" style={{minWidth:0}}>
           <strong>Build plate</strong>
-          <SlicerBedTypePicker value={form.plate} onChange={choosePlate}
+          <SlicerBedTypePicker value={selectedPlateType} onChange={choosePlate}
             disabled={!canPrepare||busy} options={availablePlateOptions} compact/>
           {bedTypes?.default && <small>Printer's native default: {ORCA_PLATE_TYPES.find(([key])=>key===bedTypes.default)?.[1]||bedTypes.default}.</small>}
-          {["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"].includes(form.engine) && bedTypes && !bedTypes.default && <small>
-            This printer profile does not declare a reliable default plate.
-            Choose the actual fitted surface manually. These generic illustrations
-            do not confirm physical compatibility; the selected filament must
-            declare temperatures for that surface.
-          </small>}
+          {bedBlockReason && <p id="slicer-setup-bed-status" className="slicerActionStatus" role="status">{bedBlockReason}</p>}
         </div>
       {["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"].includes(form.engine) && nativePlate?.id === form.printer_profile_id &&
         <div className="slicerNativeVolume" aria-label="Native slicer build volume">
@@ -3159,7 +3149,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     </div>
 
 
-    <SlicerPlateEditor key={workspaceEpoch} plateType={form.plate} allowBundledArtwork={!customBed.enabled}
+    <SlicerPlateEditor key={workspaceEpoch} plateType={selectedPlateType} allowBundledArtwork={!customBed.enabled}
       printerLabel={form.printer_preset || selectedPrinter?.model || selectedPrinter?.name || ""}
       plateLabel={plateLabel} onPlateLabelChange={setPlateLabel}
       files={stlFiles}
@@ -3186,7 +3176,8 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
             {busy ? "Saving…" : "Save draft"}
           </button>
           <button type="button" onClick={() => saveDraft("quick")}
-            disabled={!canPrepare || busy || loading || !workerConfigured ||
+            aria-describedby={bedBlockReason ? "slicer-setup-bed-status" : undefined}
+            disabled={!canPrepare || busy || loading || !workerConfigured || !!bedBlockReason ||
               !engines.some(engine => engine.key === form.engine && engine.available) ||
               !plateObjects.length || !printers.length || unresolvedPlateIssues}>
             {busy ? "Preparing…" : "Quick slice"}
@@ -3269,9 +3260,10 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         </label>
         <div className="full" style={{minWidth:0}}>
           <strong>Build plate type</strong>
-          <SlicerBedTypePicker value={form.plate} onChange={choosePlate}
+          <SlicerBedTypePicker value={selectedPlateType} onChange={choosePlate}
             options={availablePlateOptions} disabled={!canPrepare||busy} compact/>
           {bedTypes?.default && <small>Native printer default: {ORCA_PLATE_TYPES.find(([key])=>key===bedTypes.default)?.[1]||bedTypes.default}</small>}
+          {bedBlockReason && <p className="slicerActionStatus" role="status">{bedBlockReason}</p>}
         </div>
         <p className="full slicerChangePrinterHint">The plate type selects the matching native filament bed-temperature settings when slicing. It does not detect or change the physical build plate.</p>
         <p className="full slicerChangePrinterHint">Changing the printer resets the session's native printer, process and filament profiles to prevent incompatible selections. Select matching presets below before saving or slicing.</p>
