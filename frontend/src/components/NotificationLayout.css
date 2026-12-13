@@ -1,0 +1,65 @@
+.mobileBellSlot { display: none; }
+.adminAccountOnboarding .settingsCallout { min-width: 0; overflow-wrap: anywhere; }
+.adminAccountOnboarding .settingsCallout > p + strong { display: block; margin-top: 14px; }
+.adminAccountOnboarding .settingsCallout > :is(.settingsActions, .settingsForm) { margin-top: 14px; }
+.notificationSettings :is(.apiKeysScopeList, .apiKeysField, .apiKeysForm, .apiKeysIntro) {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.notificationSettings .apiKeysField > input[type="time"] {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  min-height: 44px;
+}
+.notificationSettings input[type="time"]::-webkit-date-and-time-value { text-align: center; }
+@media (max-width: 620px) {
+  .shell > aside .brand .mobileBellSlot { display: flex; margin-left: auto; flex: none; }
+  .mobileBellSlot .notificationBell {
+    display: grid;
+    place-items: center;
+    position: relative;
+    padding: 0;
+    width: 44px;
+    height: 44px;
+  }
+  .notificationBell > span {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    padding: 0 4px;
+    min-width: 18px;
+    line-height: 18px;
+    border-radius: 12px;
+    font-size: 11px;
+    color: white;
+    background: #6443ce;
+  }
+  .adminAccountOnboarding > .settingsForm > .settingsActions { padding-inline: 17px; }
+  .adminAccountOnboarding .settingsActions,
+  .notificationSettings > .apiKeysForm > .apiKeysActions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .adminAccountOnboarding .settingsActions > :is(button, .buttonLink),
+  .notificationSettings .apiKeysActions > button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    white-space: normal;
+  }
+  .notificationSettings .settingsAccountSelector {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .notificationSettings .apiKeysScopes .apiKeysActions > button { flex: 1 1 76px; }
+  .notificationSettings legend { max-width: 100%; white-space: normal; }
+}

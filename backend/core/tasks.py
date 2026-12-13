@@ -29,6 +29,15 @@ def create_managed_backup_task(self, backup_id):
     try:
         return create_prepared_bundle(str(backup_id))
     except BackupBundleError as exc:
+        from .models import NotificationPreferences
+        from .notifications import request_scan
+
+        def notify_admins():
+            for owner in NotificationPreferences.objects.filter(
+                    owner__is_superuser=True, enabled_since__isnull=False).values_list("owner_id", flat=True):
+                request_scan(owner, {"backup"})
+
+        transaction.on_commit(notify_admins, robust=True)
         return {"status": "failed", "backup_id": str(backup_id), "error": str(exc)}
 
 
@@ -535,3 +544,34 @@ def warm_gcode_preview_task(self, asset_id):
     except (OSError, UnicodeError, ValueError) as exc:
         log.warning("Preview cache warmup skipped for %s: %s", asset_id, type(exc).__name__)
         return {"status": "skipped"}
+
+
+@shared_task
+def notification_tick():
+    from .models import Notification, NotificationPreferences
+    if backup_in_progress():
+        return
+    now = timezone.now()
+    Notification.objects.filter(created__lt=now - timedelta(days=30)).delete()
+    for pk in NotificationPreferences.objects.filter(enabled_since__isnull=False).values_list("pk", flat=True):
+        scan_notifications.delay(pk)
+    for pk in Notification.objects.filter(next_attempt__lte=now).order_by("next_attempt").values_list("pk", flat=True)[:200]:
+        deliver_notification.delay(pk)
+
+
+@shared_task
+def scan_notifications(pk, names=None):
+    from django.core.cache import cache
+    from .notifications import scan, scan_key
+    if names:
+        # Release before reading so changes during this scan can queue another.
+        cache.delete(scan_key(pk, names))
+    if not backup_in_progress():
+        scan(pk, set(names) if names else None)
+
+
+@shared_task
+def deliver_notification(pk):
+    from .notifications import deliver
+    if not backup_in_progress():
+        deliver(pk)
