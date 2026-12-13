@@ -64,7 +64,7 @@ export default function NotificationProviders({ result, disabled, reload }) {
               <small>For your account only. Saved details are encrypted and hidden. Enter the complete destination on each save.</small>
               <div className="apiKeysField">
                 <label htmlFor="notify-url">HTTPS destination</label>
-                <input type="password" autoComplete="new-password" id="notify-url" name="url" placeholder="https://" required />
+                <input type="url" autoComplete="off" autoCapitalize="none" spellCheck={false} id="notify-url" name="url" placeholder="https://" required />
               </div>
               <div className="apiKeysField">
                 <label htmlFor="notify-token">Token (if required)</label>
