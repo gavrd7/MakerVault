@@ -22,7 +22,7 @@ import {captureCuraProjectRecipe, restoreCuraProjectOptions} from "./slicerCuraP
 import {MAX_CURA_NOZZLE_MODELS, checkedCuraNozzleOptions, curaNozzleFields, curaNozzleLabel, curaNozzleOptionsPath, curaNozzleRequest, sameCuraNozzle, curaExteriorPatterns, CURA_EXTERIOR_SURFACES, curaPlateProcess, CURA_PLATE_PROCESS} from "./slicerCuraNozzle.js";
 import {signedCuraSelection} from "./slicerCuraOfficialSelection.js";
 import {restoreCuraDraftOptions, resumeCuraDraftRecipe} from "./slicerCuraDraft.js";
-import {ORCA_PLATE_TYPES, hasNativePlateOptions, plateOptions, workbenchPlate} from "./slicerPlateOptions";
+import {ORCA_PLATE_TYPES, bedSliceBlock, hasNativePlateOptions, plateOptions, workbenchPlate} from "./slicerPlateOptions";
 import { engineCompatibilityIssues } from "./slicerEngineCompatibility";
 import { slicerSpoolHex, recolorUnmodifiedPlate } from "./slicerSpoolColour";
 import SlicerSpoolPicker from "./SlicerSpoolPicker";
@@ -936,6 +936,11 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
   const availablePlateOptions = plateOptions(form.engine, bedTypes);
   const selectedPlateType = workbenchPlate(form.engine, bedTypes,
     form.printer_profile_id ? form.plate : "default");
+  const bedBlockReason = bedSliceBlock({
+    engine: form.engine, bedTypes, selectedPlate: selectedPlateType,
+    hasPrinterProfile: !!form.printer_profile_id,
+    inspecting: nativePlate?.id !== form.printer_profile_id || nativePlate?.loading === true,
+  });
   const choosePlate = key => update("plate", key);
 
   async function refresh() {
@@ -1956,6 +1961,10 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     }
     const exportingProject=mode==="project"||mode==="export-project";
     const sliceNow = !["draft","project","export-project","native-material"].includes(mode);
+    if (sliceNow && bedBlockReason) {
+      setError(bedBlockReason);
+      return;
+    }
     const prusaNativeOffline = form.engine==="prusaslicer" && prusaNativeTools !== null;
     const offlineMultiMaterial = sliceNow && mode !== "all" &&
       (plateNeedsMultiMaterial(plateObjects) || prusaNativeOffline);
@@ -2838,6 +2847,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       selectedProfiles={{ printer: form.printer_preset, process: form.process_preset, filament: form.filament_preset,
         printer_id: form.printer_profile_id, process_id: form.process_profile_id, filament_id: form.filament_profile_id }}
       onChangeProfiles={() => setProfileModal("change")}
+      bedBlockReason={bedBlockReason}
       selectedPlateType={ORCA_PLATE_TYPES.find(([id]) => id === selectedPlateType)?.[1] || "Native / profile default"}
       workerConfigured={workerConfigured && engines.some(engine => engine.key === form.engine && engine.available)}
       engineCapabilities={curaRecipe
@@ -3071,13 +3081,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
           <SlicerBedTypePicker value={selectedPlateType} onChange={choosePlate}
             disabled={!canPrepare||busy} options={availablePlateOptions} compact/>
           {bedTypes?.default && <small>Printer's native default: {ORCA_PLATE_TYPES.find(([key])=>key===bedTypes.default)?.[1]||bedTypes.default}.</small>}
-          {hasNativePlateOptions(form.engine) && bedTypes && !bedTypes.default && <small>
-            {bedTypes.default_source === "unavailable"
-              ? "Build plate capabilities could not be verified for this profile."
-              : "This printer profile does not declare a reliable default plate."}{" "}
-            {availablePlateOptions.some(([key])=>key!=="default") &&
-              "Choose the fitted surface. These choices do not detect the physical plate; the selected filament must declare temperatures for it."}
-          </small>}
+          {bedBlockReason && <p id="slicer-setup-bed-status" className="slicerActionStatus" role="status">{bedBlockReason}</p>}
         </div>
       {["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"].includes(form.engine) && nativePlate?.id === form.printer_profile_id &&
         <div className="slicerNativeVolume" aria-label="Native slicer build volume">
@@ -3172,7 +3176,8 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
             {busy ? "Saving…" : "Save draft"}
           </button>
           <button type="button" onClick={() => saveDraft("quick")}
-            disabled={!canPrepare || busy || loading || !workerConfigured ||
+            aria-describedby={bedBlockReason ? "slicer-setup-bed-status" : undefined}
+            disabled={!canPrepare || busy || loading || !workerConfigured || !!bedBlockReason ||
               !engines.some(engine => engine.key === form.engine && engine.available) ||
               !plateObjects.length || !printers.length || unresolvedPlateIssues}>
             {busy ? "Preparing…" : "Quick slice"}
@@ -3258,6 +3263,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
           <SlicerBedTypePicker value={selectedPlateType} onChange={choosePlate}
             options={availablePlateOptions} disabled={!canPrepare||busy} compact/>
           {bedTypes?.default && <small>Native printer default: {ORCA_PLATE_TYPES.find(([key])=>key===bedTypes.default)?.[1]||bedTypes.default}</small>}
+          {bedBlockReason && <p className="slicerActionStatus" role="status">{bedBlockReason}</p>}
         </div>
         <p className="full slicerChangePrinterHint">The plate type selects the matching native filament bed-temperature settings when slicing. It does not detect or change the physical build plate.</p>
         <p className="full slicerChangePrinterHint">Changing the printer resets the session's native printer, process and filament profiles to prevent incompatible selections. Select matching presets below before saving or slicing.</p>

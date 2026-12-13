@@ -1467,6 +1467,42 @@ class SliceJobApiTests(TestCase):
                 self.assertEqual(self.post({**self.payload, **patch}).status_code, 400)
         self.assertEqual(SliceJob.objects.count(), 0)
 
+    def test_legacy_named_bed_draft_requires_a_verified_default_before_queueing(self):
+        from unittest.mock import patch
+
+        self.client.force_login(self.owner)
+        profile = SlicerProfile.objects.create(
+            owner=self.owner, file_asset=self.input_asset, engine="orcaslicer",
+            engine_version="2.5.3", kind="printer", name="Legacy fixture",
+            content_sha256="0" * 64,
+        )
+        job = SliceJob.objects.create(
+            owner=self.owner, printer=self.printer, input_asset=self.input_asset,
+            engine="orcaslicer", engine_version="2.5.3", printer_profile=profile,
+            printer_preset=profile.name, filament_preset="PLA", process_preset="Standard",
+            status="draft", nozzle_mm="0.4", plate="default",
+        )
+        url = f"{self.url}{job.pk}/start/"
+        with (patch("core.slicer_execution.verified_installation", return_value={"orcaslicer": {}}),
+              patch("core.slicer_execution.validate_scheduling", return_value=True),
+              patch("core.slicer_execution.inspect_engine_plates") as inspect,
+              patch("core.slicer_execution.publish_queued_slice") as publish):
+            inspect.return_value = {"default": None}
+            result = self.client.post(url)
+            self.assertEqual(result.status_code, 409, result.content)
+            self.assertIn("choose the fitted build plate", result.json()["error"])
+            job.refresh_from_db()
+            self.assertEqual((job.status, job.plate), ("draft", "default"))
+            publish.assert_not_called()
+
+            inspect.return_value = {"default": "high_temp"}
+            result = self.client.post(url)
+            self.assertEqual(result.status_code, 202, result.content)
+            self.assertEqual(result.json()["job"]["plate"], "high_temp")
+            job.refresh_from_db()
+            self.assertEqual((job.status, job.plate), ("queued", "high_temp"))
+            publish.assert_called_once()
+
     def test_executable_start_fails_closed_without_approved_worker(self):
         self.client.force_login(self.owner)
         job_id = self.post().json()["job"]["id"]

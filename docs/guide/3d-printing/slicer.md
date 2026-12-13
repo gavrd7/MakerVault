@@ -34,7 +34,7 @@ Native adapters are shared across compatible installed releases. Exact binary an
 
 ### Choose the fitted build plate
 
-When you select a printer profile, MakerVault selects its declared build-plate default for OrcaSlicer, Creality Print, Bambu Studio, Snapmaker Orca, Elegoo Slicer and Anycubic Slicer Next. The same printer can have a different default in another engine or release. Check **Build plate** against the surface actually fitted to your printer. You can change it to another available surface; the selected filament must provide temperatures for that surface. An undeclared default does not mean Textured PEI or Cool Plate. Cura and PrusaSlicer use their native profile settings rather than the named-plate picker.
+When you select a printer profile, MakerVault selects its declared build-plate default for OrcaSlicer, Creality Print, Bambu Studio, Snapmaker Orca, Elegoo Slicer and Anycubic Slicer Next. The same printer can have a different default in another engine or release. Check **Build plate** against the surface actually fitted to your printer. You can change it to another available surface; the selected filament must provide temperatures for that surface. If no default is declared, MakerVault explains what is missing and keeps **Slice** unavailable until you choose the fitted plate or select a profile that declares one. You can still save a draft. An undeclared default does not mean Textured PEI or Cool Plate. Cura and PrusaSlicer use their native profile settings rather than the named-plate picker.
 
 ## UltiMaker Cura
 

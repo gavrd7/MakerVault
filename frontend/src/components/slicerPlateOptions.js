@@ -37,3 +37,17 @@ export function workbenchPlate(engine, bedTypes, choice = "default") {
   if (choice !== "default" && available.has(choice)) return choice;
   return available.has(bedTypes.default) ? bedTypes.default : "default";
 }
+
+/** Do not let a named-bed slice start with the unresolved "default" sentinel. */
+export function bedSliceBlock({engine, bedTypes, selectedPlate, inspecting, hasPrinterProfile}) {
+  if (!hasNativePlateOptions(engine) || !hasPrinterProfile) return "";
+  if (inspecting) return "Checking the printer profile for a default build plate…";
+  if (!bedTypes || bedTypes.default_source === "unavailable") {
+    return "Build plate details could not be verified. Review or reselect the printer profile before slicing.";
+  }
+  const options = plateOptions(engine, bedTypes).filter(([key]) => key !== "default");
+  if (options.some(([key]) => key === selectedPlate)) return "";
+  return options.length
+    ? "No default build plate is declared. Choose the fitted build plate before slicing."
+    : "No default or selectable build plate is declared. Choose a printer profile with a compatible build plate before slicing.";
+}

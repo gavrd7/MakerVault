@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {ORCA_PLATE_TYPES,plateOptions,workbenchPlate} from "../src/components/slicerPlateOptions.js";
+import {ORCA_PLATE_TYPES,plateOptions,workbenchPlate,bedSliceBlock} from "../src/components/slicerPlateOptions.js";
 
 test("imported Orca profile controls available plate illustrations",()=>{
   const plates=plateOptions("orcaslicer",{
@@ -72,4 +72,19 @@ test("unknown, unavailable and engine-owned beds do not guess a textured default
   for (const engine of ["cura", "prusaslicer"]) {
     assert.equal(workbenchPlate(engine, {default:"textured_pei", supported:["textured_pei"]}, "textured_pei"), "default");
   }
+});
+
+test("slicing waits for a declared or explicitly chosen fitted bed on named-bed engines", () => {
+  for (const engine of ["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"]) {
+    const values = {engine, hasPrinterProfile: true, selectedPlate: "default",
+      bedTypes: {default: null, supported:["high_temp","textured_pei"]}};
+    assert.match(bedSliceBlock({...values, inspecting:true}), /Checking/);
+    assert.match(bedSliceBlock(values), /Choose the fitted build plate/);
+    assert.match(bedSliceBlock({...values, bedTypes: null}), /could not be verified/);
+    assert.equal(bedSliceBlock({...values, selectedPlate:"high_temp"}), "");
+    assert.match(bedSliceBlock({...values, selectedPlate:"cool"}), /Choose the fitted build plate/);
+    assert.equal(bedSliceBlock({...values, hasPrinterProfile: false}), "");
+  }
+  assert.equal(bedSliceBlock({engine:"cura", hasPrinterProfile:true}), "");
+  assert.equal(bedSliceBlock({engine:"prusaslicer", hasPrinterProfile:true}), "");
 });
