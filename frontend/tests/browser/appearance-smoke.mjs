@@ -1,7 +1,7 @@
 // Optional check against a disposable, local MakerVault instance with built assets.
 // Give it a test account's session with Original saved. Do not use staging/production.
 import assert from "node:assert/strict";
-import { launchFormBrowser } from "./mobile-form-dialog.mjs";
+import { assertMobileFormScroll, launchFormBrowser } from "./mobile-form-dialog.mjs";
 
 const origin = new URL(process.env.MAKERVAULT_TEST_ORIGIN || "http://127.0.0.1:8876").origin;
 assert.equal(new URL(origin).hostname, "127.0.0.1");
@@ -141,10 +141,23 @@ try {
     assert.equal(await applied(), "ocean");
     await nav.getByRole("button", {name: "Board Catalogue", exact: true}).click();
     assert.ok(await lightEnough(grid));
+    assert.ok(await lightEnough(page.locator(".cataloguePanel > .panelHead")));
+    await page.route("**/api/import/board/preview/", route => route.fulfill({
+      json: {preview: {name: "Test board", description: "Board specifications. ".repeat(35), wifi: true}},
+    }));
     await page.getByRole("button", {name: "Add from URL", exact: true}).first().click();
     assert.ok(await lightEnough(modal));
     assert.ok(await lightEnough(modal.locator("input").first()));
+    await modal.locator('input[type="url"]').fill("https://www.espboards.dev/esp32/test/");
+    await modal.getByRole("button", {name: "Preview", exact: true}).click();
+    const importAction = modal.getByRole("button", {name: "Import into catalogue"});
+    await importAction.waitFor();
+    assert.ok(await lightEnough(modal.locator(".badge-accent")));
+    await assertMobileFormScroll(page, "Import board from URL");
+    await importAction.scrollIntoViewIfNeeded();
+    assert.ok(await importAction.isVisible());
     await modal.getByRole("button", {name: "Close", exact: true}).click();
+    await page.unroute("**/api/import/board/preview/");
     await open();
     await mode.selectOption("system");
     await resolved("dark");

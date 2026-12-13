@@ -3493,9 +3493,26 @@ a:focus-visible,
   align-items: center;
   gap: 8px;
 }
+.spoolInventoryRow > .spoolInventoryActions {
+  grid-column: 2;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 @media (max-width: 620px) {
-  .spoolInventoryRow > .printingBadges {
+  .spoolInventoryRow > :is(.printingBadges,.spoolInventoryActions) {
     grid-column: 1 / -1;
+  }
+  .spoolInventoryRow > .spoolInventoryActions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .spoolInventoryActions > button {
+    min-width: 0;
+    min-height: 44px;
+    padding-inline: 6px;
+    overflow-wrap: anywhere;
   }
 }
 

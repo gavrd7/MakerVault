@@ -924,6 +924,8 @@ function SpoolInventoryPage({ onOpenMakerTags, spools, filaments, locations, pri
             </Badge>
             <Badge>{spool.status_label || spool.status}</Badge>
             {(spool.external_links || []).map(link => <Badge key={link.id}>{link.provider_label}</Badge>)}
+          </div>
+          <div className="spoolInventoryActions" role="group" aria-label={"Actions for " + spool.spool_id}>
             <button type="button" onClick={() => onOpenMakerTags("spool", spool.id)}>MakerTags</button>
             <button type="button" onClick={() => setWeightHistorySpool(spool)}>Weight History</button>
             <button type="button" onClick={() => setDetailFilament(filaments.find(item => item.id === spool.filament_id) || null)}>Filament details</button>

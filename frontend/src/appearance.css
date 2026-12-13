@@ -109,3 +109,80 @@ html:is(
   .appearancePreviewFocus { outline-color: Highlight; }
   .appearancePreviewAction { border-color: ButtonText; }
 }
+
+/* Populated surfaces and status labels must use readable pairs, not dark
+   defaults underneath light-mode text. Status and data colours stay distinct. */
+html[data-mv-resolved="light"] {
+  --mv-light-good-ink: #145436;
+  --mv-light-good-surface: #e3f3e9;
+  --mv-light-good-border: #8ebba0;
+  --mv-light-warning-ink: #6a460c;
+  --mv-light-warning-surface: #fff2d7;
+  --mv-light-warning-border: #c3a66e;
+  --mv-light-danger-ink: #862c39;
+  --mv-light-danger-surface: #fbe9eb;
+  --mv-light-danger-border: #cf9da4;
+
+  & :is(.badge,.status-pill,.deviceStateBadge) {
+    background: var(--mv-ui-control);
+    color: var(--mv-ui-title);
+    border-color: var(--mv-ui-control-border);
+  }
+  & .badge.badge-accent {
+    background: var(--mv-ui-hover);
+    color: var(--mv-ui-accent);
+    border-color: var(--mv-ui-accent);
+  }
+  & :is(.badge.badge-good,.status-pill.status-on,.deviceStateBadge.online,
+        .httpsSetupStep.complete,.httpsSetupStep.complete .httpsStepNumber) {
+    background: var(--mv-light-good-surface);
+    border-color: var(--mv-light-good-border);
+    color: var(--mv-light-good-ink);
+  }
+  & :is(.badge.badge-warning,.deviceWizardRequirement) {
+    background: var(--mv-light-warning-surface);
+    border-color: var(--mv-light-warning-border);
+    color: var(--mv-light-warning-ink);
+  }
+  & .deviceWizardRequirement p { color: var(--mv-light-warning-ink); }
+  & :is(.badge.badge-danger) {
+    background: var(--mv-light-danger-surface);
+    border-color: var(--mv-light-danger-border);
+    color: var(--mv-light-danger-ink);
+  }
+  & :is(.deviceDeleteButton,.printerJobControlCancel) {
+    color: var(--mv-light-danger-ink);
+    border-color: var(--mv-light-danger-border);
+  }
+  & :is(.dashboardLivePrinter,.printerLiveSummary,.printingLivePanel,.filamentNoImage,
+        .deviceStatusTile,.catalogueCoverageCard,.cataloguePanel > .panelHead) {
+    background: var(--mv-ui-inset);
+  }
+  & .dashboardLivePrinter:hover { background: var(--mv-ui-hover); }
+  & :is(.componentArtwork,.detailPane .boardHeroImage .boardImage-large) {
+    background: var(--mv-ui-inset);
+    color: var(--mv-ui-accent);
+  }
+  & :is(.deviceStatusTile,.filamentNoImage .printingSwatch) { border-color: var(--mv-ui-border); }
+  & :is(.deviceStatusTile span,.filamentNoImage small) { color: var(--mv-ui-muted); }
+  & :is(.printerLiveProgressLine > strong,.printingLivePanelState strong,
+        .devicePermissionGroup legend) { color: var(--mv-ui-title); }
+  & .deviceWizardProgressItem.done { color: var(--mv-light-good-ink); }
+  & :is(.dashboardLiveProgressLabel,.coverageMeter span) { color: var(--mv-ui-accent); }
+  & .dashboardLiveProgress span { background: var(--mv-ui-accent); }
+  & .dashboardLivePrinter:is(.dashboardLivePrinter-idle,.dashboardLivePrinter-complete) .dashboardLiveProgress span {
+    background: var(--mv-light-good-ink);
+  }
+  & .dashboardLivePrinter:is(.dashboardLivePrinter-error,.dashboardLivePrinter-failed) .dashboardLiveProgress span {
+    background: var(--mv-light-danger-ink);
+  }
+  & :is(.slicerPlateCanvasColumn,.slicerPlateCanvas,.slicerToolpath3DCanvas,.slicerPlateControlsGroup) {
+    background: var(--mv-ui-inset);
+    border-color: var(--mv-ui-border);
+  }
+  & :is(.slicerPlateSectionControl,.slicerPlateSectionControl .slicerSectionValue) {
+    background: var(--mv-ui-panel);
+    border-color: var(--mv-ui-border);
+    color: var(--mv-ui-title);
+  }
+}
