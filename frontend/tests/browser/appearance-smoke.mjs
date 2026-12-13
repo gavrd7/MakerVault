@@ -12,7 +12,8 @@ const browser = await launchFormBrowser(playwright);
 
 try {
   for (const width of [1440, 390]) {
-    const page = await browser.newPage({ viewport: {width, height: 850}, hasTouch: width < 500 });
+    const context = await browser.newContext({ viewport: {width, height: 850}, hasTouch: width < 500 });
+    const page = await context.newPage();
     await page.context().addCookies([{name: "sessionid", value: session, url: origin}]);
     await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     const open = async () => {
@@ -38,7 +39,7 @@ try {
 
     await select.selectOption("midnight");
     assert.equal(await applied(), "midnight");
-    assert.equal(await colour(sidebar), "rgb(21, 25, 43)");
+    await page.waitForFunction(() => getComputedStyle(document.querySelector(".shell > aside")).backgroundColor === "rgb(21, 25, 43)", null, {timeout: 4000});
     assert.equal((await sidebar.boundingBox()).width, sidebarWidth);
     assert.notEqual(await colour(body), originalBackground);
     assert.notEqual(await textColour(pageHeading), originalTitle);
@@ -73,9 +74,39 @@ try {
     await page.reload();
     assert.equal(await applied(), "forest");
     await page.getByRole("navigation", {name: "Main navigation"}).getByRole("button", {name: "3D Printing", exact: true}).click();
+    assert.equal(await colour(page.locator(".printingSection").first()), "rgb(19, 37, 27)");
     const printingEyebrow = page.locator(".printingHero .settingsEyebrow").first();
     assert.equal(await textColour(printingEyebrow), "rgb(156, 233, 179)");
+    await page.getByRole("navigation", {name: "Main navigation"}).getByRole("button", {name: "Board Catalogue", exact: true}).click();
+    const grid = page.locator(".ag-root-wrapper");
+    assert.equal(await colour(grid), "rgb(19, 37, 27)");
+    await page.getByRole("button", {name: "Add from URL", exact: true}).first().click();
+    const modal = page.getByRole("dialog", {name: "Import board from URL"});
+    assert.equal(await colour(modal), "rgb(19, 37, 27)");
+    if (width < 500) assert.equal(await colour(modal.locator(".modalHead")), await colour(modal));
+    assert.notEqual(await colour(modal.locator("input").first()), "rgb(12, 18, 25)");
+    await modal.getByRole("button", {name: "Close", exact: true}).click();
+
+    const nav = page.getByRole("navigation", {name: "Main navigation"});
+    for (const [route, selector] of [
+      ["Projects", ".projectPanel"], ["Inventory", ".cataloguePanel"], ["Files", ".filesBrowser"],
+    ]) {
+      await nav.getByRole("button", {name: route, exact: true}).click();
+      assert.equal(await colour(page.locator(selector).first()), "rgb(19, 37, 27)", route);
+    }
     await open();
+    await page.getByRole("tab", {name: /User Account/}).click();
+    assert.equal(await colour(page.locator(".settingsPanel").first()), "rgb(19, 37, 27)");
+    assert.notEqual(await colour(page.locator(".settingsTabs")), "rgb(13, 19, 26)");
+    assert.notEqual(await colour(page.locator(".globalSearchInputWrap")), "rgb(12, 18, 25)");
+    const account = page.frameLocator('iframe[title="Account preferences"]');
+    await account.locator('html[data-mv-palette="forest"]').waitFor({state: "attached"});
+    assert.equal(await colour(account.getByRole("button", {name: "Add Email", exact: false}).last()), "rgb(35, 95, 66)");
+    const separate = await page.context().newPage();
+    await separate.goto(new URL("/accounts/email/", origin).href);
+    assert.equal(await separate.locator("html").getAttribute("data-mv-palette"), null);
+    await separate.close();
+    await page.getByRole("tab", {name: /Appearance/}).click();
     assert.equal(await select.inputValue(), "forest");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.getByRole("button", {name: "Reset to default"}).click();
@@ -83,8 +114,8 @@ try {
     assert.equal(await applied(), "original");
     await page.reload();
     assert.equal(await applied(), "original");
-    console.log(`${width}px: preview, both navigation exits, cancel, failed save, save, reload and reset passed`);
-    await page.close();
+    console.log(`${width}px: preview, navigation, palette and reset, grids, dialogs and account-frame isolation passed`);
+    await context.close();
   }
 } finally {
   await browser.close();

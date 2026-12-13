@@ -1,0 +1,109 @@
+/* Workspace palette tokens. Never used for statuses, content or slicer geometry. */
+:root, [data-mv-palette="original"] {
+  --mv-accent-action: #7258e8;
+  --mv-accent-hover: #8069ee;
+  --mv-accent-ink: #ffffff;
+  --mv-accent-focus: #ac9bff;
+  --mv-accent-surface: #111820;
+}
+[data-mv-palette="ocean"] {
+  --mv-accent-action: #17619a;
+  --mv-accent-hover: #24699e;
+  --mv-accent-ink: #ffffff;
+  --mv-accent-focus: #78caff;
+  --mv-accent-surface: #101e2b;
+  --mv-workspace-background: #0b141e;
+  --mv-workspace-panel: #122331;
+  --mv-workspace-title: #e3f4ff;
+  --mv-workspace-muted: #a9c5d8;
+}
+[data-mv-palette="plum"] {
+  --mv-accent-action: #943869;
+  --mv-accent-hover: #a33d75;
+  --mv-accent-ink: #ffffff;
+  --mv-accent-focus: #ff9ad4;
+  --mv-accent-surface: #231727;
+  --mv-workspace-background: #160e19;
+  --mv-workspace-panel: #25182a;
+  --mv-workspace-title: #fbe8f6;
+  --mv-workspace-muted: #d2b6cc;
+}
+
+[data-mv-palette="forest"] {
+  --mv-accent-action: #235f42;
+  --mv-accent-hover: #2a654a;
+  --mv-accent-ink: #ffffff;
+  --mv-accent-focus: #9ce9b3;
+  --mv-accent-surface: #102019;
+  --mv-workspace-background: #0d1712;
+  --mv-workspace-panel: #13251b;
+  --mv-workspace-title: #e4f8ea;
+  --mv-workspace-muted: #adcdb6;
+}
+[data-mv-palette="ember"] {
+  --mv-accent-action: #864a23;
+  --mv-accent-hover: #925127;
+  --mv-accent-ink: #ffffff;
+  --mv-accent-focus: #ffc689;
+  --mv-accent-surface: #211811;
+  --mv-workspace-background: #160f0b;
+  --mv-workspace-panel: #281b13;
+  --mv-workspace-title: #fff1e5;
+  --mv-workspace-muted: #d9bea8;
+}
+[data-mv-palette="graphite"] {
+  --mv-accent-action: #495363;
+  --mv-accent-hover: #545e6f;
+  --mv-accent-ink: #ffffff;
+  --mv-accent-focus: #d1d9e8;
+  --mv-accent-surface: #191b1e;
+  --mv-workspace-background: #121417;
+  --mv-workspace-panel: #1f2227;
+  --mv-workspace-title: #eff3f8;
+  --mv-workspace-muted: #bdc6d3;
+}
+[data-mv-palette="midnight"] {
+  --mv-accent-action: #404f99;
+  --mv-accent-hover: #485aa9;
+  --mv-accent-ink: #ffffff;
+  --mv-accent-focus: #b9c6ff;
+  --mv-accent-surface: #15192b;
+  --mv-workspace-background: #0e1220;
+  --mv-workspace-panel: #191f36;
+  --mv-workspace-title: #e9edff;
+  --mv-workspace-muted: #b6c1df;
+}
+
+html:is(
+  [data-mv-palette="ocean"], [data-mv-palette="plum"], [data-mv-palette="forest"],
+  [data-mv-palette="ember"], [data-mv-palette="graphite"], [data-mv-palette="midnight"]
+) {
+  --mv-accent-surface-applied: var(--mv-accent-surface);
+  --mv-ui-panel: var(--mv-workspace-panel);
+  --mv-ui-inset: color-mix(in srgb, var(--mv-workspace-background) 75%, var(--mv-workspace-panel));
+  --mv-ui-control: color-mix(in srgb, var(--mv-workspace-panel) 93%, var(--mv-accent-focus));
+  --mv-ui-hover: color-mix(in srgb, var(--mv-workspace-panel) 84%, var(--mv-accent-focus));
+  --mv-ui-border: color-mix(in srgb, var(--mv-workspace-panel) 72%, var(--mv-accent-focus));
+  --mv-ui-control-border: color-mix(in srgb, var(--mv-workspace-panel) 50%, var(--mv-accent-focus));
+  --mv-ui-title: var(--mv-workspace-title);
+  --mv-ui-muted: var(--mv-workspace-muted);
+  --mv-ui-accent: var(--mv-accent-focus);
+  --mv-ui-action: var(--mv-accent-action);
+  --mv-ui-action-hover: var(--mv-accent-hover);
+  --mv-ui-action-text: var(--mv-accent-ink);
+  /* Earlier shared controls already use these semantic roles with their own
+     Original fallback. Keep both namespaces bound to the same palette. */
+  --surface-2: var(--mv-ui-inset);
+  --surface-muted: var(--mv-ui-inset);
+  --text-muted: var(--mv-ui-muted);
+  --border-color: var(--mv-ui-border);
+  --card-bg: var(--mv-ui-panel);
+  --panel: var(--mv-ui-panel);
+  --surface: var(--mv-ui-control);
+  --surface-hover: var(--mv-ui-hover);
+  --border: var(--mv-ui-border);
+  --text: var(--mv-ui-title);
+  --muted: var(--mv-ui-muted);
+  --accent: var(--mv-ui-accent);
+  --mv-ui-focus-shadow: 0 0 0 3px color-mix(in srgb, var(--mv-accent-focus) 22%, transparent);
+}

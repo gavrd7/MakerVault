@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import test from "node:test";
 
-const css = readFileSync(new URL("../src/appearance.css", import.meta.url), "utf8");
+const css = readFileSync(new URL("../../backend/core/static/core/appearance-tokens.css", import.meta.url), "utf8");
 function luminance(hex) {
   const linear = hex.match(/\w{2}/g).map(value => {
     const s = parseInt(value, 16) / 255;

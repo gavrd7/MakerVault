@@ -13,7 +13,7 @@
     max-height: 100%;
     overflow: hidden;
     padding-bottom: 0;
-    border: 1px solid #344052;
+    border: 1px solid var(--mv-ui-border,#344052);
     border-radius: 16px;
   }
 

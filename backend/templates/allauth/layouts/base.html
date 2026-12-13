@@ -8,8 +8,22 @@
   <meta name="theme-color" content="#10161e">
   <title>{% block head_title %}Account{% endblock head_title %} · MakerVault</title>
   <link rel="icon" type="image/svg+xml" href="{% static 'core/favicon.svg' %}">
+  <link rel="stylesheet" href="{% static 'core/appearance-tokens.css' %}">
   <link rel="stylesheet" href="{% static 'core/account.css' %}">
-  <script>if (window.self !== window.top) document.documentElement.classList.add("maker-embedded-account");</script>
+  <script>
+    if (window.self !== window.top) {
+      document.documentElement.classList.add("maker-embedded-account");
+      {% if user.is_authenticated %}
+      // Only the signed-in, same-origin settings frame inherits appearance.
+      try {
+        const palette = window.parent.document.documentElement.dataset.mvPalette;
+        if (palette) document.documentElement.dataset.mvPalette = palette;
+      } catch {
+        // Cross-origin parents cannot supply a MakerVault palette.
+      }
+      {% endif %}
+    }
+  </script>
   {% block extra_head %}{% endblock extra_head %}
 </head>
 <body>
