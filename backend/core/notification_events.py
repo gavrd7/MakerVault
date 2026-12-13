@@ -125,9 +125,11 @@ def printer_observations(prefs, now, printer_id=None):
                     yield event, row.printer_id, row.printer.name
 
 
-def observations(prefs, now):
+def observations(prefs, now, events=None):
     from .purchase_order_api import _overview
     user, options, enabled = prefs.owner, prefs.options, selected(prefs)
+    if events is not None:
+        enabled &= events
     today = timezone.localtime(now, ZoneInfo(prefs.time_zone)).date()
     since = max(prefs.enabled_since, now - timedelta(days=1))
     if enabled & {"print_completed", "print_failed"}:

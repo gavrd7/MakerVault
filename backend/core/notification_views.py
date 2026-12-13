@@ -21,6 +21,7 @@ from . import notification_channels as channels
 from .models import Notification, NotificationPreferences, NotificationPushKey, Project
 from .notification_events import ADMIN, GROUPS, LABELS, BASE as EVENTS
 from .notifications import enqueue
+from .notification_stream import changed
 from . import notification_providers as providers
 
 
@@ -190,6 +191,7 @@ def inbox(request):
         except (KeyError, TypeError, ValueError, RecursionError):
             return JsonResponse({"error": "Invalid notification."}, status=400)
         rows.filter(pk__lte=through, unread=True).update(unread=False)
+        changed(request.user.pk)
     return JsonResponse({"unread": rows.filter(unread=True).count(),
                          "items": list(rows.values("id", "message", "created", "deliveries", "unread")[:50])
                          if "count" not in request.GET else []})

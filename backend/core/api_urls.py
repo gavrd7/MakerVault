@@ -4,7 +4,7 @@ from .bom_substitution_api import bom_substitutions
 from . import printer_gcode_api
 from . import purchase_order_api, purchase_order_invoices
 from . import home_assistant_api
-from . import notification_views
+from . import notification_stream, notification_views
 from . import slicer_api
 from . import slicer_job_bulk
 from . import slicer_engine_management_api
@@ -108,6 +108,7 @@ urlpatterns = [
     path("device/v1/tags/resolve/", device_api_views.resolve_tag, name="api-device-tag-resolve"),
     path("account/notifications/", notification_views.preferences, name="api-account-notifications"),
     path("account/notifications/inbox/", notification_views.inbox),
+    path("account/notifications/events/", notification_stream.events),
     path("account/notifications/providers/", notification_views.provider_settings),
     path("account/notifications/worker.js", notification_views.push_worker),
     path("account/api-keys/", api_key_views.api_keys, name="api-account-keys"),

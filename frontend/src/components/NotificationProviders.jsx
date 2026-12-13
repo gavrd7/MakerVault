@@ -23,6 +23,7 @@ export function ProviderTest({ name, result, subscribe, disabled }) {
       const body = { action: "provider_test", channel: name };
       if (name === "push") body.subscription = await subscribe(result.public_key);
       await apiFetch("/api/account/notifications/", { method: "POST", body });
+      window.dispatchEvent(new Event("mv-inbox-changed"));
       setStatus(label + " test queued. Check the bell for delivery status.");
     } catch (err) {
       setError(err.message);

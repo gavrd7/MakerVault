@@ -8,11 +8,14 @@ from django.contrib.auth.signals import user_logged_in
 from django.db import transaction
 from django.core.cache import cache
 from django.dispatch import receiver
-from django.db.models.signals import post_save
+from django.db.models.signals import post_delete, post_save
 from django.utils import timezone
 
 from . import notification_channels as channels
-from .models import Notification, NotificationPreferences, PrinterConnection
+from .models import (BOMAllocation, BOMItem, InventoryItem, Notification, NotificationPreferences,
+                     PrinterConnection, PrintJob, PrintMaterialUsage, Project, PurchaseMovement,
+                     PurchaseOrder, PurchaseOrderLine, Spool, UserStorageProfile)
+from .notification_stream import changed
 from .notification_events import LABELS, PRINTER_ALERTS, observations, printer_observations, selected
 
 
@@ -22,9 +25,16 @@ def enqueue(prefs, event, detail, now, *, channel=None):
     message = "MakerVault test notification" if event in {"test", "provider_test"} else LABELS[event]
     if detail:
         message += " · " + str(detail)
-    return Notification.objects.create(owner=prefs.owner, event=event, message=message[:400],
-                                       unread="inbox" in targets, deliveries=external,
-                                       next_attempt=now if external else None)
+    row = Notification.objects.create(
+        owner=prefs.owner, event=event, message=message[:400], unread="inbox" in targets,
+        deliveries=external, next_attempt=now if external else None)
+    if external:
+        from .tasks import deliver_notification
+        # The minute sweep still owns recovery if publishing fails or the worker stops.
+        transaction.on_commit(lambda: deliver_notification.apply_async(args=(row.pk,), retry=False,
+                                                                       ignore_result=True), robust=True)
+    changed(row.owner_id)
+    return row
 
 
 def identity(event, key):
@@ -56,34 +66,104 @@ def record_printer_state(printer_id):
 
 @receiver(post_save, sender=PrinterConnection)
 def snapshot_saved(sender, instance, raw, update_fields, **kwargs):
-    if not raw and update_fields and "last_snapshot" in update_fields:
+    if not raw and (update_fields is None or "last_snapshot" in update_fields):
         printer_id = instance.printer_id
         transaction.on_commit(lambda: record_printer_state(printer_id), robust=True)
 
 
-def scan(pk):
+# Recheck only affected conditions. In particular, stock edits must never wait
+# for the remote version catalogue, nor clear unrelated deduplication keys.
+SOURCES = {
+    PrintJob: {"print_completed", "print_failed", "maintenance", "insufficient"},
+    PrintMaterialUsage: {"insufficient"},
+    Spool: {"dry", "filament", "insufficient"},
+    InventoryItem: {"stock", "ready"},
+    BOMAllocation: {"stock", "ready"},
+    BOMItem: {"ready"},
+    Project: {"ready", "upcoming", "overdue"},
+    PurchaseOrder: {"delivery"},
+    PurchaseOrderLine: {"delivery"},
+    PurchaseMovement: {"delivery"},
+    UserStorageProfile: {"quota"},
+}
+
+
+def request_scan(owner_id, events):
+    from .tasks import scan_notifications
+    prefs = NotificationPreferences.objects.select_related("owner").filter(
+        owner_id=owner_id, enabled_since__isnull=False, owner__is_active=True).first()
+    if not prefs or not prefs.options.get("channels") or not selected(prefs) & events:
+        return
+    names = sorted(events)
+    key = scan_key(prefs.pk, names)
+    if cache.add(key, True, timeout=60):
+        scan_notifications.apply_async(args=(prefs.pk, names), retry=False, ignore_result=True)
+
+
+def scan_key(pk, names):
+    return f"notification-scan:{pk}:" + ",".join(names)
+
+
+def source_changed(sender, instance, raw=False, update_fields=None, **kwargs):
+    if raw or (sender is PrintJob and instance.status == "printing" and update_fields
+               and "status" not in update_fields):
+        return
+
+    def schedule():
+        if sender is UserStorageProfile:
+            owner = instance.user_id
+        elif sender is PrintMaterialUsage:
+            owner = PrintJob.objects.filter(pk=instance.print_job_id).values_list("owner_id", flat=True).first()
+        elif sender in (PurchaseMovement, PurchaseOrderLine):
+            owner = PurchaseOrder.objects.filter(pk=instance.order_id).values_list("owner_id", flat=True).first()
+        elif sender is BOMItem:
+            owner = Project.objects.filter(pk=instance.project_id).values_list("owner_id", flat=True).first()
+        elif sender is BOMAllocation:
+            owner = BOMItem.objects.filter(pk=instance.bom_item_id).values_list("project__owner_id", flat=True).first()
+        else:
+            owner = instance.owner_id
+        if owner:
+            request_scan(owner, SOURCES[sender])
+
+    transaction.on_commit(schedule, robust=True)
+
+
+for source in SOURCES:
+    post_save.connect(source_changed, sender=source)
+    post_delete.connect(source_changed, sender=source)
+
+
+def scan(pk, events=None):
     prefs = NotificationPreferences.objects.select_related("owner").filter(
         pk=pk, owner__is_active=True, enabled_since__isnull=False).first()
     if not prefs or not prefs.options.get("channels"):
         return
     now = timezone.now()
     enabled = selected(prefs)
+    scope = enabled if events is None else enabled & events
+    if not scope:
+        return
     current = {}
     unavailable = set()
-    for event, key, detail in observations(prefs, now):
-        if event in enabled:
+    for event, key, detail in observations(prefs, now, scope):
+        if event in scope:
             if key is None:
                 unavailable.add(event)
             else:
                 current[identity(event, key)] = (event, detail)
     with transaction.atomic():
         locked = NotificationPreferences.objects.select_for_update().filter(pk=pk).first()
-        if (not locked or locked.enabled_since != prefs.enabled_since or locked.observed != prefs.observed
+        if (not locked or locked.enabled_since != prefs.enabled_since or (events is None and locked.observed != prefs.observed)
                 or locked.options != prefs.options or locked.time_zone != prefs.time_zone or selected(locked) != enabled):
             return
-        for event, key, detail in printer_observations(locked, timezone.now()):
-            if event in enabled:
-                current[identity(event, key)] = (event, detail)
+        if events is None:
+            for event, key, detail in printer_observations(locked, timezone.now()):
+                if event in enabled:
+                    current[identity(event, key)] = (event, detail)
+        else:
+            before = {k for k, v in prefs.observed.items() if v in scope}
+            if before != {k for k, v in locked.observed.items() if v in scope}:
+                return
         fresh = [value for key, value in current.items() if key not in locked.observed]
         # Bound initial floods, especially when enabling reminders on an existing instance.
         for event in enabled:
@@ -93,7 +173,8 @@ def scan(pk):
             for detail in details:
                 enqueue(locked, event, detail, now)
         observed = {key: value[0] for key, value in current.items()}
-        observed.update({key: event for key, event in locked.observed.items() if event in unavailable})
+        observed.update({key: event for key, event in locked.observed.items() if event in unavailable
+                         or (events is not None and event not in scope)})
         if observed != locked.observed:
             locked.observed = observed
             locked.save(update_fields=["observed"])
@@ -121,6 +202,7 @@ def deliver(pk):
             row.next_attempt = None
             row.deliveries = {k: "cancelled" if v == "pending" else v for k, v in row.deliveries.items()}
             row.save()
+            changed(row.owner_id)
             return
         if not direct and row.event != "test" and quiet(prefs, now):
             row.next_attempt = now + timedelta(minutes=1)
@@ -151,6 +233,7 @@ def deliver(pk):
             if latest.deliveries.get(name) == "pending":
                 latest.deliveries[name] = row.deliveries[name]
                 latest.save(update_fields=["deliveries"])
+                changed(latest.owner_id)
             row.deliveries.update(latest.deliveries)
     retry = "pending" in row.deliveries.values()
     due = timezone.now() + timedelta(minutes=4 ** (row.attempts - 1)) if retry else None

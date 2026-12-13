@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { apiFetch } from "../api";
 import { Modal } from "./Common";
 import "./ApiKeysPanel.css";
@@ -86,6 +86,7 @@ export default function NotificationsPanel() {
       }
       const data = await apiFetch(endpoint, { method: "POST", body });
       if (!test) load(data);
+      else window.dispatchEvent(new Event("mv-inbox-changed"));
       setNotice(test ? "Test queued. Check the notification centre for delivery status." : "Preferences saved.");
     } catch (err) {
       setError(err.message);
@@ -188,22 +189,50 @@ export function NotificationCentre() {
   const [result, setResult] = useState({ unread: 0, items: [] });
   const [error, setError] = useState("");
   const path = endpoint + "inbox/";
+  const sequence = useRef(0);
   useEffect(() => {
-    let active = true;
     const refresh = () => {
       if (document.hidden) return;
+      const id = ++sequence.current;
       apiFetch(path + (open ? "" : "?count=1")).then(data => {
-        if (active) { setResult(data); setError(""); }
-      }).catch(err => { if (active) setError(err.message); });
+        if (id === sequence.current) { setResult(data); setError(""); }
+      }).catch(err => { if (id === sequence.current) setError(err.message); });
     };
     refresh();
-    const timer = setInterval(refresh, open ? 15000 : 60000);
-    return () => { active = false; clearInterval(timer); };
+    const timer = setInterval(refresh, 60000);
+    window.addEventListener("mv-inbox-changed", refresh);
+    return () => {
+      sequence.current++;
+      clearInterval(timer);
+      window.removeEventListener("mv-inbox-changed", refresh);
+    };
   }, [open]);
+
+  useEffect(() => {
+    let stream;
+    const refresh = () => window.dispatchEvent(new Event("mv-inbox-changed"));
+    function connect() {
+      stream?.close();
+      if (document.hidden || !window.EventSource) return;
+      stream = new window.EventSource(endpoint + "events/");
+      stream.onmessage = refresh;
+    }
+    function visibility() {
+      connect();
+      if (!document.hidden) refresh();
+    }
+    connect();
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      stream?.close();
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, []);
 
   async function markRead() {
     try {
-      setResult(await apiFetch(path, { method: "POST", body: { through: result.items[0].id } }));
+      await apiFetch(path, { method: "POST", body: { through: result.items[0].id } });
+      window.dispatchEvent(new Event("mv-inbox-changed"));
     } catch (err) { setError(err.message); }
   }
   return <>
