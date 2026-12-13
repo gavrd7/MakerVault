@@ -270,6 +270,8 @@ def provider_settings(request):
                 details = {"url": route["url"], "has_token": bool(route.get("token"))}
                 if name == "home_assistant" and "service" in route:
                     details["service"] = route["service"]
+                if route.get("config_key") or route.get("topic"):
+                    details["has_target"] = True
                 return JsonResponse(details)
             providers.change_route(prefs, data)
             cancel_pending(prefs, {name})
@@ -282,5 +284,5 @@ def provider_settings(request):
     except InvalidToken:
         return JsonResponse({"error": "Restore the original Django secret to unlock provider settings."}, status=409)
     except (ValueError, RecursionError):
-        return JsonResponse({"error": "Check the HTTPS destination, notify service, token or push contact address."}, status=400)
+        return JsonResponse({"error": "Check the server URL, topic, configuration key, notify service, token or push contact address."}, status=400)
     return JsonResponse({"saved": True})

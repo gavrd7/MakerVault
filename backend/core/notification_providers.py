@@ -53,11 +53,26 @@ def valid_route(row):
         return False
 
 
+def destination_field(channel, path):
+    if channel == "apprise" and path in ("", "/", "/notify", "/notify/"):
+        return "config_key"
+    if channel == "ntfy" and path in ("", "/"):
+        return "topic"
+    return None
+
+
 def request_target(channel, route):
     """Expand bare server URLs at delivery time, including pre-existing encrypted routes."""
     url = urlsplit(route["url"])
     path = url.path or "/"
-    if path == "/" and channel == "gotify":
+    field = destination_field(channel, path)
+    if field:
+        value = route.get(field)
+        pattern = r"[A-Za-z0-9_-]{1,64}" if field == "topic" else r"[A-Za-z0-9._~-]{1,512}"
+        if not isinstance(value, str) or not re.fullmatch(pattern, value) or value in (".", ".."):
+            raise ValueError
+        path = ("/notify/" if field == "config_key" else "/") + value
+    elif path == "/" and channel == "gotify":
         path = "/message"
     elif path == "/" and channel == "home_assistant":
         service = route.get("service", "notify")
@@ -98,6 +113,14 @@ def change_route(prefs, data):
             if not isinstance(service, str):
                 raise ValueError
             row["service"] = service.strip().removeprefix("notify.")
+            request_target(name, row)
+        field = destination_field(name, urlsplit(row["url"]).path)
+        if field:
+            previous = config.get(name, {})
+            value = data.get(field)
+            if not value and previous.get("url") == row["url"]:
+                value = previous.get(field)
+            row[field] = value
             request_target(name, row)
         config[name] = row
     prefs.encrypted_routes = cipher(prefs.owner_id).encrypt(json.dumps(config).encode()).decode() if config else ""

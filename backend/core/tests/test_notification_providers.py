@@ -111,6 +111,27 @@ class ProviderTests(TestCase):
         self.assertNotIn("secret", row.message)
         self.assertEqual(row.deliveries["home_assistant"], "failed")
 
+    @patch("core.notification_channels.http.client.HTTPSConnection")
+    def test_private_targets_on_server_urls(self, connection):
+        from core.notification_channels import send
+        connection.return_value.getresponse.return_value.status = 200
+        for name, field, suffix, expected in [
+            ("apprise", "config_key", "", "/notify/Private_123"),
+            ("apprise", "config_key", "/notify/", "/notify/Private_123"),
+            ("ntfy", "topic", "/?priority=4", "/Private_123?priority=4"),
+        ]:
+            data = dict(provider=name, url="https://example.org" + suffix)
+            self.assertEqual(self.configure(**data).status_code, 400)
+            self.assertEqual(self.configure(**data, **{field: "../bad"}).status_code, 400)
+            self.assertEqual(self.configure(**data, **{field: "Private_123"}).status_code, 200)
+            edit = self.post({"action": "edit", "provider": name}, "providers/").json()
+            self.assertTrue(edit["has_target"])
+            self.assertNotIn("Private_123", str(edit))
+            self.assertEqual(self.configure(**data, **{field: ""}).status_code, 200)
+            send(NotificationPreferences.objects.get(owner=self.admin), name, "Test")
+            self.assertEqual(connection.return_value.request.call_args.args, ("POST", expected))
+            self.assertEqual(self.configure(provider=name, url="https://different.example.org").status_code, 400)
+
     def test_active_removal_cancels_pending_delivery(self):
         self.configure()
         self.select(["gotify", "inbox"])
@@ -161,7 +182,8 @@ class ProviderTests(TestCase):
             self.assertEqual(self.configure(provider=channel, keep_token=True, token="").status_code, 200)
             self.assertEqual(self.configure(provider=channel, url="https://new.example.org",
                                             keep_token=True, token="").status_code, 400)
-            self.assertEqual(self.configure(provider=channel, url="https://new.example.org").status_code, 200)
+            self.assertEqual(self.configure(provider=channel, url="https://new.example.org",
+                                            config_key="config", topic="topic").status_code, 200)
             self.assertEqual(self.client.get(self.url).json()["options"]["channels"], [channel, "inbox"])
             self.assertEqual(self.configure(provider=channel, action="remove").status_code, 200)
 

@@ -4,8 +4,8 @@ import { apiFetch } from "../api";
 const hints = {
   email: "Choose a verified account address for notifications.",
   gotify: "Enter the server URL and application token. MakerVault adds /message to a bare server URL.",
-  apprise: "Use the saved configuration endpoint ending in /notify/CONFIG_KEY.",
-  ntfy: "Use the full private topic URL. Add an access token if required.",
+  apprise: "Enter the server URL and configuration key. MakerVault adds /notify/ and the key.",
+  ntfy: "Enter the server URL and private topic. MakerVault adds the topic to the URL.",
   home_assistant: "Enter the server URL and long-lived access token. MakerVault adds /api/services/notify/ and the service name. Full endpoint URLs are used as entered.",
   push: "Generate the signing keys once for this instance. Push services receive the contact email. Each user must opt in on their device.",
 };
@@ -35,6 +35,10 @@ export default function NotificationProviders({ result, disabled, reload, subscr
   }
 
   const existing = saved(name, result);
+  const serverOnly = !/^https:\/\/[^/?#]+\/[^?#]/i.test(url);
+  const needsTarget = (name === "ntfy" && serverOnly) ||
+    (name === "apprise" && (serverOnly || /^https:\/\/[^/?#]+\/notify\/?(?:[?#]|$)/i.test(url)));
+  const keepTarget = details?.has_target && details.url === url;
   const readOnly = existing && !editing;
 
   async function loadDetails(key, data) {
@@ -143,13 +147,20 @@ export default function NotificationProviders({ result, disabled, reload, subscr
                   <input type="url" autoComplete="off" autoCapitalize="none" spellCheck={false} id="notify-url"
                     value={url} onChange={e => setUrl(e.target.value)} name="url" placeholder="https://" readOnly={readOnly} required />
                 </div>
-                {name === "home_assistant" && !/^https:\/\/[^/?#]+\/[^?#]/i.test(url) &&
+                {name === "home_assistant" && serverOnly &&
                   <div className="apiKeysField">
                     <label htmlFor="notify-service">Notification service</label>
                     <input id="notify-service" name="service" defaultValue={details?.service || "notify"}
                       readOnly={readOnly} required autoCapitalize="none" spellCheck={false} />
                     <small>Use notify for the default service or a device name such as mobile_app_phone.</small>
                   </div>}
+                {needsTarget && <div className="apiKeysField">
+                  <label htmlFor="notify-target">{name === "apprise" ? "Configuration key" : "Private topic"}</label>
+                  <input type="password" id="notify-target" name={name === "apprise" ? "config_key" : "topic"}
+                    autoComplete="new-password" required={!keepTarget} readOnly={readOnly}
+                    placeholder={keepTarget ? (readOnly ? "••••••••" : "Leave blank to keep the saved value") : ""} />
+                  {readOnly && !keepTarget && <small>Select Edit to complete this destination.</small>}
+                </div>}
                 <div className="apiKeysField">
                   <label htmlFor="notify-token">Token (if required)</label>
                   <input type="password" autoComplete="new-password" id="notify-token" name="token" readOnly={readOnly}
@@ -169,7 +180,7 @@ export default function NotificationProviders({ result, disabled, reload, subscr
               {editing && <button type="button" onClick={() => edit(false)}>Cancel</button>}
             </>)}
             {!editing && (available || existing) &&
-              <button type="button" disabled={!available} aria-label={"Test " + label} onClick={() => perform("test")}>Test</button>}
+              <button type="button" disabled={!available || (needsTarget && !keepTarget && existing)} aria-label={"Test " + label} onClick={() => perform("test")}>Test</button>}
           </div>
         </form>
         {error && <p role="alert" className="error">{error}</p>}
