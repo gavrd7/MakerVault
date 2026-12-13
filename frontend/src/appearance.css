@@ -1,11 +1,11 @@
 /* Low-specificity default: unstyled links follow the workspace palette, but
    link-buttons and purpose-specific link colours keep their own roles. */
-:where(html[data-mv-palette]:not([data-mv-palette="original"])) :where(a:any-link) {
+:where(html[data-mv-palette]:is([data-mv-resolved="light"],:not([data-mv-palette="original"]))) :where(a:any-link) {
   color: var(--mv-ui-accent, revert);
 }
 
 html:is(
-  [data-mv-palette="ocean"], [data-mv-palette="plum"], [data-mv-palette="forest"],
+  [data-mv-resolved="light"], [data-mv-palette="ocean"], [data-mv-palette="plum"], [data-mv-palette="forest"],
   [data-mv-palette="ember"], [data-mv-palette="graphite"], [data-mv-palette="midnight"]
 ) {
   background: var(--mv-workspace-background);
@@ -26,7 +26,7 @@ html:is(
     color: var(--mv-workspace-muted);
   }
   & .shell :is(.eyebrow, .settingsEyebrow) {
-    color: var(--mv-accent-focus);
+    color: var(--mv-ui-accent, var(--mv-accent-focus));
   }
   /* The active state is a filled button, not a one-sided stripe.
      Keyboard focus remains distinct from selection. */
@@ -35,7 +35,7 @@ html:is(
     border-color: transparent;
     background: var(--mv-workspace-panel);
     color: var(--mv-workspace-title);
-    box-shadow: inset 0 0 0 1px var(--mv-accent-focus);
+    box-shadow: inset 0 0 0 1px var(--mv-ui-accent, var(--mv-accent-focus));
   }
   & .settingsTabs button[aria-selected="true"] small {
     color: var(--mv-workspace-muted);
@@ -70,7 +70,7 @@ html:is(
     --ag-accent-color: var(--mv-ui-accent);
   }
   & :is(.shell, .modal) :is(button, a, input, select, textarea):focus-visible {
-    outline: 2px solid var(--mv-accent-focus);
+    outline: 2px solid var(--mv-ui-accent, var(--mv-accent-focus));
     outline-offset: 2px;
   }
 }
@@ -96,11 +96,11 @@ html:is(
 }
 .appearancePreviewAction {
   color: var(--mv-accent-ink);
-  background: var(--mv-accent-action);
-  border: 1px solid var(--mv-accent-focus);
+  background: var(--mv-ui-action, var(--mv-accent-action));
+  border: 1px solid var(--mv-ui-accent, var(--mv-accent-focus));
 }
 .appearancePreviewFocus {
-  outline: 2px solid var(--mv-accent-focus);
+  outline: 2px solid var(--mv-ui-accent, var(--mv-accent-focus));
   outline-offset: -2px;
 }
 

@@ -1,9 +1,9 @@
 :root{
   font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  color:var(--mv-ui-title,#e9eef7);background:#0b0f14;color-scheme:dark
+  color:var(--mv-ui-title,#e9eef7);background:var(--mv-light-panel,#0b0f14);color-scheme:dark
 }
 *{box-sizing:border-box}
-html,body{margin:0;min-height:100%;background:#0b0f14}
+html,body{margin:0;min-height:100%;background:var(--mv-light-panel,#0b0f14)}
 body{min-width:320px}
 a{color:var(--mv-ui-accent,#a99bff);text-decoration:none}
 a:hover{color:var(--mv-ui-accent,#c3b9ff)}
@@ -56,14 +56,14 @@ button,input,select,textarea{font:inherit}
   border-radius:10px;background:var(--mv-ui-inset,#0d131a);color:var(--mv-ui-title,#eef3fb);outline:none
 }
 .account-card input:focus,.account-card select:focus,.account-card textarea:focus{
-  border-color:var(--mv-ui-accent,var(--mv-accent-hover,#8069ee));box-shadow:var(--mv-ui-focus-shadow,0 0 0 3px var(--mv-ui-focus-shadow,rgba(124,92,255,.15)))
+  border-color:var(--mv-ui-accent,var(--mv-ui-action-hover,#8069ee));box-shadow:var(--mv-ui-focus-shadow,0 0 0 3px var(--mv-ui-focus-shadow,rgba(124,92,255,.15)))
 }
 .account-card input[type="checkbox"],.account-card input[type="radio"]{accent-color:var(--mv-ui-accent,#7c5cff)}
 .account-card button,.account-card input[type="submit"],.account-card a[role="button"]{
-  min-height:42px;padding:10px 14px;border:1px solid var(--mv-accent-action,var(--mv-accent-action,#7258e8));border-radius:10px;
-  background:var(--mv-accent-action,var(--mv-accent-action,#7258e8));color:#fff;font-weight:700;cursor:pointer;text-decoration:none
+  min-height:42px;padding:10px 14px;border:1px solid var(--mv-accent-action,var(--mv-ui-action,#7258e8));border-radius:10px;
+  background:var(--mv-accent-action,var(--mv-ui-action,#7258e8));color:#fff;font-weight:700;cursor:pointer;text-decoration:none
 }
-.account-card button:hover,.account-card input[type="submit"]:hover{background:var(--mv-accent-hover,var(--mv-accent-hover,#8069ee));border-color:var(--mv-accent-hover,var(--mv-accent-hover,#8069ee))}
+.account-card button:hover,.account-card input[type="submit"]:hover{background:var(--mv-accent-hover,var(--mv-ui-action-hover,#8069ee));border-color:var(--mv-accent-hover,var(--mv-ui-action-hover,#8069ee))}
 .account-card button[type="button"],.account-card button.secondary{
   background:var(--mv-ui-control,#151d27);border-color:var(--mv-ui-control-border,#374251);color:var(--mv-ui-title,#dce5f2)
 }
@@ -125,7 +125,7 @@ button,input,select,textarea{font:inherit}
 .security-page-head p{margin:0;max-width:650px}
 .account-eyebrow{display:block;color:var(--mv-ui-accent,#9d8cff);font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;margin-bottom:8px}
 .account-button{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:10px 14px;border:1px solid var(--mv-ui-control-border,#3a4657);border-radius:10px;background:var(--mv-ui-control,#151d27);color:var(--mv-ui-title,#dfe7f3);font-weight:700}
-.account-button.primary{background:var(--mv-accent-action,var(--mv-accent-action,#7258e8));border-color:var(--mv-accent-action,var(--mv-accent-action,#7258e8));color:#fff}
+.account-button.primary{background:var(--mv-accent-action,var(--mv-ui-action,#7258e8));border-color:var(--mv-accent-action,var(--mv-ui-action,#7258e8));color:#fff}
 .account-button.danger{background:#2b171c;border-color:#6a3640;color:#ffb7c0}
 .account-callout,.callback-box{border:1px solid var(--mv-ui-border,#344052);border-radius:12px;background:var(--mv-ui-panel,#111925);padding:14px 16px;margin:18px 0}
 .account-callout.compact{margin-top:8px}
@@ -176,7 +176,7 @@ button,input,select,textarea{font:inherit}
   display:grid!important;grid-template-columns:auto minmax(0,1fr);gap:12px!important;align-items:start;
   min-height:96px;padding:14px;border:1px solid var(--mv-ui-border,#334052);border-radius:12px;background:var(--mv-ui-inset,#0d131a);cursor:pointer
 }
-.oidc-toggle-card:hover{border-color:#55479d;background:var(--mv-ui-panel,#101724)}
+.oidc-toggle-card:hover{border-color:var(--mv-light-accent,#55479d);background:var(--mv-ui-panel,#101724)}
 .oidc-toggle-card input{margin:3px 0 0;width:18px;height:18px}
 .oidc-toggle-card strong,.oidc-toggle-card small{display:block}
 .oidc-toggle-card strong{color:var(--mv-ui-title,#e7edf7);font-size:14px}

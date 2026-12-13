@@ -1,6 +1,6 @@
 {% load static %}
 <!doctype html>
-<html lang="{{ LANGUAGE_CODE|default:'en-gb' }}" data-mv-palette="{{ appearance_palette }}">
+<html lang="{{ LANGUAGE_CODE|default:'en-gb' }}" data-mv-palette="{{ appearance.palette }}" data-mv-mode="{{ appearance.mode }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,6 +8,7 @@
   <meta name="theme-color" content="#10161e">
   <title>MakerVault</title>
   <link rel="icon" type="image/svg+xml" href="{% static 'core/favicon.svg' %}?v=2">
+  <script src="{% static 'core/appearance-mode.js' %}"></script>
   <link rel="stylesheet" href="{% static 'core/appearance-tokens.css' %}">
   <link rel="stylesheet" href="{% static 'app/assets/app.css' %}">
 </head>

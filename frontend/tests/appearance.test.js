@@ -37,3 +37,34 @@ for (const name of ["ocean", "plum", "forest", "ember", "graphite", "midnight"])
     }
   });
 }
+
+test("Light mode keeps normal text, primary buttons and focus legible with every palette", () => {
+  const light = css.split('html[data-mv-resolved="light"] {')[1].split("}")[0];
+  const base = css.split("[data-mv-palette=")[0];
+  const asRGB = hex => hex.match(/../g).map(n => parseInt(n, 16));
+  const mix = (first, weight, second) => asRGB(first).map((n, i) =>
+    Math.round(n * weight / 100 + asRGB(second)[i] * (1 - weight / 100)).toString(16).padStart(2, "0")).join("");
+  for (const palette of ["original", "ocean", "plum", "forest", "ember", "graphite", "midnight"]) {
+    const colours = palette === "original" ? css.slice(0, css.indexOf('}', base.length) + 1)
+      : css.split(`[data-mv-palette="${palette}"] {`)[1].split("}")[0];
+    const toMap = source => Object.fromEntries([...source.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(([, key, value]) => [key, value]));
+    const tokens = { ...toMap(colours), ...toMap(light) };
+    const resolve = value => {
+      if (value === "white") return "ffffff";
+      if (/^#[a-f\d]{6}$/.test(value)) return value.slice(1);
+      if (value.startsWith("var(")) return resolve(tokens[value.slice(4, -1)]);
+      const match = value.match(/^color-mix\(in srgb, (.+) (\d+)%, (.+)\)$/);
+      assert.ok(match, value);
+      return mix(resolve(match[1]), Number(match[2]), resolve(match[3]));
+    };
+    const c = key => resolve(tokens[key]);
+    for (const surface of ["--mv-workspace-background", "--mv-workspace-panel", "--mv-ui-inset", "--mv-ui-hover"]) {
+      for (const ink of ["--mv-workspace-title", "--mv-workspace-muted", "--mv-ui-accent"]) {
+        assert.ok(contrast(c(ink), c(surface)) >= 4.5, `${palette}: ${ink} on ${surface}`);
+      }
+    }
+    assert.ok(contrast("ffffff", c("--mv-ui-action")) >= 4.5, palette);
+    assert.ok(contrast("ffffff", c("--mv-ui-action-hover")) >= 4.5, palette);
+    assert.ok(contrast(c("--mv-ui-control-border"), c("--mv-ui-inset")) >= 3, palette);
+  }
+});

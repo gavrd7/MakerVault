@@ -75,7 +75,7 @@
 }
 
 html:is(
-  [data-mv-palette="ocean"], [data-mv-palette="plum"], [data-mv-palette="forest"],
+  [data-mv-resolved="light"], [data-mv-palette="ocean"], [data-mv-palette="plum"], [data-mv-palette="forest"],
   [data-mv-palette="ember"], [data-mv-palette="graphite"], [data-mv-palette="midnight"]
 ) {
   --mv-accent-surface-applied: var(--mv-accent-surface);
@@ -106,4 +106,32 @@ html:is(
   --muted: var(--mv-ui-muted);
   --accent: var(--mv-ui-accent);
   --mv-ui-focus-shadow: 0 0 0 3px color-mix(in srgb, var(--mv-accent-focus) 22%, transparent);
+}
+
+/* Resolve a light surface family from the selected palette's accent. Do not
+   invert media, printer states, diagrams, or model/filament data colours. */
+html[data-mv-resolved="light"] {
+  color-scheme: light;
+  --mv-workspace-background: color-mix(in srgb, white 96%, var(--mv-accent-action));
+  --mv-workspace-panel: color-mix(in srgb, white 99%, var(--mv-accent-action));
+  --mv-workspace-title: color-mix(in srgb, #151b26 92%, var(--mv-accent-action));
+  --mv-workspace-muted: color-mix(in srgb, #465262 90%, var(--mv-accent-action));
+  --mv-accent-surface-applied: color-mix(in srgb, white 91%, var(--mv-accent-action));
+  --mv-ui-inset: color-mix(in srgb, white 93%, var(--mv-accent-action));
+  --mv-ui-control: color-mix(in srgb, white 93%, var(--mv-accent-action));
+  --mv-ui-hover: color-mix(in srgb, white 86%, var(--mv-accent-action));
+  --mv-ui-border: color-mix(in srgb, white 67%, var(--mv-accent-action));
+  --mv-ui-control-border: color-mix(in srgb, #465262 77%, white);
+  --mv-ui-accent: color-mix(in srgb, var(--mv-accent-action) 72%, #171825);
+  --mv-ui-action: var(--mv-ui-accent);
+  --mv-ui-action-hover: color-mix(in srgb, var(--mv-ui-accent) 82%, #171825);
+  --mv-ui-focus-shadow: 0 0 0 3px color-mix(in srgb, var(--mv-ui-accent) 23%, transparent);
+  --mv-light-panel: var(--mv-ui-panel);
+  --mv-light-inset: var(--mv-ui-inset);
+  --mv-light-hover: var(--mv-ui-hover);
+  --mv-light-title: var(--mv-ui-title);
+  --mv-light-muted: var(--mv-ui-muted);
+  --mv-light-border: var(--mv-ui-border);
+  --mv-light-control-border: var(--mv-ui-control-border);
+  --mv-light-accent: var(--mv-ui-accent);
 }

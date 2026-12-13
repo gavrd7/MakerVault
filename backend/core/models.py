@@ -29,7 +29,13 @@ class AppearancePreference(models.Model):
         GRAPHITE = "graphite", "Graphite"
         MIDNIGHT = "midnight", "Midnight"
 
+    class Mode(models.TextChoices):
+        DARK = "dark", "Dark"
+        LIGHT = "light", "Light"
+        SYSTEM = "system", "Follow device"
+
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    mode = models.CharField(max_length=6, choices=Mode.choices, default=Mode.DARK)
     palette = models.CharField(max_length=12, choices=Palette.choices, default=Palette.ORIGINAL)
 
     class Meta:
@@ -37,7 +43,11 @@ class AppearancePreference(models.Model):
             models.CheckConstraint(
                 condition=models.Q(palette__in=("original", "ocean", "plum", "forest", "ember", "graphite", "midnight")),
                 name="core_appearance_palette_supported",
-            )
+            ),
+            models.CheckConstraint(
+                condition=models.Q(mode__in=("dark", "light", "system")),
+                name="core_appearance_mode_supported",
+            ),
         ]
 
 

@@ -373,7 +373,7 @@ export default function SettingsPage({ appearance, config, onBackupStarted, onOp
         <strong>User Account</strong><small>Email, password, MFA, sign-in methods and sessions</small>
       </button>
       <button type="button" role="tab" id="settings-appearance-tab" aria-controls={activeTab === "appearance" ? "settings-appearance-panel" : undefined} aria-selected={activeTab === "appearance"} className={activeTab === "appearance" ? "active" : ""} onClick={() => setActiveTab("appearance")}>
-        <strong>Appearance</strong><small>Preview and choose a colour palette</small>
+        <strong>Appearance</strong><small>Preview and choose a colour mode and palette</small>
       </button>
       {config?.is_superuser && <button type="button" role="tab" aria-selected={activeTab === "security"} className={activeTab === "security" ? "active" : ""} onClick={() => setActiveTab("security")}>
         <strong>Security</strong><small>Identity providers and server-wide authentication</small>
