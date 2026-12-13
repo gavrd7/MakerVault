@@ -687,8 +687,12 @@ export default function PrintingPage({ config, projects, searchTarget = null, on
           {recentModels.map(model => <article className="printingListRow printingModelRow" key={model.id}>
             <div><strong>{model.name}</strong><small>{model.project || "Standalone model"} · {model.revision_count} revision{model.revision_count === 1 ? "" : "s"}</small></div>
             <div className="printingBadges">{model.revisions.flatMap(r => r.assets).slice(0,3).map(asset => <Badge key={asset.id}>{asset.file.category_label}</Badge>)}</div>
-            <button type="button" onClick={() => setSliceDraftModel(model)}>Saved slice drafts</button>
-                {canChangeModel && <button onClick={() => setManageModel(model)}>Manage</button>}
+            <div className="printingLibraryActions modelActionsWithToggle">
+              <div className="modelActionButtons">
+                <button type="button" onClick={() => setSliceDraftModel(model)}>Saved slice drafts</button>
+                {canChangeModel && <button type="button" onClick={() => setManageModel(model)}>Manage</button>}
+              </div>
+            </div>
           </article>)}
           {!recentModels.length && <div className="printingEmptyInline">No 3D models yet.</div>}
         </div>

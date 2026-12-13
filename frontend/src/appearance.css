@@ -150,6 +150,12 @@ html[data-mv-resolved="light"] {
     border-color: var(--mv-light-warning-border);
     color: var(--mv-light-warning-ink);
   }
+  & .projectCompleteButton {
+    background: #c5e8d3;
+    border-color: #3e7755;
+    color: var(--mv-light-good-ink);
+  }
+  & .projectCompleteButton:hover { background: #b0dec3; }
   & .deviceWizardRequirement p { color: var(--mv-light-warning-ink); }
   & :is(.badge.badge-danger) {
     background: var(--mv-light-danger-surface);
