@@ -1,3 +1,4 @@
+import { NotificationCentre } from "./components/NotificationsPanel";
 import React, { useCallback, useEffect, useState } from "react";
 import { AllCommunityModule, ModuleRegistry } from "ag-grid-community";
 import { apiFetch } from "./api";
@@ -62,6 +63,7 @@ export default function App() {
   const [tagResolveToken, setTagResolveToken] = useState("");
   const [backupWatchId, setBackupWatchId] = useState("");
   const [toast, setToast] = useState(null);
+  const [bellSlot, setBellSlot] = useState(null);
   const [brandImageFailed, setBrandImageFailed] = useState(false);
 
   const showToast = useCallback((tone, title, message) => {
@@ -320,6 +322,7 @@ export default function App() {
           <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" /><path d="M16 45V19h8l8 12 8-12h8v26h-8V31l-8 11-8-11v14z" /></svg>
           <span>MakerVault</span>
         </div>}
+        <div className="mobileBellSlot" ref={setBellSlot} />
         <small className="brandVersion">{config?.version ? "v" + config.version : "version loading…"} · AGPL</small>
       </div>
       <GlobalSearch onOpenResult={openSearchResult} onOpenAdvanced={openAdvancedSearch} />
@@ -333,7 +336,7 @@ export default function App() {
       <div className="asideBottom">{config?.is_superuser && <a href="/admin/">Administration</a>}<a href="/accounts/logout/">Sign out</a></div>
     </aside>
     <main>
-      <header><div><h1>{section}</h1><p>{config ? `${config.user} · ${config.timezone} · ${config.currency}` : "Loading MakerVault…"}</p></div>{section === "Board Catalogue" && config?.permissions?.add_board && <button className="primary" onClick={() => setImportOpen(true)}>Add from URL</button>}</header>
+      <header><div><h1>{section}</h1><p>{config ? `${config.user} · ${config.timezone} · ${config.currency}` : "Loading MakerVault…"}</p></div>{section === "Board Catalogue" && config?.permissions?.add_board && <button className="primary" onClick={() => setImportOpen(true)}>Add from URL</button>}{config && <NotificationCentre key={config.user} mobileSlot={bellSlot} />}</header>
       {error && <div className="error">{error}</div>}{notice && <div className="notice">{notice}<button onClick={() => setNotice("")}>×</button></div>}
       {page()}
     </main>
