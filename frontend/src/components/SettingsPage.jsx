@@ -98,7 +98,7 @@ function AccountSettingsFrame({ src, title }) {
   return <iframe className="settingsAccountFrame" title={title} src={src} style={{ height }} onLoad={frameLoaded} />;
 }
 
-export default function SettingsPage({ config, onBackupStarted, onOpenPrinterConnections }) {
+export default function SettingsPage({ appearance, config, onBackupStarted, onOpenPrinterConnections }) {
   const [settings, setSettings] = useState(null);
   const [form, setForm] = useState(null);
   const [integrations, setIntegrations] = useState([]);
@@ -372,7 +372,7 @@ export default function SettingsPage({ config, onBackupStarted, onOpenPrinterCon
       <button type="button" role="tab" aria-selected={activeTab === "account"} className={activeTab === "account" ? "active" : ""} onClick={() => setActiveTab("account")}>
         <strong>User Account</strong><small>Email, password, MFA, sign-in methods and sessions</small>
       </button>
-      <button type="button" role="tab" aria-selected={activeTab === "appearance"} className={activeTab === "appearance" ? "active" : ""} onClick={() => setActiveTab("appearance")}>
+      <button type="button" role="tab" id="settings-appearance-tab" aria-controls={activeTab === "appearance" ? "settings-appearance-panel" : undefined} aria-selected={activeTab === "appearance"} className={activeTab === "appearance" ? "active" : ""} onClick={() => setActiveTab("appearance")}>
         <strong>Appearance</strong><small>Preview and choose an accent palette</small>
       </button>
       {config?.is_superuser && <button type="button" role="tab" aria-selected={activeTab === "security"} className={activeTab === "security" ? "active" : ""} onClick={() => setActiveTab("security")}>
@@ -453,7 +453,7 @@ export default function SettingsPage({ config, onBackupStarted, onOpenPrinterCon
       {accountRoute === "/accounts/3rdparty/" && <div className="settingsCallout"><strong>Connected accounts</strong><p>Any external identities linked to your MakerVault login will appear below. If none are linked, you can keep using your local password. Available connection options depend on configured identity providers.</p></div>}
       {accountRoute === "notifications" ? <NotificationsPanel /> : accountRoute === "api-keys" ? <ApiKeysPanel /> : accountRoute === "connected-devices" ? <ConnectedDevicesPanel /> : <AccountSettingsFrame key={accountRoute} src={accountRoute} title="Account preferences" />}
     </section>}
-    {activeTab === "appearance" && <AppearancePanel />}
+    {activeTab === "appearance" && <AppearancePanel appearance={appearance} />}
     {activeTab === "security" && config?.is_superuser && <section className="panel settingsPanel">
       <div className="panelHead"><div><h3>Security</h3><p>Server-wide authentication and identity-provider administration.</p></div></div>
       <div className="settingsAccountLinks settingsAccountSelector" role="group" aria-label="Security options">

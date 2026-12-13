@@ -84,6 +84,7 @@ html:is(
   gap: 12px;
   max-width: 520px;
 }
+.appearancePreviewHelp { margin: 0; line-height: 1.5; }
 .appearancePreview {
   display: grid;
   gap: 12px;
@@ -104,4 +105,10 @@ html:is(
 .appearancePreviewFocus {
   outline: 2px solid var(--mv-accent-focus);
   outline-offset: -2px;
+}
+
+
+@media (forced-colors: active) {
+  .appearancePreviewFocus { outline-color: Highlight; }
+  .appearancePreviewAction { border-color: ButtonText; }
 }

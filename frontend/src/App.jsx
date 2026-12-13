@@ -12,6 +12,7 @@ import ProjectsPage from "./components/ProjectsPage";
 import FilesPage from "./components/FilesPage";
 import AboutPage from "./components/AboutPage";
 import SettingsPage from "./components/SettingsPage";
+import useAppearance from "./hooks/useAppearance";
 import PrintingPage, { preloadSlicerWorkbench } from "./components/PrintingPage";
 import GlobalSearch from "./components/GlobalSearch";
 import ResponsiveNav from "./components/ResponsiveNav";
@@ -38,6 +39,7 @@ function formatBackupBytes(value) {
 
 export default function App() {
   const [section, setSection] = useState("Dashboard");
+  const appearance = useAppearance(section === "Settings");
   const [makerTagIntent, setMakerTagIntent] = useState(null);
   const [makerTagReturn, setMakerTagReturn] = useState(null);
   const [dashboard, setDashboard] = useState(null);
@@ -311,7 +313,7 @@ export default function App() {
     if (section === "Projects") return <ProjectsPage projects={projects} setProjects={setProjects} config={config} refreshDashboard={refreshDashboard} refreshInventory={refreshInventory} onOpenMakerTags={openMakerTagsForRecord} boards={boards} components={components} inventory={inventory} openProjectId={projectTarget} onOpenConsumed={() => setProjectTarget("")} />;
     if (section === "3D Printing" || section === "MakerVault Slicer" || section === "Model Library") return <PrintingPage key={section} initialWorkspaceView={section === "MakerVault Slicer" ? "slicer" : "overview"} onOpenSlicer={(jobId = null) => { if (["ready", "preview"].includes(slicerStatus.state)) { setSearchTarget(jobId ? { type: "slicer_job", id: jobId, token: Date.now() } : null); setSection("MakerVault Slicer"); } }} slicerStatus={slicerStatus} config={config} projects={projects} onOpenMakerTags={openMakerTagsForRecord} onModelLibraryBack={() => { setSearchTarget(null); setSection("3D Printing"); }} searchTarget={searchTarget} onOpenConsumed={token => setSearchTarget(current => consumePrinterIntent(current, token))} />;
     if (section === "Files") return <FilesPage projects={projects} config={config} searchTarget={searchTarget?.type === "files" ? searchTarget : null} onOpenModel={modelId => { setSearchTarget({ type: "models", id: modelId, token: Date.now() }); setSection("Model Library"); }} onOpenProject={projectId => { setProjectTarget(projectId); setSection("Projects"); }} />;
-    if (section === "Settings") return <SettingsPage config={config} onBackupStarted={watchBackup} onOpenPrinterConnections={() => { setSearchTarget(null); setSection("3D Printing"); }} />;
+    if (section === "Settings") return <SettingsPage appearance={appearance} config={config} onBackupStarted={watchBackup} onOpenPrinterConnections={() => { setSearchTarget(null); setSection("3D Printing"); }} />;
     return <AboutPage config={config} />;
   }
 

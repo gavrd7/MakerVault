@@ -74,6 +74,6 @@ To supply existing browser push keys instead, configure `MAKERVAULT_VAPID_PUBLIC
 
 ### Appearance
 
-Open **Settings → Appearance** to preview the Original, Ocean, Plum, Forest, Ember, Graphite or Midnight palette. Choose **Save appearance** to apply it to your signed-in workspace. The choice follows your account on other devices when they next open MakerVault. **Reset to default** restores the Original palette.
+Open **Settings → Appearance** to preview the Original, Ocean, Plum, Forest, Ember, Graphite or Midnight palette. The workspace previews your choice while Appearance is open. Choose **Save appearance** to keep it, or **Cancel preview** to go back without saving. The choice follows your account on other devices when they next open MakerVault. **Reset to default** restores the Original palette.
 
 Palettes change the sidebar colour and key interface accents without changing layouts, printer status indicators, material colours, charts or model previews. Sign-in screens retain MakerVault's standard appearance.
