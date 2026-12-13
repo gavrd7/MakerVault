@@ -31,6 +31,7 @@ MakerVault runs on your own server, with your workshop data and files under your
 - **Work with electronics.** Design wiring diagrams with the Wiring Lab and connect components to your existing catalogues.
 - **Organise files and models.** Store project files, revisions and 3D models, and preview STL/3MF files in the browser.
 - **Prepare and manage prints.** Arrange models, slice them, review G-code and submit prints using supported printer connections.
+- **Stay informed.** [Choose alerts](docs/guide/using/notifications.md) for printer faults, low stock and project deadlines. Check the bell or send updates to your preferred service.
 - **Track filament and finished parts.** Manage material products, physical spools, print records and the parts you produce.
 - **Connect the physical workshop.** Use QR/RFID/NFC MakerTags to identify records, with optional printer monitoring, cameras and MakerVault hardware.
 
@@ -60,7 +61,7 @@ Printer connectivity and advanced combinations depend on the engine, printer and
 
 ## Get started
 
-Application version: v1.8.5. See the [changelog](CHANGELOG.md) for release history.
+Application version: v1.9.0. See the [changelog](CHANGELOG.md) for release history.
 
 MakerVault is designed to be self-hosted with Docker Compose. Its standard deployment uses the application, MakerVault Slicer, PostgreSQL and Redis.
 

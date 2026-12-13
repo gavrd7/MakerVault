@@ -10,6 +10,8 @@ Learn to install MakerVault, record what you own and bring your projects, files 
 [MakerVault Slicer guide](3d-printing/slicer.md)
 </div>
 
+[Choose workshop alerts](using/notifications.md) · [Set up email and password recovery](advanced/email.md)
+
 <div class="guide-grid" markdown>
 <div class="guide-card" markdown>
 ### Set up your own server
