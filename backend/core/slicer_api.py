@@ -28,7 +28,7 @@ from .slicer_profile_edit import SETTINGS as EDITABLE_PROFILE_SETTINGS, customis
 from .slicer_profile_lineage import inspect_orca_lineage
 from .slicer_native_resolution import resolved_native_profile
 from .slicer_native_overrides import ORCA_PLATES
-from .slicer_plate_types import inspect_engine_plates
+from .slicer_plate_types import NATIVE_PLATE_ENGINES, inspect_engine_plates, plate_is_allowed
 from .slicer_process_settings import process_schema, validate_process_overrides, apply_process_overrides
 from .slicer_modifier_volumes import validate_modifier_volumes, MAX_TOTAL_MODIFIERS
 from .slicer_flush_settings import validate_flush_settings
@@ -751,19 +751,25 @@ def _draft(user, data):
         native_labels[f"{kind}_preset"] = label
 
     plate_type = _preset(data, "plate", 80) if "plate" in data else "default"
-    if engine.key in ("orcaslicer", "crealityprint", "bambustudio", "elegooslicer", "anycubicslicernext"):
+    if engine.key in NATIVE_PLATE_ENGINES:
         if plate_type not in ORCA_PLATES:
             raise ValueError("Choose a supported native build plate type.")
-        if engine.key in ("crealityprint", "bambustudio", "anycubicslicernext") and plate_type != "default":
-            printer_profile = native_profiles.get("printer_profile")
-            if not printer_profile:
-                raise ValueError("Select a native printer profile before choosing a plate.")
+        printer_profile = native_profiles.get("printer_profile")
+        if not printer_profile and plate_type != "default" and engine.key != "orcaslicer":
+            raise ValueError("Select a native printer profile before choosing a plate.")
+        if printer_profile:
             try:
-                supported = inspect_engine_plates(printer_profile)["supported"]
+                metadata = inspect_engine_plates(printer_profile)
             except (SlicerProfileError, ValueError, TypeError, OSError) as exc:
-                raise ValueError("Native build plate capabilities could not be verified.") from exc
-            if plate_type not in supported:
-                raise ValueError("Build plate is not supported by the selected printer profile.")
+                if plate_type != "default":
+                    raise ValueError("Native build plate capabilities could not be verified.") from exc
+                # Keep draft creation available for an unresolved native
+                # profile; execution must still validate before slicing.
+            else:
+                if plate_type == "default":
+                    plate_type = metadata["default"] or "default"
+                elif not plate_is_allowed(engine.key, plate_type, metadata):
+                    raise ValueError("Build plate is not supported by the selected printer profile.")
     elif plate_type != "default":
         raise ValueError("Build plate overrides are not supported by this slicer engine.")
     return SliceJob.objects.create(
@@ -2463,11 +2469,11 @@ def profile_flush_defaults(request, profile_id):
 @require_http_methods(["GET"])
 def profile_plate(request, profile_id):
     profile = SlicerProfile.objects.filter(
-        pk=profile_id, owner=request.user, engine__in=["orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer", "anycubicslicernext"], kind="printer"
+        pk=profile_id, owner=request.user, engine__in=NATIVE_PLATE_ENGINES | {"prusaslicer"}, kind="printer"
     ).select_related("file_asset").first()
     if not profile:
-        return _error("Owned Orca or Creality machine profile not found.", 404)
-    if profile.engine in ("orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"):
+        return _error("Owned native machine profile not found.", 404)
+    if profile.engine in NATIVE_PLATE_ENGINES:
         try:
             geometry = (inspect_creality_plate(profile) if profile.engine == "crealityprint"
                         else inspect_bambu_plate(profile) if profile.engine == "bambustudio"
@@ -2479,12 +2485,12 @@ def profile_plate(request, profile_id):
         # The frontend may display approved artwork against the configured
         # printer dimensions, but this never changes slice-fit validation.
         geometry = {"status": "unavailable", "reason": "Use printer build dimensions."}
-    if profile.engine in ("orcaslicer", "crealityprint", "snapmakerorca", "elegooslicer", "anycubicslicernext"):
+    if profile.engine in NATIVE_PLATE_ENGINES:
         try:
             geometry["bed_types"] = inspect_engine_plates(profile)
         except (SlicerProfileError, ValueError, OSError, TypeError):
             geometry["bed_types"] = {"default": None, "supported": [],
-                                     "default_source": "not declared"}
+                                     "default_source": "unavailable"}
     if profile.engine == "snapmakerorca":
         from .slicer_snapmaker_adapter import native_tool_topology, SnapmakerMappingError
         try:

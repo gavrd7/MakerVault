@@ -63,6 +63,63 @@ class NativeSlicerPlateAndColourTests(SimpleTestCase):
         self.assertEqual(resolved,"textured_pei")
         self.assertGreaterEqual(fetch.call_count,1)
 
+    @patch("core.slicer_plate_types._official_machine_model")
+    @patch("core.slicer_plate_types.resolved_native_profile")
+    def test_exact_catalogue_model_metadata_and_explicit_preset_precedence(self, resolved, lookup):
+        resolved.return_value = b'{"printer_model":"Creality K2","support_multi_bed_types":"1"}'
+        lookup.return_value = {"default_bed_type": "Textured PEI Plate"}
+        machine = SimpleNamespace(
+            engine="orcaslicer", engine_version="2.5.3",
+            provenance=("OrcaSlicer/OrcaSlicer@40c05129f566f3aef354ef4f9a6b3761fc678365"
+                        "/Creality/machine/Creality K2 0.4 nozzle.json"),
+        )
+        self.assertEqual(inspect_engine_plates(machine)["default"], "textured_pei")
+        lookup.assert_called_once_with(
+            "OrcaSlicer/OrcaSlicer", "40c05129f566f3aef354ef4f9a6b3761fc678365",
+            "Creality", "Creality K2",
+        )
+        lookup.reset_mock()
+        machine.provenance = machine.provenance.replace("40c05129f566f3aef354ef4f9a6b3761fc678365", "v2.5.0")
+        self.assertIsNone(inspect_engine_plates(machine)["default"])
+        lookup.assert_not_called()
+        resolved.return_value = b'{"default_bed_type":["High Temp Plate"],"printer_model":"Creality K2"}'
+        self.assertEqual(inspect_engine_plates(machine)["supported"], ["high_temp"])
+        lookup.assert_not_called()
+
+    @patch("core.slicer_plate_types._official_machine_model")
+    @patch("core.slicer_plate_types.resolved_native_profile")
+    def test_model_defaults_can_differ_for_same_printer_across_engines(self, resolved, lookup):
+        # Minimal bed fields from each exact upstream machine-model record.
+        cases = [
+            ("orcaslicer", "2.5.3", "OrcaSlicer/OrcaSlicer",
+             "40c05129f566f3aef354ef4f9a6b3761fc678365",
+             "Creality", "Creality K2", "Textured PEI Plate", "textured_pei"),
+            ("crealityprint", "7.3.1", "CrealityOfficial/CrealityPrint",
+             "v7.3.1", "Creality", "Creality K2", "Cool Plate", "cool"),
+            ("bambustudio", "02.09.01.70", "bambulab/BambuStudio",
+             "v02.09.01.70", "BBL", "Bambu Lab X1 Carbon", "Textured PEI Plate", "textured_pei"),
+        ]
+        for engine, version, repo, ref, vendor, model, native, key in cases:
+            with self.subTest(engine=engine):
+                machine = SimpleNamespace(
+                    engine=engine, engine_version=version,
+                    provenance=f"{repo}@{ref}/{vendor}/machine/{model} 0.4 nozzle.json",
+                )
+                resolved.return_value = json.dumps({"printer_model": model}).encode()
+                lookup.return_value = {"default_bed_type": native}
+                self.assertEqual(inspect_engine_plates(machine)["default"], key)
+                lookup.assert_called_with(repo, ref, vendor, model)
+
+    @patch("core.slicer_plate_types.resolved_native_profile")
+    def test_orca_family_manual_selection_cannot_override_declared_exclusion(self, resolved):
+        resolved.return_value = b'{"not_support_bed_types":["Cool Plate"]}'
+        machine = SimpleNamespace(engine="anycubicslicernext", provenance="")
+        self.assertEqual(effective_orca_plate("textured_pei", {}, machine), "textured_pei")
+        with self.assertRaisesRegex(ValueError, "not supported"):
+            effective_orca_plate("cool", {}, machine)
+        with self.assertRaisesRegex(ValueError, "not supported"):
+            effective_orca_plate("default", {"curr_bed_type":"Cool Plate"}, machine)
+
     def test_numeric_native_default_and_excluded_bed_types(self):
         self.assertEqual(native_plate_key("4"), "textured_pei")
         self.assertEqual(native_plate_key(4), "textured_pei")
