@@ -22,19 +22,33 @@ try {
     const applied = () => page.locator("html").getAttribute("data-mv-palette");
     const colour = el => el.evaluate(e => getComputedStyle(e).backgroundColor);
     const sidebar = page.locator(".shell > aside");
-    const select = page.getByLabel("Accent palette", {exact: true});
+    const select = page.getByLabel("Colour palette", {exact: true});
     await page.goto(origin);
     await open();
     assert.equal(await applied(), "original");
     const sidebarWidth = (await sidebar.boundingBox()).width;
+    const body = page.locator("body");
+    const pageHeading = page.locator(".shell > main > header h1");
+    const eyebrow = page.locator(".settingsHero .settingsEyebrow");
+    const activeNav = sidebar.locator("nav button.active");
+    const textColour = el => el.evaluate(e => getComputedStyle(e).color);
+    const originalBackground = await colour(body);
+    const originalTitle = await textColour(pageHeading);
+    const originalEyebrow = await textColour(eyebrow);
 
     await select.selectOption("midnight");
     assert.equal(await applied(), "midnight");
     assert.equal(await colour(sidebar), "rgb(21, 25, 43)");
     assert.equal((await sidebar.boundingBox()).width, sidebarWidth);
+    assert.notEqual(await colour(body), originalBackground);
+    assert.notEqual(await textColour(pageHeading), originalTitle);
+    assert.notEqual(await textColour(eyebrow), originalEyebrow);
+    assert.match(await activeNav.evaluate(e => getComputedStyle(e).boxShadow), /0px 0px 0px 1px inset/);
     await page.getByRole("button", {name: "Cancel preview"}).click();
     assert.equal(await applied(), "original");
 
+    assert.equal(await colour(body), originalBackground);
+    assert.equal(await textColour(pageHeading), originalTitle);
     await select.selectOption("ocean");
     await page.getByRole("tab", {name: /User Account/}).click();
     assert.equal(await applied(), "original");
@@ -58,6 +72,9 @@ try {
     await page.getByRole("status").filter({hasText: "Appearance saved."}).waitFor();
     await page.reload();
     assert.equal(await applied(), "forest");
+    await page.getByRole("navigation", {name: "Main navigation"}).getByRole("button", {name: "3D Printing", exact: true}).click();
+    const printingEyebrow = page.locator(".printingHero .settingsEyebrow").first();
+    assert.equal(await textColour(printingEyebrow), "rgb(156, 233, 179)");
     await open();
     assert.equal(await select.inputValue(), "forest");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

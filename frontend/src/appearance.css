@@ -1,4 +1,4 @@
-/* Fixed UI accent palettes. Never used for statuses, content or slicer geometry. */
+/* Workspace palette tokens. Never used for statuses, content or slicer geometry. */
 :root, [data-mv-palette="original"] {
   --mv-accent-action: #7258e8;
   --mv-accent-hover: #8069ee;
@@ -12,6 +12,10 @@
   --mv-accent-ink: #ffffff;
   --mv-accent-focus: #78caff;
   --mv-accent-surface: #101e2b;
+  --mv-workspace-background: #0b141e;
+  --mv-workspace-panel: #122331;
+  --mv-workspace-title: #e3f4ff;
+  --mv-workspace-muted: #a9c5d8;
 }
 [data-mv-palette="plum"] {
   --mv-accent-action: #943869;
@@ -19,6 +23,10 @@
   --mv-accent-ink: #ffffff;
   --mv-accent-focus: #ff9ad4;
   --mv-accent-surface: #231727;
+  --mv-workspace-background: #160e19;
+  --mv-workspace-panel: #25182a;
+  --mv-workspace-title: #fbe8f6;
+  --mv-workspace-muted: #d2b6cc;
 }
 
 [data-mv-palette="forest"] {
@@ -27,6 +35,10 @@
   --mv-accent-ink: #ffffff;
   --mv-accent-focus: #9ce9b3;
   --mv-accent-surface: #102019;
+  --mv-workspace-background: #0d1712;
+  --mv-workspace-panel: #13251b;
+  --mv-workspace-title: #e4f8ea;
+  --mv-workspace-muted: #adcdb6;
 }
 [data-mv-palette="ember"] {
   --mv-accent-action: #864a23;
@@ -34,6 +46,10 @@
   --mv-accent-ink: #ffffff;
   --mv-accent-focus: #ffc689;
   --mv-accent-surface: #211811;
+  --mv-workspace-background: #160f0b;
+  --mv-workspace-panel: #281b13;
+  --mv-workspace-title: #fff1e5;
+  --mv-workspace-muted: #d9bea8;
 }
 [data-mv-palette="graphite"] {
   --mv-accent-action: #495363;
@@ -41,6 +57,10 @@
   --mv-accent-ink: #ffffff;
   --mv-accent-focus: #d1d9e8;
   --mv-accent-surface: #191b1e;
+  --mv-workspace-background: #121417;
+  --mv-workspace-panel: #1f2227;
+  --mv-workspace-title: #eff3f8;
+  --mv-workspace-muted: #bdc6d3;
 }
 [data-mv-palette="midnight"] {
   --mv-accent-action: #404f99;
@@ -48,16 +68,36 @@
   --mv-accent-ink: #ffffff;
   --mv-accent-focus: #b9c6ff;
   --mv-accent-surface: #15192b;
+  --mv-workspace-background: #0e1220;
+  --mv-workspace-panel: #191f36;
+  --mv-workspace-title: #e9edff;
+  --mv-workspace-muted: #b6c1df;
 }
 
 html:is(
   [data-mv-palette="ocean"], [data-mv-palette="plum"], [data-mv-palette="forest"],
   [data-mv-palette="ember"], [data-mv-palette="graphite"], [data-mv-palette="midnight"]
 ) {
+  background: var(--mv-workspace-background);
+
+  & body { background: var(--mv-workspace-background); }
   & .shell > aside {
     background: var(--mv-accent-surface);
   }
-  & .hero .eyebrow {
+  & :is(.hero, .settingsHero, .printingHero, .metricCard, .appearancePreview) {
+    background: var(--mv-workspace-panel);
+  }
+  & .shell > main > header h1,
+  & :is(.hero, .settingsHero, .printingHero) h2,
+  & .metricCard strong {
+    color: var(--mv-workspace-title);
+  }
+  & .shell > main > header p,
+  & :is(.hero, .settingsHero, .printingHero) p,
+  & .metricCard :is(span, small) {
+    color: var(--mv-workspace-muted);
+  }
+  & .shell :is(.eyebrow, .settingsEyebrow) {
     color: var(--mv-accent-focus);
   }
   & :is(.shell, .modal) .primary {
@@ -68,9 +108,17 @@ html:is(
   & :is(.shell, .modal) .primary:hover:not(:disabled) {
     background: var(--mv-accent-hover);
   }
-  & :is(aside nav button, .settingsTabs button)[aria-selected="true"],
-  & aside nav button.active {
-    box-shadow: inset 3px 0 var(--mv-accent-focus);
+  /* The active state is a filled button, not a one-sided stripe.
+     Keyboard focus remains distinct from selection. */
+  & .shell > aside nav button.active,
+  & .settingsTabs button[aria-selected="true"] {
+    border-color: transparent;
+    background: var(--mv-workspace-panel);
+    color: var(--mv-workspace-title);
+    box-shadow: inset 0 0 0 1px var(--mv-accent-focus);
+  }
+  & .settingsTabs button[aria-selected="true"] small {
+    color: var(--mv-workspace-muted);
   }
   & :is(.shell, .modal) :is(button, a, input, select, textarea):focus-visible {
     outline: 2px solid var(--mv-accent-focus);

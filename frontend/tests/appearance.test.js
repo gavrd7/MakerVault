@@ -24,6 +24,13 @@ for (const name of ["ocean", "plum", "forest", "ember", "graphite", "midnight"])
     }
     assert.ok(contrast("aeb8c7", colour("surface")) >= 4.5, "sidebar navigation text");
     assert.ok(contrast("8490a2", colour("surface")) >= 4.5, "sidebar version text");
+    const workspace = token => rule.match(new RegExp(`--mv-workspace-${token}: #(\\w{6})`))[1];
+    for (const surface of ["background", "panel"]) {
+      for (const foreground of ["title", "muted"]) {
+        assert.ok(contrast(workspace(foreground), workspace(surface)) >= 4.5, `${foreground} on ${surface}`);
+      }
+      assert.ok(contrast(colour("focus"), workspace(surface)) >= 4.5, `accent text on ${surface}`);
+    }
     assert.ok(contrast(colour("focus"), colour("surface")) >= 3, "preview focus");
     for (const surface of ["0b0f14", "10161e", "111820", "1b2430", colour("action"), colour("hover")]) {
       assert.ok(contrast(colour("focus"), surface) >= 3, surface);

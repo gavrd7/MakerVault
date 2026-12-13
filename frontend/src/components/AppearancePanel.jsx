@@ -7,9 +7,9 @@ export default function AppearancePanel({ appearance }) {
   const previewing = draft !== saved;
 
   return <section className="panel settingsPanel" id="settings-appearance-panel" role="tabpanel" aria-labelledby="settings-appearance-tab">
-    <div className="panelHead"><div><h3>Appearance</h3><p>Choose an accent palette for your MakerVault account.</p></div></div>
+    <div className="panelHead"><div><h3>Appearance</h3><p>Choose a colour palette for your MakerVault account.</p></div></div>
     <form className="appearanceForm" onSubmit={event => { event.preventDefault(); if (!busy && previewing) save(draft); }}>
-      <label htmlFor="appearance-palette">Accent palette</label>
+      <label htmlFor="appearance-palette">Colour palette</label>
       <select id="appearance-palette" aria-describedby="appearance-preview-help" value={draft} disabled={busy} onChange={event => choose(event.target.value)}>
         {PALETTES.map(([id, name]) => <option value={id} key={id}>{name}</option>)}
       </select>
