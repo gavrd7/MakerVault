@@ -1565,28 +1565,28 @@ def admin_account_onboarding(request):
     if denied:
         return denied
 
-    smtp_configured = bool(getattr(settings, "EMAIL_HOST", ""))
+    from mailconfig.backend import configuration, save_configuration
+    if request.method == "POST":
+        try:
+            data = json.loads(request.body or b"{}")
+            if data:
+                save_configuration(data)
+        except (ValueError, RecursionError):
+            return _error("Check the SMTP host, sender address, port, transport and credentials.")
+    smtp = configuration()
+    smtp_configured = bool(smtp["host"])
     payload = {
         "local_registration_enabled": bool(settings.ALLOW_LOCAL_REGISTRATION),
         "signup_url": "/accounts/signup/",
         "smtp_configured": smtp_configured,
         "password_reset_url": "/accounts/password/reset/",
         "password_reset_available": smtp_configured,
-        "smtp": {
-            "host": getattr(settings, "EMAIL_HOST", ""),
-            "port": getattr(settings, "EMAIL_PORT", None),
-            "transport": (
-                "SSL"
-                if getattr(settings, "EMAIL_USE_SSL", False)
-                else "STARTTLS"
-                if getattr(settings, "EMAIL_USE_TLS", False)
-                else "Plain"
-            ) if smtp_configured else "Disabled",
-            "from_email": getattr(settings, "DEFAULT_FROM_EMAIL", ""),
-        },
+        "smtp": {key: smtp[key] for key in ("host", "port", "transport", "from_email")},
+        "smtp_source": smtp["source"],
+        "smtp_timeout": smtp["timeout"],
         "test_recipient": request.user.email or "",
     }
-    if request.method == "GET":
+    if request.method == "GET" or data:
         return JsonResponse({"settings": payload})
 
     if not smtp_configured:
@@ -1601,7 +1601,7 @@ def admin_account_onboarding(request):
                 "This is a MakerVault SMTP test. If you received this message, "
                 "password-reset email delivery is configured correctly."
             ),
-            from_email=getattr(settings, "DEFAULT_FROM_EMAIL", None),
+            from_email=smtp["from_email"],
             recipient_list=[request.user.email],
             fail_silently=False,
         )
