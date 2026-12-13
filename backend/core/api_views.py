@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
+from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -4807,15 +4808,27 @@ def _printer_official_image(item, *, multi_material=False):
     }
 
 
+def _printer_display_image_url(url):
+    # Preserve the product source for attribution, but don't hotlink Shopify
+    # printer photos: browser tracking protection can flag the image request.
+    try:
+        host = (urlsplit(url).hostname or "").rstrip(".").lower()
+    except ValueError:
+        return ""
+    return "" if host == "cdn.shopify.com" else url
+
+
 def _serialise_printer_catalog_model(item):
     official = _printer_official_image(item)
     official_multi = _printer_official_image(item, multi_material=True)
-    cached_image = _image_url(item)
-    cached_multi = _image_url(
+    official_image = _printer_display_image_url(official["url"])
+    official_multi_image = _printer_display_image_url(official_multi["url"])
+    cached_image = _printer_display_image_url(_image_url(item))
+    cached_multi = _printer_display_image_url(_image_url(
         item,
         "image_multi_material",
         "image_multi_material_metadata",
-    )
+    ))
     return {
         "id": str(item.id),
         "manufacturer_id": str(item.manufacturer_id),
@@ -4836,16 +4849,16 @@ def _serialise_printer_catalog_model(item):
         "multi_material_label": item.get_multi_material_system_display() if item.multi_material_system else "",
         "max_multi_material_units": item.max_multi_material_units,
         "features": item.features or {},
-        "image": cached_image or official["url"],
+        "image": cached_image or official_image,
         "image_cached": bool(item.image),
-        "image_remote_official": bool(not cached_image and official["url"]),
+        "image_remote_official": bool(not cached_image and official_image),
         "image_source_page": (item.image_metadata or {}).get("image_source_page") or official["source_page"],
         "image_source_provider": (item.image_metadata or {}).get("image_source_provider") or official["source_provider"],
         "image_license": (item.image_metadata or {}).get("image_license") or "",
         "image_author": (item.image_metadata or {}).get("image_author") or "",
-        "image_multi_material": cached_multi or official_multi["url"],
+        "image_multi_material": cached_multi or official_multi_image,
         "image_multi_material_cached": bool(item.image_multi_material),
-        "image_multi_material_remote_official": bool(not cached_multi and official_multi["url"]),
+        "image_multi_material_remote_official": bool(not cached_multi and official_multi_image),
         "image_multi_material_source_page": (item.image_multi_material_metadata or {}).get("image_source_page") or official_multi["source_page"],
         "image_multi_material_source_provider": (item.image_multi_material_metadata or {}).get("image_source_provider") or official_multi["source_provider"],
         "image_multi_material_license": (item.image_multi_material_metadata or {}).get("image_license") or "",
