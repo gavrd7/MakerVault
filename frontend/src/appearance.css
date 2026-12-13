@@ -169,7 +169,6 @@ html[data-mv-resolved="light"] {
   & :is(.catalogueCoverageCard,.cataloguePanel > .panelHead) {
     background: var(--mv-ui-inset);
   }
-  & .dashboardLivePrinter:hover { background: var(--mv-ui-hover); }
   & :is(.componentArtwork,.detailPane .boardHeroImage .boardImage-large) {
     background: var(--mv-ui-inset);
     color: var(--mv-ui-accent);
