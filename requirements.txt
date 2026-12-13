@@ -24,3 +24,4 @@ cryptography>=50,<51
 msgpack>=1.2.1,<2
 setuptools>=78.1.1
 
+pywebpush==2.5.0
