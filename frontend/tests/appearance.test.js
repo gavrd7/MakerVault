@@ -66,5 +66,13 @@ test("Light mode keeps normal text, primary buttons and focus legible with every
     assert.ok(contrast("ffffff", c("--mv-ui-action")) >= 4.5, palette);
     assert.ok(contrast("ffffff", c("--mv-ui-action-hover")) >= 4.5, palette);
     assert.ok(contrast(c("--mv-ui-control-border"), c("--mv-ui-inset")) >= 3, palette);
+    for (const state of ["--mv-button-surface", "--mv-button-hover"]) {
+      assert.ok(contrast(c("--mv-workspace-title"), c(state)) >= 4.5, `${palette}: ${state} text`);
+      assert.ok(contrast(c("--mv-button-border"), c(state)) >= 3, `${palette}: ${state} outline`);
+      for (const surface of ["--mv-workspace-background", "--mv-workspace-panel", "--mv-ui-inset"]) {
+        assert.ok(contrast(c("--mv-button-border"), c(surface)) >= 3, `${palette}: outline on ${surface}`);
+        assert.ok(luminance(c(state)) < luminance(c(surface)), `${palette}: ${state} separates from ${surface}`);
+      }
+    }
   }
 });

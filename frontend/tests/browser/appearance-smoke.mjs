@@ -80,7 +80,10 @@ try {
     await page.getByRole("navigation", {name: "Main navigation"}).getByRole("button", {name: "Board Catalogue", exact: true}).click();
     const grid = page.locator(".ag-root-wrapper");
     assert.equal(await colour(grid), "rgb(19, 37, 27)");
-    await page.getByRole("button", {name: "Add from URL", exact: true}).first().click();
+    const importBoard = page.getByRole("button", {name: "Add from URL", exact: true});
+    assert.equal(await importBoard.count(), 1);
+    assert.equal(await page.locator(".cataloguePanel").getByRole("button", {name: "Add from URL", exact: true}).count(), 1);
+    await importBoard.click();
     const modal = page.getByRole("dialog", {name: "Import board from URL"});
     assert.equal(await colour(modal), "rgb(19, 37, 27)");
     if (width < 500) assert.equal(await colour(modal.locator(".modalHead")), await colour(modal));
@@ -145,7 +148,9 @@ try {
     await page.route("**/api/import/board/preview/", route => route.fulfill({
       json: {preview: {name: "Test board", description: "Board specifications. ".repeat(35), wifi: true}},
     }));
-    await page.getByRole("button", {name: "Add from URL", exact: true}).first().click();
+    assert.equal(await importBoard.count(), 1);
+    assert.equal(await page.locator(".cataloguePanel").getByRole("button", {name: "Add from URL", exact: true}).count(), 1);
+    await importBoard.click();
     assert.ok(await lightEnough(modal));
     assert.ok(await lightEnough(modal.locator("input").first()));
     await modal.locator('input[type="url"]').fill("https://www.espboards.dev/esp32/test/");

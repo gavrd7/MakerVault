@@ -125,6 +125,8 @@ button,input,select,textarea{font:inherit}
 .security-page-head p{margin:0;max-width:650px}
 .account-eyebrow{display:block;color:var(--mv-ui-accent,#9d8cff);font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;margin-bottom:8px}
 .account-button{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:10px 14px;border:1px solid var(--mv-ui-control-border,#3a4657);border-radius:10px;background:var(--mv-ui-control,#151d27);color:var(--mv-ui-title,#dfe7f3);font-weight:700}
+html[data-mv-resolved="light"] .account-button:not(.primary,.danger,.selected){background:var(--mv-button-surface);border-color:var(--mv-button-border)}
+html[data-mv-resolved="light"] .account-button:not(.primary,.danger,.selected):hover{background:var(--mv-button-hover)}
 .account-button.primary{background:var(--mv-accent-action,var(--mv-ui-action,#7258e8));border-color:var(--mv-accent-action,var(--mv-ui-action,#7258e8));color:#fff}
 .account-button.danger{background:#2b171c;border-color:#6a3640;color:#ffb7c0}
 .account-callout,.callback-box{border:1px solid var(--mv-ui-border,#344052);border-radius:12px;background:var(--mv-ui-panel,#111925);padding:14px 16px;margin:18px 0}

@@ -123,6 +123,12 @@ html[data-mv-resolved="light"] {
   --mv-light-danger-surface: #fbe9eb;
   --mv-light-danger-border: #cf9da4;
 
+  & .account-button:not(.primary,.danger,.selected) {
+    background: var(--mv-button-surface);
+    border-color: var(--mv-button-border);
+    color: var(--mv-ui-title);
+  }
+  & .account-button:not(.primary,.danger,.selected):hover { background: var(--mv-button-hover); }
   & :is(.badge,.status-pill,.deviceStateBadge) {
     background: var(--mv-ui-control);
     color: var(--mv-ui-title);

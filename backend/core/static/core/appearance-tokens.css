@@ -122,6 +122,9 @@ html[data-mv-resolved="light"] {
   --mv-ui-hover: color-mix(in srgb, white 86%, var(--mv-accent-action));
   --mv-ui-border: color-mix(in srgb, white 67%, var(--mv-accent-action));
   --mv-ui-control-border: color-mix(in srgb, #465262 77%, white);
+  --mv-button-surface: color-mix(in srgb, white 80%, var(--mv-accent-action));
+  --mv-button-hover: color-mix(in srgb, white 72%, var(--mv-accent-action));
+  --mv-button-border: color-mix(in srgb, #465262 85%, white);
   --mv-ui-accent: color-mix(in srgb, var(--mv-accent-action) 72%, #171825);
   --mv-ui-action: var(--mv-ui-accent);
   --mv-ui-action-hover: color-mix(in srgb, var(--mv-ui-accent) 82%, #171825);
