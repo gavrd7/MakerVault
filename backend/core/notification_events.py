@@ -41,13 +41,16 @@ def selected(prefs):
     return names if prefs.owner.is_superuser else names - ADMIN
 
 
-def catalogue(user):
+def catalogue(user, names):
     stock = defaultdict(int)
-    rows = InventoryItem.objects.filter(owner=user, status="available", item_type__in=["component", "board"])
+    rows = InventoryItem.objects.filter(owner=user, item_type__in=["component", "board"]).exclude(status="retired").select_related("board", "component")
     for item in rows.annotate(allocated=Sum("bom_allocations__quantity")):
         if item.component_id or item.board_id:
             key = (item.component_id, item.board_id, item.project_id)
-            stock[key] += max(0, item.quantity - (item.allocated or 0))
+            names[key[:2]] = str(item.component or item.board)
+            stock.setdefault((*key[:2], None), 0)
+            if item.status == "available":
+                stock[key] += max(0, item.quantity - (item.allocated or 0))
     return stock
 
 
@@ -85,7 +88,11 @@ def versions(kind):
         else:
             from .slicer_engine_installer_client import installer_request
             installed = installer_request("GET", "/status").get("installed_versions", {})
-            releases = installer_request("GET", "/catalog").get("releases", [])
+            catalogue_data = installer_request("GET", "/catalog")
+            if catalogue_data.get("status") in {"refreshing", "unavailable"}:
+                cache.set(key, False, 60)
+                return False
+            releases = catalogue_data["releases"]
             for engine, entries in installed.items():
                 current = max((number(row["version"]) for row in entries), default=())
                 latest = max((number(row["version"]) for row in releases if row["engine"] == engine), default=())
@@ -96,6 +103,26 @@ def versions(kind):
         return False
     cache.set(key, result, 21600)
     return result
+
+
+PRINTER_ALERTS = {"paused", "printer_error", "runout"}
+
+
+def printer_observations(prefs, now, printer_id=None):
+    enabled, user = selected(prefs), prefs.owner
+    if enabled & PRINTER_ALERTS:
+        rows = PrinterConnection.objects.filter(printer__owner=user, printer__is_active=True, enabled=True)
+        if printer_id:
+            rows = rows.filter(printer_id=printer_id)
+        for row in rows.select_related("printer"):
+            snap = row.last_snapshot or {}
+            meta = snap.get("source_metadata") or {}
+            state = str(meta.get("activity_state") or snap.get("state") or "").lower()
+            for event, match in (("paused", state in {"paused", "pause"}),
+                                 ("printer_error", snap.get("state") == "error" or state in {"error", "fault", "shutdown"}),
+                                 ("runout", meta.get("filament_runout") is True or state == "filament_runout")):
+                if match and row.last_seen_at and row.last_seen_at >= now - timedelta(seconds=max(300, 2 * row.poll_interval_seconds)):
+                    yield event, row.printer_id, row.printer.name
 
 
 def observations(prefs, now):
@@ -114,17 +141,6 @@ def observations(prefs, now):
                 continue
             if finished and timezone.is_aware(finished) and since <= finished <= now:
                 yield event, job.pk, job.printer.name if job.printer and job.printer.owner_id == user.pk else "Print job"
-    if enabled & {"paused", "printer_error", "runout"}:
-        rows = PrinterConnection.objects.filter(printer__owner=user, printer__is_active=True, enabled=True)
-        for row in rows.select_related("printer"):
-            snap = row.last_snapshot or {}
-            meta = snap.get("source_metadata") or {}
-            state = str(meta.get("activity_state") or snap.get("state") or "").lower()
-            for event, match in (("paused", state in {"paused", "pause"}),
-                                 ("printer_error", snap.get("state") == "error" or state in {"error", "fault", "shutdown"}),
-                                 ("runout", meta.get("filament_runout") is True or state == "filament_runout")):
-                if match and row.last_seen_at and row.last_seen_at >= now - timedelta(seconds=max(300, 2 * row.poll_interval_seconds)):
-                    yield event, row.printer_id, row.printer.name
     if "insufficient" in enabled:
         usage = PrintMaterialUsage.objects.filter(print_job__owner=user, print_job__status="planned", spool__owner=user)
         for line in usage.values("print_job_id", "spool_id", "spool__spool_id", "spool__remaining_weight_g").annotate(
@@ -137,11 +153,12 @@ def observations(prefs, now):
             interval = (row["minutes"] or 0) // (60 * options["hours"])
             if interval:
                 yield "maintenance", (row["printer_id"], interval), row["printer__name"]
-    stock = catalogue(user) if enabled & {"ready", "stock"} else {}
+    names = {}
+    stock = catalogue(user, names) if enabled & {"ready", "stock"} else {}
     if "stock" in enabled:
         for key, qty in stock.items():
             if key[2] is None and qty <= options["units"]:
-                yield "stock", key, f'{"Component" if key[0] else "Board"} {key[0] or key[1]} · {qty} free'
+                yield "stock", key, f"{names[key[:2]]} · {qty} free"
     if enabled & {"upcoming", "overdue", "ready"}:
         for project in Project.objects.filter(owner=user).exclude(status__in=["complete", "archived"]):
             due = project.due_date
@@ -176,6 +193,7 @@ def observations(prefs, now):
     for event in enabled & {"update", "engine"}:
         releases = versions(event)
         if releases is False:
+            yield event, None, None
             continue
         for version in releases:
             yield event, version, version

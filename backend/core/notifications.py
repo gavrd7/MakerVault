@@ -7,11 +7,12 @@ from allauth.account.signals import password_changed, password_reset
 from django.contrib.auth.signals import user_logged_in
 from django.db import transaction
 from django.dispatch import receiver
+from django.db.models.signals import post_save
 from django.utils import timezone
 
 from . import notification_channels as channels
-from .models import Notification, NotificationPreferences
-from .notification_events import LABELS, observations, selected
+from .models import Notification, NotificationPreferences, PrinterConnection
+from .notification_events import LABELS, PRINTER_ALERTS, observations, printer_observations, selected
 
 
 def enqueue(prefs, event, detail, now):
@@ -25,6 +26,40 @@ def enqueue(prefs, event, detail, now):
                                        next_attempt=now if external else None)
 
 
+def identity(event, key):
+    return sha256(f"{event}:{key}".encode()).hexdigest()
+
+
+@transaction.atomic
+def record_printer_state(printer_id):
+    # Serialise adapters for the same owner and share identities with the periodic scan.
+    prefs = NotificationPreferences.objects.select_for_update(of=("self",)).filter(
+        owner__makervault_printers__pk=printer_id, owner__is_active=True,
+        enabled_since__isnull=False).first()
+    if not prefs or not prefs.options.get("channels") or not selected(prefs) & PRINTER_ALERTS:
+        return
+    now = timezone.now()
+    current = {event: detail for event, _, detail in printer_observations(prefs, now, printer_id)}
+    previous = prefs.observed.copy()
+    for event in PRINTER_ALERTS & selected(prefs):
+        key = identity(event, printer_id)
+        if event in current:
+            if key not in previous:
+                enqueue(prefs, event, current[event], now)
+            prefs.observed[key] = event
+        else:
+            prefs.observed.pop(key, None)
+    if previous != prefs.observed:
+        prefs.save(update_fields=["observed"])
+
+
+@receiver(post_save, sender=PrinterConnection)
+def snapshot_saved(sender, instance, raw, update_fields, **kwargs):
+    if not raw and update_fields and "last_snapshot" in update_fields:
+        printer_id = instance.printer_id
+        transaction.on_commit(lambda: record_printer_state(printer_id), robust=True)
+
+
 def scan(pk):
     prefs = NotificationPreferences.objects.select_related("owner").filter(
         pk=pk, owner__is_active=True, enabled_since__isnull=False).first()
@@ -33,15 +68,21 @@ def scan(pk):
     now = timezone.now()
     enabled = selected(prefs)
     current = {}
+    unavailable = set()
     for event, key, detail in observations(prefs, now):
         if event in enabled:
-            identity = sha256(f"{event}:{key}".encode()).hexdigest()
-            current[identity] = (event, detail)
+            if key is None:
+                unavailable.add(event)
+            else:
+                current[identity(event, key)] = (event, detail)
     with transaction.atomic():
         locked = NotificationPreferences.objects.select_for_update().filter(pk=pk).first()
         if (not locked or locked.enabled_since != prefs.enabled_since or locked.observed != prefs.observed
                 or locked.options != prefs.options or locked.time_zone != prefs.time_zone or selected(locked) != enabled):
             return
+        for event, key, detail in printer_observations(locked, timezone.now()):
+            if event in enabled:
+                current[identity(event, key)] = (event, detail)
         fresh = [value for key, value in current.items() if key not in locked.observed]
         # Bound initial floods, especially when enabling reminders on an existing instance.
         for event in enabled:
@@ -50,7 +91,8 @@ def scan(pk):
                 details = [f"{len(details)} items"]
             for detail in details:
                 enqueue(locked, event, detail, now)
-        observed = dict.fromkeys(current, True)
+        observed = {key: value[0] for key, value in current.items()}
+        observed.update({key: event for key, event in locked.observed.items() if event in unavailable})
         if observed != locked.observed:
             locked.observed = observed
             locked.save(update_fields=["observed"])
@@ -110,8 +152,6 @@ def account_event(user, event):
 @receiver(user_logged_in)
 def login_notice(sender, user, **kwargs):
     transaction.on_commit(lambda: account_event(user, "login"), robust=True)
-
-
 
 
 @receiver(password_reset)
