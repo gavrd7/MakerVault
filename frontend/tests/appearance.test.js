@@ -15,13 +15,16 @@ function contrast(first, second) {
   return (light + 0.05) / (dark + 0.05);
 }
 
-for (const name of ["ocean", "plum"]) {
+for (const name of ["ocean", "plum", "forest", "ember", "graphite", "midnight"]) {
   test(`${name} has legible button text and a visible focus indicator`, () => {
     const rule = css.split(`[data-mv-palette="${name}"] {`)[1].split("}")[0];
     const colour = token => rule.match(new RegExp(`--mv-accent-${token}: #(\\w{6})`))[1];
     for (const variant of ["action", "hover"]) {
       assert.ok(contrast(colour("ink"), colour(variant)) >= 4.5);
     }
+    assert.ok(contrast("aeb8c7", colour("surface")) >= 4.5, "sidebar navigation text");
+    assert.ok(contrast("8490a2", colour("surface")) >= 4.5, "sidebar version text");
+    assert.ok(contrast(colour("focus"), colour("surface")) >= 3, "preview focus");
     for (const surface of ["0b0f14", "10161e", "111820", "1b2430", colour("action"), colour("hover")]) {
       assert.ok(contrast(colour("focus"), surface) >= 3, surface);
     }

@@ -42,6 +42,14 @@ class AppearanceTests(TestCase):
         self.assertFalse(AppearancePreference.objects.filter(user=self.alex).exists())
         self.assertEqual(self.client.get(self.url).json(), {"palette": "plum"})
 
+    def test_curated_palettes_are_supported(self):
+        self.client.force_login(self.alex)
+        for palette in ("original", "ocean", "plum", "forest", "ember", "graphite", "midnight"):
+            with self.subTest(palette=palette):
+                response = self.save(palette)
+                self.assertEqual(response.status_code, 200, response.content)
+                self.assertEqual(self.client.get(self.url).json(), {"palette": palette})
+
     def test_rejects_invalid_styles_and_other_account_fields(self):
         self.client.force_login(self.alex)
         for palette in ("", "light", "</style>", ["ocean"], None):

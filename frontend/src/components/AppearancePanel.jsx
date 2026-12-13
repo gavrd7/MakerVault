@@ -5,6 +5,10 @@ const PALETTES = [
   ["original", "Original"],
   ["ocean", "Ocean"],
   ["plum", "Plum"],
+  ["forest", "Forest"],
+  ["ember", "Ember"],
+  ["graphite", "Graphite"],
+  ["midnight", "Midnight"],
 ];
 
 export default function AppearancePanel() {

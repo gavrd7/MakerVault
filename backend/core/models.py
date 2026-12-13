@@ -24,6 +24,10 @@ class AppearancePreference(models.Model):
         ORIGINAL = "original", "Original"
         OCEAN = "ocean", "Ocean"
         PLUM = "plum", "Plum"
+        FOREST = "forest", "Forest"
+        EMBER = "ember", "Ember"
+        GRAPHITE = "graphite", "Graphite"
+        MIDNIGHT = "midnight", "Midnight"
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     palette = models.CharField(max_length=12, choices=Palette.choices, default=Palette.ORIGINAL)
@@ -31,7 +35,7 @@ class AppearancePreference(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(palette__in=("original", "ocean", "plum")),
+                condition=models.Q(palette__in=("original", "ocean", "plum", "forest", "ember", "graphite", "midnight")),
                 name="core_appearance_palette_supported",
             )
         ]
