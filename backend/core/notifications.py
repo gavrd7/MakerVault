@@ -214,6 +214,7 @@ def deliver(pk):
     for name, status in row.deliveries.items():
         if status != "pending":
             continue
+        reason = ""
         if not direct and name not in prefs.options.get("channels", []):
             row.deliveries[name] = "cancelled"
         else:
@@ -221,6 +222,12 @@ def deliver(pk):
                 if direct and name == "push":
                     prefs.subscription = cache.get(f"notification-push-test-{pk}") or ""
                 ok = row.attempts <= 4 and channels.send(prefs, name, row.message)
+            except channels.ProviderRejected as exc:
+                reason = f"HTTP {exc.status}"
+                ok = False
+            except OSError:
+                reason = "Check connection and TLS certificate"
+                ok = False
             except Exception:
                 ok = False
             row.deliveries[name] = "sent" if ok else "failed" if direct or row.attempts >= 4 else "pending"
@@ -232,7 +239,11 @@ def deliver(pk):
                 return
             if latest.deliveries.get(name) == "pending":
                 latest.deliveries[name] = row.deliveries[name]
-                latest.save(update_fields=["deliveries"])
+                fields = ["deliveries"]
+                if direct and reason:
+                    latest.message = f"{latest.message} · {reason}"[:400]
+                    fields.append("message")
+                latest.save(update_fields=fields)
                 changed(latest.owner_id)
             row.deliveries.update(latest.deliveries)
     retry = "pending" in row.deliveries.values()

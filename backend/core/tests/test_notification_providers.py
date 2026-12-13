@@ -72,6 +72,45 @@ class ProviderTests(TestCase):
         self.assertEqual(row.deliveries, {"gotify": "sent"})
         self.assertEqual(connection.return_value.request.call_args.kwargs["headers"]["X-Gotify-Key"], "do-not-show")
 
+    @patch("core.notification_channels.http.client.HTTPSConnection")
+    def test_base_urls_and_explicit_endpoints(self, connection):
+        from core.notification_channels import send
+        connection.return_value.getresponse.return_value.status = 200
+        for name, suffix, expected in [
+            ("gotify", "", "/message"), ("gotify", "/", "/message"),
+            ("gotify", "/message?priority=5", "/message?priority=5"),
+            ("home_assistant", "", "/api/services/notify/notify"),
+            ("home_assistant", "/api/services/notify/mobile_app_phone", "/api/services/notify/mobile_app_phone"),
+            ("ntfy", "/my-topic", "/my-topic"), ("apprise", "/notify/key", "/notify/key"),
+        ]:
+            self.assertEqual(self.configure(provider=name, url="https://example.org" + suffix).status_code, 200)
+            self.assertTrue(send(NotificationPreferences.objects.get(owner=self.admin), name, "Hello"))
+            self.assertEqual(connection.return_value.request.call_args.args, ("POST", expected))
+
+    @patch("core.notification_channels.http.client.HTTPSConnection")
+    def test_existing_base_url_and_device_service(self, connection):
+        from core.notification_providers import cipher
+        old = {"home_assistant": {"url": "https://example.org", "token": "secret"}}
+        prefs = NotificationPreferences.objects.create(owner=self.admin, encrypted_routes=cipher(
+            self.admin.pk).encrypt(json.dumps(old).encode()).decode())
+        from core.notification_channels import send
+        connection.return_value.getresponse.return_value.status = 200
+        send(prefs, "home_assistant", "Legacy")
+        self.assertEqual(connection.return_value.request.call_args.args[1], "/api/services/notify/notify")
+        data = dict(provider="home_assistant", url="https://example.org", keep_token=True, token="")
+        self.assertEqual(self.configure(**data, service="../bad").status_code, 400)
+        self.assertEqual(self.configure(**data, service="notify.mobile_app_phone").status_code, 200)
+        connection.return_value.getresponse.return_value.status = 401
+        response = self.post({"action": "provider_test", "channel": "home_assistant"})
+        deliver(response.json()["id"])
+        call = connection.return_value.request.call_args
+        self.assertEqual(call.args[1], "/api/services/notify/mobile_app_phone")
+        self.assertEqual(call.kwargs["headers"]["Authorization"], "Bearer secret")
+        row = Notification.objects.get()
+        self.assertIn("HTTP 401", row.message)
+        self.assertNotIn("secret", row.message)
+        self.assertEqual(row.deliveries["home_assistant"], "failed")
+
     def test_active_removal_cancels_pending_delivery(self):
         self.configure()
         self.select(["gotify", "inbox"])

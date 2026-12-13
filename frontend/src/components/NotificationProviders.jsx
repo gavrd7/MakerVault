@@ -3,10 +3,10 @@ import { apiFetch } from "../api";
 
 const hints = {
   email: "Choose a verified account address for notifications.",
-  gotify: "Use the /message endpoint and application token.",
+  gotify: "Enter the server URL and application token. MakerVault adds /message to a bare server URL.",
   apprise: "Use the saved configuration endpoint ending in /notify/CONFIG_KEY.",
   ntfy: "Use the full private topic URL. Add an access token if required.",
-  home_assistant: "Use the /api/services/notify/SERVICE endpoint and a long-lived access token.",
+  home_assistant: "Enter the server URL and long-lived access token. MakerVault adds /api/services/notify/ and the service name. Full endpoint URLs are used as entered.",
   push: "Generate the signing keys once for this instance. Push services receive the contact email. Each user must opt in on their device.",
 };
 
@@ -16,6 +16,7 @@ export default function NotificationProviders({ result, disabled, reload, subscr
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [details, setDetails] = useState(null);
+  const [url, setUrl] = useState("");
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -38,15 +39,18 @@ export default function NotificationProviders({ result, disabled, reload, subscr
 
   async function loadDetails(key, data) {
     setDetails(null);
+    setUrl("");
     setEditing(false);
     if (!key || !saved(key, data)) return;
     if (key === "email") {
       setDetails({ email: data.notification_email });
       return;
     }
-    setDetails(await apiFetch(endpoint + "providers/", {
+    const route = await apiFetch(endpoint + "providers/", {
       method: "POST", body: { action: "edit", provider: key },
-    }));
+    });
+    setDetails(route);
+    setUrl(route.url);
   }
 
   async function perform(action, form, key = name) {
@@ -98,6 +102,7 @@ export default function NotificationProviders({ result, disabled, reload, subscr
 
   function edit(value) {
     setEditing(value);
+    setUrl(details?.url || "");
     setNotice("");
     setError("");
   }
@@ -136,8 +141,15 @@ export default function NotificationProviders({ result, disabled, reload, subscr
                 <div className="apiKeysField">
                   <label htmlFor="notify-url">HTTPS destination</label>
                   <input type="url" autoComplete="off" autoCapitalize="none" spellCheck={false} id="notify-url"
-                    defaultValue={details?.url} name="url" placeholder="https://" readOnly={readOnly} required />
+                    value={url} onChange={e => setUrl(e.target.value)} name="url" placeholder="https://" readOnly={readOnly} required />
                 </div>
+                {name === "home_assistant" && !/^https:\/\/[^/?#]+\/[^?#]/i.test(url) &&
+                  <div className="apiKeysField">
+                    <label htmlFor="notify-service">Notification service</label>
+                    <input id="notify-service" name="service" defaultValue={details?.service || "notify"}
+                      readOnly={readOnly} required autoCapitalize="none" spellCheck={false} />
+                    <small>Use notify for the default service or a device name such as mobile_app_phone.</small>
+                  </div>}
                 <div className="apiKeysField">
                   <label htmlFor="notify-token">Token (if required)</label>
                   <input type="password" autoComplete="new-password" id="notify-token" name="token" readOnly={readOnly}

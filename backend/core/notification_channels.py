@@ -11,7 +11,7 @@ from cryptography.fernet import Fernet
 from django.conf import settings
 from django.core.mail import send_mail
 
-from .notification_providers import routes, push_credentials, push_public
+from .notification_providers import request_target, routes, push_credentials, push_public
 
 CHANNELS = {"inbox": "In-app inbox", "email": "Email", "gotify": "Gotify",
             "apprise": "Apprise API", "ntfy": "ntfy", "home_assistant": "Home Assistant",
@@ -84,6 +84,12 @@ def push(prefs):
         return 200 <= response.status_code < 300
 
 
+class ProviderRejected(Exception):
+    def __init__(self, status):
+        self.status = int(status)
+        super().__init__(f"HTTP {self.status}")
+
+
 def send(prefs, channel, message):
     if channel == "email":
         address = destination_email(prefs)
@@ -111,8 +117,11 @@ def send(prefs, channel, message):
         payload = json.dumps(body).encode()
     connection = http.client.HTTPSConnection(url.hostname, url.port, timeout=8)
     try:
-        connection.request("POST", (url.path or "/") + ("?" + url.query if url.query else ""),
+        connection.request("POST", request_target(channel, route),
                            body=payload, headers=headers)
-        return 200 <= connection.getresponse().status < 300
+        status = connection.getresponse().status
+        if not 200 <= status < 300:
+            raise ProviderRejected(status)
+        return True
     finally:
         connection.close()

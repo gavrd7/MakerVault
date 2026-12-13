@@ -1,29 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
+import { subscribe } from "../utils/notificationPush";
 import { apiFetch } from "../api";
 import { Modal } from "./Common";
 import "./ApiKeysPanel.css";
 import NotificationProviders from "./NotificationProviders";
 
 const endpoint = "/api/account/notifications/";
-
-async function subscribe(publicKey) {
-  if (!navigator.serviceWorker || !window.PushManager || !window.Notification) {
-    throw new Error("Push requires a supported browser and HTTPS.");
-  }
-  if (await Notification.requestPermission() !== "granted") throw new Error("Notifications are blocked on this device.");
-  const registration = await navigator.serviceWorker.register(endpoint + "worker.js");
-  if (!registration.active) {
-    const worker = registration.installing || registration.waiting;
-    if (worker) await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("Push registration timed out.")), 15000);
-      worker.onstatechange = () => {
-        if (worker.state === "activated") { clearTimeout(timer); resolve(); }
-      };
-    });
-  }
-  const key = Uint8Array.from(atob(publicKey.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
-  return (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })).toJSON();
-}
 
 export default function NotificationsPanel() {
   const [result, setResult] = useState(null);

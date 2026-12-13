@@ -267,7 +267,10 @@ def provider_settings(request):
                 route = providers.stored_routes(prefs).get(name)
                 if not route:
                     raise ValueError
-                return JsonResponse({"url": route["url"], "has_token": bool(route.get("token"))})
+                details = {"url": route["url"], "has_token": bool(route.get("token"))}
+                if name == "home_assistant" and "service" in route:
+                    details["service"] = route["service"]
+                return JsonResponse(details)
             providers.change_route(prefs, data)
             cancel_pending(prefs, {name})
             if action == "remove":
@@ -279,5 +282,5 @@ def provider_settings(request):
     except InvalidToken:
         return JsonResponse({"error": "Restore the original Django secret to unlock provider settings."}, status=409)
     except (ValueError, RecursionError):
-        return JsonResponse({"error": "Check the HTTPS destination, token or push contact address."}, status=400)
+        return JsonResponse({"error": "Check the HTTPS destination, notify service, token or push contact address."}, status=400)
     return JsonResponse({"saved": True})

@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -52,6 +53,20 @@ def valid_route(row):
         return False
 
 
+def request_target(channel, route):
+    """Expand bare server URLs at delivery time, including pre-existing encrypted routes."""
+    url = urlsplit(route["url"])
+    path = url.path or "/"
+    if path == "/" and channel == "gotify":
+        path = "/message"
+    elif path == "/" and channel == "home_assistant":
+        service = route.get("service", "notify")
+        if not isinstance(service, str) or not re.fullmatch(r"[a-z0-9_]{1,255}", service):
+            raise ValueError
+        path = "/api/services/notify/" + service
+    return path + ("?" + url.query if url.query else "")
+
+
 def routes(prefs):
     try:
         config = {**environment_routes(prefs.owner), **stored_routes(prefs)}
@@ -78,6 +93,12 @@ def change_route(prefs, data):
             row["token"] = previous["token"]
         if not valid_route(row):
             raise ValueError
+        if name == "home_assistant" and urlsplit(row["url"]).path in ("", "/"):
+            service = data.get("service", "notify")
+            if not isinstance(service, str):
+                raise ValueError
+            row["service"] = service.strip().removeprefix("notify.")
+            request_target(name, row)
         config[name] = row
     prefs.encrypted_routes = cipher(prefs.owner_id).encrypt(json.dumps(config).encode()).decode() if config else ""
     prefs.save()
