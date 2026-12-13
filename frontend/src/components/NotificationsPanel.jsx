@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import React, { useEffect, useRef, useState } from "react";
 import { subscribe } from "../utils/notificationPush";
 import { apiFetch } from "../api";
@@ -78,7 +79,7 @@ export default function NotificationsPanel() {
     }
   }
 
-  return <div className="apiKeysPanel">
+  return <div className="apiKeysPanel notificationSettings">
     <div className="apiKeysIntro">
       <h4>Notifications</h4>
       <p>Choose where to receive alerts. Clear all channels to turn notifications off.</p>
@@ -165,7 +166,15 @@ export default function NotificationsPanel() {
   </div>;
 }
 
-export function NotificationCentre() {
+export function NotificationCentre({ mobileSlot }) {
+  const [mobile, setMobile] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 620px)");
+    const sync = () => setMobile(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState({ unread: 0, items: [] });
   const [error, setError] = useState("");
@@ -216,13 +225,14 @@ export function NotificationCentre() {
       window.dispatchEvent(new Event("mv-inbox-changed"));
     } catch (err) { setError(err.message); }
   }
-  return <>
-    <button type="button" onClick={() => setOpen(true)} aria-label={"Notifications, " + result.unread + " unread"}>
+  const bell = <button className="notificationBell" type="button" onClick={() => setOpen(true)} aria-label={"Notifications, " + result.unread + " unread"}>
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
-      </svg>{result.unread > 0 && <span> {result.unread}</span>}
-    </button>
+      </svg>{result.unread > 0 && <span>{result.unread > 99 ? "99+" : result.unread}</span>}
+    </button>;
+  return <>
+    {mobile && mobileSlot ? createPortal(bell, mobileSlot) : bell}
     {open && <Modal title="Notifications" onClose={() => setOpen(false)}>
       <div className="apiKeysPanel">
         {error && <p role="alert">{error}</p>}

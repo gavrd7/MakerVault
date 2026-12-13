@@ -212,7 +212,9 @@ export default function AdminUsersPanel({ config }) {
         </div>
         {onboarding.smtp_configured && <div className="settingsCallout">
           <strong>SMTP sender</strong>
-          <p>{onboarding.smtp.from_email || "Default sender"}{onboarding.test_recipient ? " · Test recipient " + onboarding.test_recipient : " · Add an email address to this administrator account before testing."}</p>
+          <p>{onboarding.smtp.from_email || "Default sender"}</p>
+          <strong>Test recipient</strong>
+          <p>{onboarding.test_recipient || "Add an email address to this administrator account before testing."}</p>
         </div>}
         <div className="settingsActions">
           {onboarding.local_registration_enabled && <a className="buttonLink" href={onboarding.signup_url} target="_blank" rel="noreferrer">Open sign-up page</a>}
