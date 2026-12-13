@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { apiFetch } from "../api";
 import { Modal } from "./Common";
 import "./ApiKeysPanel.css";
+import NotificationProviders from "./NotificationProviders";
 
 const endpoint = "/api/account/notifications/";
 
@@ -26,6 +27,7 @@ async function subscribe(publicKey) {
 
 export default function NotificationsPanel() {
   const [result, setResult] = useState(null);
+  const [testChannel, setTestChannel] = useState("");
   const [draft, setDraft] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -33,6 +35,7 @@ export default function NotificationsPanel() {
 
   function load(data) {
     setResult(data);
+    setTestChannel("");
     setDraft(data.preferences);
   }
   useEffect(() => {
@@ -55,12 +58,18 @@ export default function NotificationsPanel() {
     update({ [group]: current.includes(key) ? current.filter(k => k !== key) : [...current, key] });
   }
 
+  async function reload() {
+    setBusy(true);
+    try { load(await apiFetch(endpoint)); }
+    finally { setBusy(false); }
+  }
+
   async function submit(test) {
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      const body = test ? { action: "test" } : { ...draft, options };
+      const body = test ? { action: "test", channel: testChannel || undefined } : { ...draft, options };
       if (!test && options.channels.includes("push") && !result.options.channels.includes("push")) {
         body.subscription = await subscribe(result.public_key);
       }
@@ -80,6 +89,7 @@ export default function NotificationsPanel() {
       <p>Choose where to receive alerts. Clear all channels to turn notifications off.</p>
     </div>
     {!draft && !error && <p role="status">Loading preferences…</p>}
+    {result?.can_configure && <NotificationProviders result={result} disabled={busy || dirty} reload={reload} />}
     {draft && <form className="apiKeysForm" onSubmit={e => { e.preventDefault(); submit(false); }}>
       <fieldset className="apiKeysScopes" disabled={busy}>
         <legend>Delivery channels</legend>
@@ -90,7 +100,7 @@ export default function NotificationsPanel() {
             return <label className="apiKeysScope" key={key}>
               <input type="checkbox" checked={checked} disabled={unavailable && !checked}
                 onChange={() => toggle("channels", key)} />
-              <span>{label}{unavailable && (key === "email" ? " (requires SMTP and verified email)" : " (not configured)")}</span>
+              <span>{label}{unavailable && (key === "email" ? (result.email_verified ? " (configure SMTP)" : " (verify your account email)") : " (not configured)")}</span>
             </label>;
           })}
           <small>External channels receive alert details. Browser push uses the last registered device and shows a generic alert.</small>
@@ -140,6 +150,13 @@ export default function NotificationsPanel() {
           {draft.upcoming && <p>Due today or tomorrow: {result.preview.upcoming}</p>}
           {draft.overdue && <p>Overdue: {result.preview.overdue}</p>}
         </>}
+      </div>}
+      {!dirty && options.channels.length > 1 && <div className="apiKeysField">
+        <label htmlFor="notify-test">Test destination</label>
+        <select id="notify-test" value={testChannel} disabled={busy} onChange={e => setTestChannel(e.target.value)}>
+          <option value="">All enabled channels</option>
+          {options.channels.map(name => <option key={name} value={name}>{result.channels[name]}</option>)}
+        </select>
       </div>}
       <div className="apiKeysActions">
         <button type="submit" disabled={busy}>Save preferences</button>

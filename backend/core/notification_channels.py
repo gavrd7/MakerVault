@@ -3,7 +3,6 @@ import base64
 import hashlib
 import http.client
 import json
-import os
 import re
 from urllib.parse import urlsplit
 
@@ -12,18 +11,11 @@ from cryptography.fernet import Fernet
 from django.conf import settings
 from django.core.mail import send_mail
 
+from .notification_providers import routes, push_credentials, push_public
+
 CHANNELS = {"inbox": "In-app inbox", "email": "Email", "gotify": "Gotify",
             "apprise": "Apprise API", "ntfy": "ntfy", "home_assistant": "Home Assistant",
             "push": "Browser / PWA push"}
-
-
-def routes(user):
-    try:
-        config = json.loads(os.getenv("MAKERVAULT_NOTIFICATION_ROUTES", "{}"))
-        row = config.get(str(user.pk), {})
-        return row if isinstance(row, dict) else {}
-    except (ValueError, AttributeError):
-        return {}
 
 
 def verified(user):
@@ -33,10 +25,7 @@ def verified(user):
 
 def available(prefs):
     result = ["inbox"]
-    config = routes(prefs.owner)
-    for name in ("gotify", "apprise", "ntfy", "home_assistant"):
-        if isinstance(config.get(name), dict) and config[name].get("url"):
-            result.append(name)
+    result.extend(routes(prefs))
     if verified(prefs.owner):
         if "mailconfig" in settings.INSTALLED_APPS:
             from mailconfig.backend import configuration
@@ -45,7 +34,7 @@ def available(prefs):
             configured = settings.EMAIL_HOST
         if configured:
             result.append("email")
-    if all(os.getenv("MAKERVAULT_VAPID_" + key) for key in ("PUBLIC", "PRIVATE", "CONTACT")):
+    if push_public():
         result.append("push")
     return result
 
@@ -79,11 +68,12 @@ def push(prefs):
             return super().post(*args, **kwargs)
 
     info = json.loads(subscription_cipher(prefs.owner).decrypt(prefs.subscription.encode()))
+    private, contact = push_credentials()
     with Direct() as session:
         session.trust_env = False
         response = webpush(subscription_info=info, data="New MakerVault notification",
-                           vapid_private_key=os.environ["MAKERVAULT_VAPID_PRIVATE"],
-                           vapid_claims={"sub": os.environ["MAKERVAULT_VAPID_CONTACT"]},
+                           vapid_private_key=private,
+                           vapid_claims={"sub": contact},
                            requests_session=session, ttl=600, timeout=8)
         return 200 <= response.status_code < 300
 
@@ -94,7 +84,7 @@ def send(prefs, channel, message):
                                                    [prefs.owner.email]) == 1
     if channel == "push":
         return push(prefs)
-    route = routes(prefs.owner)[channel]
+    route = routes(prefs)[channel]
     url = urlsplit(route["url"])
     if url.scheme != "https" or not url.hostname or url.username or url.fragment:
         return False

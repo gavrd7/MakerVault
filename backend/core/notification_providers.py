@@ -1,0 +1,115 @@
+"""Write-only, administrator-managed notification destinations."""
+import base64
+import hashlib
+import json
+import os
+from urllib.parse import urlsplit
+
+from cryptography.fernet import Fernet, InvalidToken
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
+
+from .models import NotificationPushKey
+
+HTTP_PROVIDERS = ("gotify", "apprise", "ntfy", "home_assistant")
+
+
+def cipher(scope):
+    digest = hashlib.sha256(f"mv-notify-v1:{scope}:{settings.SECRET_KEY}".encode()).digest()
+    return Fernet(base64.urlsafe_b64encode(digest))
+
+
+def environment_routes(user):
+    try:
+        config = json.loads(os.getenv("MAKERVAULT_NOTIFICATION_ROUTES", "{}"))
+        row = config.get(str(user.pk), {})
+        return row if isinstance(row, dict) else {}
+    except (ValueError, AttributeError):
+        return {}
+
+
+def stored_routes(prefs):
+    if not prefs.encrypted_routes or not prefs.owner.is_superuser:
+        return {}
+    return json.loads(cipher(prefs.owner_id).decrypt(prefs.encrypted_routes.encode()))
+
+
+def valid_route(row):
+    if not isinstance(row, dict):
+        return False
+    url, token = row.get("url"), row.get("token", "")
+    if not all(isinstance(v, str) and len(v) <= 4096 and v.isascii() and
+               all(32 < ord(c) < 127 for c in v) for v in (url, token)):
+        return False
+    try:
+        parsed = urlsplit(url)
+        return bool(parsed.scheme == "https" and parsed.hostname and parsed.port != 0
+                    and parsed.username is None and not parsed.fragment and "\\" not in url)
+    except ValueError:
+        return False
+
+
+def routes(prefs):
+    try:
+        config = {**environment_routes(prefs.owner), **stored_routes(prefs)}
+    except InvalidToken:
+        return {}
+    return {key: config[key] for key in HTTP_PROVIDERS if valid_route(config.get(key))}
+
+
+def change_route(prefs, data):
+    name = data.get("provider")
+    if name not in HTTP_PROVIDERS or not prefs.owner.is_superuser:
+        raise ValueError
+    config = stored_routes(prefs)
+    if data["action"] == "remove":
+        config.pop(name, None)
+    else:
+        row = {"url": data.get("url"), "token": data.get("token", "")}
+        if not valid_route(row):
+            raise ValueError
+        config[name] = row
+    prefs.encrypted_routes = cipher(prefs.owner_id).encrypt(json.dumps(config).encode()).decode() if config else ""
+    prefs.save()
+
+
+def push_environment():
+    return {name: os.getenv("MAKERVAULT_VAPID_" + name, "") for name in ("PUBLIC", "PRIVATE", "CONTACT")}
+
+
+def push_public():
+    env = push_environment()
+    if any(env.values()):
+        return env["PUBLIC"] if all(env.values()) else ""
+    return NotificationPushKey.objects.filter(pk=1).values_list("public_key", flat=True).first() or ""
+
+
+def push_credentials():
+    env = push_environment()
+    if any(env.values()):
+        return env["PRIVATE"], env["CONTACT"]
+    row = NotificationPushKey.objects.get(pk=1)
+    return json.loads(cipher("vapid").decrypt(row.encrypted_credentials.encode()))
+
+
+def provision_push(contact):
+    if any(push_environment().values()) or not isinstance(contact, str):
+        raise ValueError
+    try:
+        validate_email(contact)
+    except ValidationError as exc:
+        raise ValueError from exc
+
+    def encode(value):
+        return base64.urlsafe_b64encode(value).decode().rstrip("=")
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    public = encode(key.public_key().public_bytes(Encoding.X962, PublicFormat.UncompressedPoint))
+    private = encode(key.private_numbers().private_value.to_bytes(32, "big"))
+    payload = json.dumps([private, "mailto:" + contact]).encode()
+    NotificationPushKey.objects.get_or_create(pk=1, defaults={
+        "public_key": public, "encrypted_credentials": cipher("vapid").encrypt(payload).decode(),
+    })

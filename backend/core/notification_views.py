@@ -1,6 +1,6 @@
 """Session-only preferences, test queue and inbox."""
 import json
-import os
+from cryptography.fernet import InvalidToken
 import re
 from datetime import timedelta
 from functools import lru_cache
@@ -20,6 +20,7 @@ from . import notification_channels as channels
 from .models import Notification, NotificationPreferences, Project
 from .notification_events import ADMIN, GROUPS, LABELS, BASE as EVENTS
 from .notifications import enqueue
+from . import notification_providers as providers
 
 
 @lru_cache(maxsize=1)
@@ -65,6 +66,18 @@ def save_options(prefs, options, subscription):
         prefs.subscription = channels.encrypt_subscription(prefs.owner, subscription)
     elif not prefs.subscription:
         raise ValueError
+    disabled = set(prefs.options.get("channels", [])) - set(options["channels"])
+    if disabled:
+        # Do not forward old queued messages to a replacement destination.
+        pending = Notification.objects.select_for_update().filter(owner=prefs.owner, next_attempt__isnull=False)
+        for row in pending:
+            if row.deliveries.keys() & disabled:
+                for name in disabled:
+                    if row.deliveries.get(name) == "pending":
+                        row.deliveries[name] = "cancelled"
+                if "pending" not in row.deliveries.values():
+                    row.next_attempt = None
+                row.save(update_fields=["deliveries", "next_attempt"])
     prefs.options = options
     prefs.enabled_since = (prefs.enabled_since or timezone.now()) if options["channels"] else None
     if not prefs.enabled_since:
@@ -85,13 +98,17 @@ def preferences(request):
     if request.method == "POST":
         try:
             data = json.loads(request.body)
-            if data == {"action": "test"}:
+            if isinstance(data, dict) and data.get("action") == "test":
+                channel = data.get("channel")
+                if channel is not None and (channel not in prefs.options.get("channels", [])
+                                            or channel not in channels.available(prefs)):
+                    raise ValueError
                 now = timezone.now()
                 if not prefs.options.get("channels"):
                     raise ValueError
                 if prefs.last_test and now - prefs.last_test < timedelta(minutes=1):
                     return JsonResponse({"error": "Wait a minute before testing again."}, status=429)
-                enqueue(prefs, "test", "", now)
+                enqueue(prefs, "test", "", now, channel=channel)
                 prefs.last_test = now
                 prefs.save(update_fields=["last_test"])
                 return JsonResponse({"queued": True})
@@ -114,7 +131,11 @@ def preferences(request):
         "groups": {title: {k: v for k, v in group.items() if request.user.is_superuser or k not in ADMIN}
                    for title, group in GROUPS.items()},
         "channels": channels.CHANNELS, "available": channels.available(prefs),
-        "public_key": os.getenv("MAKERVAULT_VAPID_PUBLIC", ""),
+        "public_key": providers.push_public(),
+        "can_configure": request.user.is_superuser,
+        "push_environment": any(providers.push_environment().values()),
+        "email_verified": channels.verified(request.user),
+        "saved_routes": saved_route_names(prefs),
         "time_zones": zones(), "preview": deadline_counts(prefs),
     })
 
@@ -147,3 +168,38 @@ self.addEventListener("notificationclick", event => {
   event.waitUntil(clients.openWindow("/"));
 });
 """, content_type="application/javascript")
+
+def saved_route_names(prefs):
+    try:
+        return list(providers.stored_routes(prefs))
+    except InvalidToken:
+        return []
+
+
+@login_required
+@never_cache
+@require_http_methods(["POST"])
+@transaction.atomic
+def provider_settings(request):
+    if not request.user.is_superuser:
+        return JsonResponse({"error": "Administrator access required."}, status=403)
+    try:
+        data = json.loads(request.body)
+        if not isinstance(data, dict):
+            raise ValueError
+        if data.get("action") == "push":
+            providers.provision_push(data.get("contact"))
+        elif data.get("action") in ("save", "remove"):
+            get_user_model().objects.select_for_update().get(pk=request.user.pk)
+            prefs, _ = NotificationPreferences.objects.select_for_update().get_or_create(
+                owner=request.user, defaults={"time_zone": settings.TIME_ZONE})
+            if data.get("provider") in prefs.options.get("channels", []):
+                return JsonResponse({"error": "Disable this channel before changing its destination."}, status=409)
+            providers.change_route(prefs, data)
+        else:
+            raise ValueError
+    except InvalidToken:
+        return JsonResponse({"error": "Restore the original Django secret to unlock provider settings."}, status=409)
+    except (ValueError, RecursionError):
+        return JsonResponse({"error": "Check the HTTPS destination, token or push contact address."}, status=400)
+    return JsonResponse({"saved": True})

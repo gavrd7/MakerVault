@@ -15,8 +15,8 @@ from .models import Notification, NotificationPreferences, PrinterConnection
 from .notification_events import LABELS, PRINTER_ALERTS, observations, printer_observations, selected
 
 
-def enqueue(prefs, event, detail, now):
-    targets = prefs.options.get("channels", [])
+def enqueue(prefs, event, detail, now, *, channel=None):
+    targets = [channel] if channel else prefs.options.get("channels", [])
     external = {name: "pending" for name in targets if name != "inbox"}
     message = "MakerVault test notification" if event == "test" else LABELS[event]
     if detail:

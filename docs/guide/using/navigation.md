@@ -39,7 +39,7 @@ Use the shell search to locate a record, or open Search for filters. Maker Tags 
 
 Open **Settings → User Account → Notifications**. All channels and events start off. Select **In-app inbox**, choose events and a time zone, then save. **Send test now** sends a fixed message to the saved channels, including during quiet hours. Tests are limited to one per minute. Open the header bell for the latest 50 alerts and delivery results. MakerVault keeps this account history for 30 days even if you select only external delivery. Clear the channels to stop new alerts.
 
-The background worker checks conditions every minute. Short-lived printer states can be missed between polls. Completed and failed prints come from live print history. A pause alone does not indicate filament runout. Explicit runout reports are supported for recognised Moonraker messages and Creality error keys. Different firmware may report different information. Alerts never issue printer commands.
+MakerVault checks for pauses, errors and runout when a live printer snapshot is saved. The worker checks conditions every minute. A state that starts and ends between printer polls may go unreported. Completed and failed prints come from live print history. A pause alone does not indicate filament runout. Explicit runout reports are supported for recognised Moonraker messages and Creality error keys. Different firmware may report different information. Alerts never issue printer commands.
 
 - **3D Printing** uses recorded material requirements for planned jobs with a linked spool. Maintenance intervals use total recorded print hours for each printer.
 - **Projects & Inventory** checks open project deadlines today, tomorrow and overdue, outstanding deliveries, remaining spool weights and unallocated catalogue stock. Readiness compares item-based catalogue requirements with available stock and existing allocations. It does not reserve anything.
@@ -50,7 +50,15 @@ Repeated observations of the same condition are suppressed. A group of more than
 
 ### External destinations
 
-Email requires configured SMTP and a verified account address. For other services an administrator can assign full HTTPS endpoints by numeric account ID using the following example in the private application environment. Replace the sample values and omit unused channels. Restart the application with its updated environment. Protect this file like a password and remove obsolete account routes.
+Email requires configured SMTP and a verified account address. To verify your address, open **Settings → User Account → Email addresses**.
+
+Superusers can open **Configure notification providers** above the delivery channels to save a Gotify, Apprise, ntfy or Home Assistant HTTPS destination for their own account. Enter the complete URL and any required token. MakerVault encrypts the details using a key derived from the Django secret. Saved details override the environment for that provider. Disable and save the channel before replacing or removing a destination. Removing the saved destination restores any environment setting.
+
+For push, select **Browser / PWA push**, enter an administrator contact email and choose **Generate push keys**. This creates one signing identity for the instance. The push services receive the contact address. Each user still needs to enable push and grant browser permission. Environment keys take precedence. Preserve the Django secret and database when moving the instance.
+
+After configuring a provider, enable its checkbox and save. When multiple channels are enabled, choose one under **Test destination** to test it alone. The bell shows delivery status even if the inbox channel is disabled. A test can take a minute to leave the queue. Confirm actual receipt on the destination device.
+
+Administrators can also assign HTTPS endpoints by numeric account ID using the following example in the private application environment. Replace the sample values and omit unused channels. Restart the application with its updated environment. Protect this file like a password and remove obsolete account routes.
 
 ```dotenv
 MAKERVAULT_NOTIFICATION_ROUTES='{"42":{"gotify":{"url":"https://gotify.example.org/message","token":"APP_TOKEN"},"apprise":{"url":"https://apprise.example.org/notify/CONFIG_KEY"},"ntfy":{"url":"https://ntfy.example.org/PRIVATE_TOPIC","token":"ACCESS_TOKEN"},"home_assistant":{"url":"https://ha.example.org/api/services/notify/mobile_app_phone","token":"ACCESS_TOKEN"}}}'
@@ -58,4 +66,4 @@ MAKERVAULT_NOTIFICATION_ROUTES='{"42":{"gotify":{"url":"https://gotify.example.o
 
 Use a dedicated Gotify application, a saved Apprise API configuration, a private ntfy topic or a Home Assistant notify service. External alerts can contain printer names, project names and order references. Use only trusted destinations. Redirects are not followed.
 
-For browser push, configure `MAKERVAULT_VAPID_PUBLIC` (base64url uncompressed P-256 public key), `MAKERVAULT_VAPID_PRIVATE` (matching private key file path readable by the worker) and `MAKERVAULT_VAPID_CONTACT` (a mailto URI). Use HTTPS. Save the browser channel and grant permission. On iOS use the installed Home Screen app. One subscription is retained per account. Disable and save before enabling on another device. Push contains a generic notice. Open the bell for details.
+To supply existing browser push keys instead, configure `MAKERVAULT_VAPID_PUBLIC` (base64url uncompressed P-256 public key), `MAKERVAULT_VAPID_PRIVATE` (matching private key file path readable by the worker) and `MAKERVAULT_VAPID_CONTACT` (a mailto URI). Use HTTPS. Save the browser channel and grant permission. On iOS use the installed Home Screen app. One subscription is retained per account. Disable and save before enabling on another device. Push contains a generic notice. Open the bell for details.

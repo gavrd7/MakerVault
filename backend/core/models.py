@@ -2021,6 +2021,7 @@ class NotificationPreferences(models.Model):
     options = models.JSONField(default=dict)
     observed = models.JSONField(default=dict)
     subscription = models.TextField(blank=True)
+    encrypted_routes = models.TextField(blank=True)
     enabled_since = models.DateTimeField(null=True, blank=True)
     last_test = models.DateTimeField(null=True, blank=True)
 
@@ -2038,3 +2039,9 @@ class Notification(models.Model):
     class Meta:
         ordering = ("-pk",)
         indexes = [models.Index(fields=["owner", "unread"], name="notification_inbox")]
+
+
+class NotificationPushKey(models.Model):
+    """Instance-wide VAPID identity, independent of individual subscriptions."""
+    public_key = models.CharField(max_length=128)
+    encrypted_credentials = models.TextField()
