@@ -194,3 +194,21 @@ html[data-mv-resolved="light"] {
     color: var(--mv-ui-title);
   }
 }
+
+/* The vertical sidebar has room for icons; the swipe navigation stays text-only. */
+.sidebarNavIcon { display: none; }
+@media (min-width: 901px) {
+  .mobileNavOverflow nav > .sidebarNavItem {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .mobileNavOverflow nav > .sidebarNavItem > .sidebarNavIcon {
+    display: block;
+    flex: 0 0 18px;
+    color: var(--mv-ui-muted,#aeb8c7);
+  }
+  .mobileNavOverflow nav > .sidebarNavItem.active > .sidebarNavIcon {
+    color: var(--mv-ui-accent,#ac9bff);
+  }
+}
