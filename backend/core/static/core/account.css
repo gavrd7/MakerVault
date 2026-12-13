@@ -220,9 +220,35 @@ html[data-mv-resolved="light"] .account-button:not(.primary,.danger,.selected):h
 
 /* When used inside the app's Settings panel, suppress the duplicate shell. */
 .maker-embedded-account,.maker-embedded-account body{background:transparent}
+.maker-embedded-account body{min-width:0}
 .maker-embedded-account .account-shell{display:block;min-height:0}
 .maker-embedded-account .account-sidebar{display:none!important}
 .maker-embedded-account .account-main{padding:0!important;min-height:0}
 .maker-embedded-account .account-main-inner{max-width:100%;width:100%}
 .maker-embedded-account .account-card{box-shadow:none;border:0;padding:12px!important;background:transparent}
 .maker-embedded-account .account-card h1{font-size:clamp(22px,4vw,29px)}
+
+/* Allauth renders ordinary Django fields as a label and control inside a p. */
+.account-card form:is([action$="/email/"], [action$="/password/change/"], [action$="/password/set/"]) > p:has(> :is(input[type="email"], input[type="password"])) {
+  display:grid;gap:8px;margin:0;
+}
+.account-card label.account-email-row {
+  grid-template-columns:auto minmax(0,1fr) auto;
+  align-items:center;gap:10px;
+  border:1px solid var(--mv-ui-border,#344052);
+  border-radius:10px;
+  background:var(--mv-ui-inset,#0d131a);
+  padding:10px 12px;
+}
+.account-email-row input { margin:0; }
+.account-email-address { color:var(--mv-ui-title,#eef3fb);overflow-wrap:anywhere; }
+.account-email-tags { display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px; }
+.account-email-tag {
+  border:1px solid var(--mv-ui-border,#3d4a5b);border-radius:999px;
+  padding:2px 7px;font-size:11px;color:var(--mv-ui-title,#b7c3d3);
+  background:var(--mv-ui-control,#151d27);
+}
+@media (max-width:420px) {
+  .account-card label.account-email-row { grid-template-columns:auto minmax(0,1fr); }
+  .account-email-tags { grid-column:2;justify-content:flex-start; }
+}

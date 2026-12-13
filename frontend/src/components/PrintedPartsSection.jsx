@@ -39,7 +39,7 @@ export default function PrintedPartsSection({ config, projects = [], projectId =
       {config?.permissions?.add_printedpart && <button onClick={() => open()}>＋ Record printed part</button>}
     </div>
     {error && <div className="error" role="alert">{error}</div>}
-    <div className="formGrid" style={{ marginBottom: 16 }}>
+    <div className="formGrid printedPartsFilters">
       <label>Find parts<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Name, model, project or location" /></label>
       <label>Status<select value={status} onChange={e => setStatus(e.target.value)}><option value="">All states</option>{Object.entries(STATES).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</select></label>
     </div>

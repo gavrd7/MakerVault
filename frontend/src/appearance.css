@@ -166,8 +166,7 @@ html[data-mv-resolved="light"] {
     color: var(--mv-light-danger-ink);
     border-color: var(--mv-light-danger-border);
   }
-  & :is(.dashboardLivePrinter,.printerLiveSummary,.printingLivePanel,.filamentNoImage,
-        .deviceStatusTile,.catalogueCoverageCard,.cataloguePanel > .panelHead) {
+  & :is(.catalogueCoverageCard,.cataloguePanel > .panelHead) {
     background: var(--mv-ui-inset);
   }
   & .dashboardLivePrinter:hover { background: var(--mv-ui-hover); }
@@ -175,10 +174,8 @@ html[data-mv-resolved="light"] {
     background: var(--mv-ui-inset);
     color: var(--mv-ui-accent);
   }
-  & :is(.deviceStatusTile,.filamentNoImage .printingSwatch) { border-color: var(--mv-ui-border); }
-  & :is(.deviceStatusTile span,.filamentNoImage small) { color: var(--mv-ui-muted); }
-  & :is(.printerLiveProgressLine > strong,.printingLivePanelState strong,
-        .devicePermissionGroup legend) { color: var(--mv-ui-title); }
+  & .filamentNoImage .printingSwatch { border-color: var(--mv-ui-border); }
+  & .devicePermissionGroup legend { color: var(--mv-ui-title); }
   & .deviceWizardProgressItem.done { color: var(--mv-light-good-ink); }
   & :is(.dashboardLiveProgressLabel,.coverageMeter span) { color: var(--mv-ui-accent); }
   & .dashboardLiveProgress span { background: var(--mv-ui-accent); }
