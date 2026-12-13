@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.9.0 — Workshop notifications and email settings
+
+- Choose which printer, inventory, project, device and account events you want to hear about. All alerts start off.
+- Check the header bell or send alerts by email, Gotify, Apprise API, ntfy, Home Assistant or browser push. Test each destination and set quiet hours for external delivery.
+- Receive printer alerts as soon as MakerVault detects a pause, fault or reported filament runout. The worker checks again every minute for missed deliveries.
+- Configure SMTP for password resets and notification email in Settings or `.env`. Saved settings take precedence.
+- [Back up before upgrading](docs/guide/administration/updates.md). See [SMTP setup](docs/guide/advanced/email.md) and [workshop notifications](docs/guide/using/notifications.md).
+
 ## v1.8.5 — Project planning and workshop inventory
 
 - Clone projects with optional attachment copies, or save reusable project and BOM templates. New projects start in Planning without copied stock allocations.

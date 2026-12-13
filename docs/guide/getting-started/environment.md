@@ -71,7 +71,8 @@ ghcr.io/gavrd7/makervault:latest
 You normally do not need to add anything to `.env`. If you want to stay on a specific release until you deliberately upgrade, set:
 
 ```dotenv
-MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.7.5
+MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.9.0
+MAKERVAULT_SLICER_WORKER_IMAGE=ghcr.io/gavrd7/makervault-slicer:1.9.0
 ```
 
 This setting controls only the MakerVault application image. It does not change your database or storage. MakerVault uses the published GHCR application image; no local build is part of the standard installation.
@@ -82,9 +83,9 @@ The standard stack includes a separate `makervault-slicer` container. **You don'
 
 The first-time setup helper generates a strong worker token and a **different** installer token alongside the application and database secrets. They are kept in your private `.env` and must not be shared.
 
-The v1.7.5 release workflow publishes the combined slicer image alongside the MakerVault application and embeds the reviewed slicer digest into the application image. By default, Compose pulls `ghcr.io/gavrd7/makervault-slicer:1.7.5`. Administrators install and choose individual OrcaSlicer, Creality Print, Bambu Studio, PrusaSlicer, Snapmaker Orca and Elegoo Slicer engines through MakerVault. For the normal GHCR installation, no slicer image/digest environment variables are necessary. Advanced deployments can override image identities when using independently reviewed images; the approval check still requires matching immutable digests.
+The v1.9.0 release workflow publishes the combined slicer image alongside the MakerVault application and embeds the reviewed slicer digest into the application image. For a pinned installation, use `ghcr.io/gavrd7/makervault-slicer:1.9.0`. Administrators install and choose individual OrcaSlicer, Creality Print, Bambu Studio, PrusaSlicer, Snapmaker Orca, Elegoo Slicer, Anycubic Slicer Next and UltiMaker Cura engines through MakerVault. For the normal GHCR installation, no slicer image/digest environment variables are necessary. Advanced deployments can override image identities when using independently reviewed images; the approval check still requires matching immutable digests.
 
-The older `makervault-slicer:0.1.0` image is **not** the combined worker/installer and must not be used in v1.7.5.
+The older `makervault-slicer:0.1.0` image is **not** the combined worker/installer and must not be used in v1.9.0.
 
 For persistent storage, `SLICER_ENGINE_STORAGE` can be a Docker volume name or an absolute host directory, just like `MEDIA_STORAGE`, `KEY_STORAGE`, `BACKUP_STORAGE`, `POSTGRES_STORAGE` and `REDIS_STORAGE`. The slicer folder must be owned by UID 10002 with no group/world write permission; see [storage options](storage.md#slicer-engine-store-permissions-important-for-custom-mounts). Use `sudo docker compose config --quiet` to validate the complete configuration without revealing secret values. See the [Slicer guide](../3d-printing/slicer.md) for native engine installation and safe print checks.
 
@@ -183,7 +184,7 @@ The HTTPS settings are not “extra protection” switches to turn on before you
 | Registration/admin | Keep `ALLOW_LOCAL_REGISTRATION=false` for accounts created by an administrator. Leave `MAKERVAULT_ADMIN_PASSWORD` empty to use the browser-based first-run administrator wizard. A non-empty bootstrap password is applied at startup, so it can override later password changes. |
 | Legacy owner | Leave `MAKERVAULT_LEGACY_OWNER_USERNAME` blank on a new installation. It is for ambiguous ownership during upgrades from before v0.7. |
 | OIDC | External single sign-on. Leave `OIDC_ENABLED=false` and credentials empty until following [OIDC setup](../advanced/oidc.md). Client credentials come from your provider, not the Python generator above. |
-| Email | Leave `EMAIL_HOST` blank if not using SMTP. Password-reset email will not be sent. SMTP credentials are provided by your mail service; see [email setup](../advanced/email.md). |
+| Email | [Configure SMTP](../advanced/email.md) for password resets and alerts. Saved settings override the file. With no override, a blank `EMAIL_HOST` disables email. |
 | PostgreSQL | Keep database name/user at `makervault`, `DATABASE_HOST=postgres` and `DATABASE_PORT=5432` for the supplied Compose deployment. `postgres` is an internal Docker service name, not your server's LAN hostname. Change the password before first start. |
 | Catalogue enrichment/images | Keep defaults to allow reference-data maintenance. Configure schedules in **Settings → Library updates**. Limits/retry days control how much work is attempted and how soon sources are revisited; a refresh cannot guarantee every missing picture/specification will be found. |
 | Printer/filament catalogues | Optional external reference feeds, distinct from live printer connections. Normally retain the supplied sources/ref. |

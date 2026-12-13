@@ -62,3 +62,7 @@ Usage includes retained files/versions and private images. Lowering a quota does
 **Purge private data** removes that user's private workspace but preserves the account. **Delete account** removes the account and its private data. These require typing the exact username and have no ordinary undo. The UI blocks self-disable/self-purge/self-delete.
 
 Confirm the user and make a restorable backup before either destructive operation. Shared catalogue information is not that user's private workspace to purge.
+
+## Email and alerts
+
+Existing SMTP settings in `.env` continue to apply until an administrator saves an override. [Test email delivery](../advanced/email.md) before relying on password resets. Each user must [select channels and events](../using/notifications.md) to start receiving alerts.

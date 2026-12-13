@@ -26,7 +26,8 @@ sudo docker compose exec -T makervault python manage.py v1_release_preflight
 If you pin `MAKERVAULT_IMAGE` in `.env`, change that value to the release you intend to run before pulling. For example:
 
 ```dotenv
-MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.8.5
+MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.9.0
+MAKERVAULT_SLICER_WORKER_IMAGE=ghcr.io/gavrd7/makervault-slicer:1.9.0
 ```
 
 ## Updating the four-container stack
@@ -63,3 +64,7 @@ Sign in, confirm the version, open a project, download a private file and inspec
 ## If an update fails
 
 Read the application logs first. Preserve the original backup and avoid repeated destructive experiments. If you need to return to an earlier version, restore the matching database, files, key and configuration with that earlier application version on a clean target. Older code may not understand an upgraded database.
+
+## After upgrading to v1.9.0
+
+Existing SMTP settings in `.env` continue to apply until an administrator saves an override. [Test email delivery](../advanced/email.md) before relying on password resets. Each user must [select channels and events](../using/notifications.md) to start receiving alerts.
