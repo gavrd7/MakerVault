@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {ORCA_PLATE_TYPES,plateOptions} from "../src/components/slicerPlateOptions.js";
+import {ORCA_PLATE_TYPES,plateOptions,workbenchPlate} from "../src/components/slicerPlateOptions.js";
 
 test("imported Orca profile controls available plate illustrations",()=>{
   const plates=plateOptions("orcaslicer",{
@@ -50,4 +50,26 @@ test("Anycubic native plate choices honor the imported machine without inventing
   assert.deepEqual(plateOptions("anycubicslicernext",{
     supported:[],
   }).map(([key])=>key),["cool","engineering","high_temp","textured_pei","textured_cool","supertack"]);
+});
+
+
+test("six named-bed engines choose the current profile default even when it is not textured PEI", () => {
+  for (const engine of ["orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"]) {
+    const options = {default: "high_temp", supported: ["high_temp", "textured_pei"]};
+    assert.equal(workbenchPlate(engine, options), "high_temp", engine);
+    assert.equal(workbenchPlate(engine, options, "textured_pei"), "textured_pei", engine);
+    assert.equal(workbenchPlate(engine, {...options, supported: ["high_temp"]}, "textured_pei"), "high_temp", engine);
+    assert.equal(workbenchPlate(engine, {default: "textured_pei", supported: ["textured_pei"]}), "textured_pei", engine);
+  }
+});
+
+test("unknown, unavailable and engine-owned beds do not guess a textured default", () => {
+  const unknown = {supported: [], excluded: ["cool"], default: null};
+  assert.equal(workbenchPlate("snapmakerorca", unknown), "default");
+  assert.equal(workbenchPlate("snapmakerorca", unknown, "cool"), "default");
+  assert.equal(workbenchPlate("snapmakerorca", unknown, "textured_pei"), "textured_pei");
+  assert.equal(workbenchPlate("anycubicslicernext", {...unknown, default_source: "unavailable"}, "textured_pei"), "default");
+  for (const engine of ["cura", "prusaslicer"]) {
+    assert.equal(workbenchPlate(engine, {default:"textured_pei", supported:["textured_pei"]}, "textured_pei"), "default");
+  }
 });

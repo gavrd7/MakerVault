@@ -39,6 +39,43 @@ class SliceJobApiTests(TestCase):
             content_type="application/json",
         )
 
+    def test_named_plate_metadata_and_saved_job_agree_for_all_six_engines(self):
+        from unittest.mock import patch
+
+        self.client.force_login(self.owner)
+        engines = {
+            "orcaslicer": "2.5.3", "crealityprint": "7.3.1",
+            "bambustudio": "02.09.01.70", "snapmakerorca": "2.4.1",
+            "elegooslicer": "1.5.3.5", "anycubicslicernext": "1.3.0.0",
+        }
+        with (patch("core.slicer_plate_types.resolved_native_profile",
+                    return_value=b'{"default_bed_type":["3"],"support_multi_bed_types":"1","not_support_bed_types":["Cool Plate"]}'),
+              patch("core.slicer_api.inspect_orca_plate", return_value={}),
+              patch("core.slicer_api.inspect_creality_plate", return_value={}),
+              patch("core.slicer_api.inspect_bambu_plate", return_value={})):
+            for engine, version in engines.items():
+                with self.subTest(engine=engine):
+                    profile = SlicerProfile.objects.create(
+                        owner=self.owner, file_asset=self.input_asset, engine=engine,
+                        engine_version=version, kind="printer", name="Native machine",
+                        content_sha256="0" * 64,
+                    )
+                    url = f"/api/printing/slicer/profiles/{profile.pk}/plate/"
+                    view = self.client.get(url)
+                    self.assertEqual(view.status_code, 200, view.content)
+                    self.assertEqual(view.json()["plate"]["bed_types"]["default"], "high_temp")
+                    data = {**self.payload, "engine": engine, "engine_version": version,
+                            "printer_preset": profile.name, "printer_profile_id": str(profile.pk)}
+                    for requested, expected in [("default", "high_temp"), ("textured_pei", "textured_pei")]:
+                        created = self.post({**data, "plate": requested})
+                        self.assertEqual(created.status_code, 201, created.content)
+                        self.assertEqual(created.json()["job"]["plate"], expected)
+                    rejected = self.post({**data, "plate": "cool"})
+                    self.assertEqual(rejected.status_code, 400, rejected.content)
+                    self.assertIn("not supported", rejected.json()["error"])
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(url).status_code, 404)
+
     def test_private_slicer_input_does_not_appear_in_files_and_can_be_drafted(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
         import struct
