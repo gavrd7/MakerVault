@@ -1708,7 +1708,9 @@ main,section,article,form,.panel,.pagePanel,.catalogueLayout,.printingPage,.sett
 .printingAnalyticsPrinters>div{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--mv-light-border,#24303c)}
 .printingAnalyticsPrinters strong,.printingAnalyticsPrinters small{display:block}
 .printingAnalyticsPrinters small{margin-top:3px;color:var(--mv-ui-muted,#778397);font-size:10px}
-.printingRecentPrintRow{grid-template-columns:minmax(0,1fr) auto auto}
+.printingRecentPrintRow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) minmax(0,auto)}
+.printingRecentPrintRow>div{min-width:0;overflow-wrap:anywhere}
+.printingRecentPrintRow>.printingBadges>button{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .printingRecentPrintStats{text-align:right}
 .printingRecentPrintStats span,.printingRecentPrintStats strong{display:block}
 .printingRecentPrintStats span{color:var(--mv-ui-muted,#7f8a9c);font-size:10px}
@@ -1718,7 +1720,7 @@ main,section,article,form,.panel,.pagePanel,.catalogueLayout,.printingPage,.sett
 }
 @media(max-width:620px){
   .printingAnalyticsMetrics{grid-template-columns:1fr}
-  .printingRecentPrintRow{grid-template-columns:1fr}
+  .printingRecentPrintRow{grid-template-columns:minmax(0,1fr)}
   .printingRecentPrintStats{text-align:left}
 }
 
