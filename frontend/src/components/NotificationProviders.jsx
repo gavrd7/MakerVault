@@ -35,7 +35,8 @@ export default function NotificationProviders({ result, disabled, reload, subscr
   }
 
   const existing = saved(name, result);
-  const serverOnly = !/^https:\/\/[^/?#]+\/[^?#]/i.test(url);
+  const usesHttp = /^http:\/\//i.test(url.trim());
+  const serverOnly = !/^https?:\/\/[^/?#]+\/[^?#]/i.test(url);
   const needsTarget = (name === "ntfy" && serverOnly) ||
     (name === "apprise" && (serverOnly || /^https:\/\/[^/?#]+\/notify\/?(?:[?#]|$)/i.test(url)));
   const keepTarget = details?.has_target && details.url === url;
@@ -145,7 +146,11 @@ export default function NotificationProviders({ result, disabled, reload, subscr
                 <div className="apiKeysField">
                   <label htmlFor="notify-url">HTTPS destination</label>
                   <input type="url" autoComplete="off" autoCapitalize="none" spellCheck={false} id="notify-url"
+                    aria-invalid={usesHttp} aria-describedby={usesHttp ? "notify-url-error" : undefined}
                     value={url} onChange={e => setUrl(e.target.value)} name="url" placeholder="https://" readOnly={readOnly} required />
+                  {usesHttp && <small id="notify-url-error" role="alert" className="error">
+                    HTTP is unsupported, even on a local network. Use the HTTPS address of your server or reverse proxy.
+                  </small>}
                 </div>
                 {name === "home_assistant" && serverOnly &&
                   <div className="apiKeysField">
@@ -176,7 +181,7 @@ export default function NotificationProviders({ result, disabled, reload, subscr
               <button type="button" disabled={!details} onClick={() => edit(true)}>Edit</button>
               <button type="button" className="danger" onClick={() => perform("remove")}>Delete</button>
             </> : <>
-              <button type="submit" disabled={email && !result.verified_emails.length}>Save</button>
+              <button type="submit" disabled={usesHttp || (email && !result.verified_emails.length)}>Save</button>
               {editing && <button type="button" onClick={() => edit(false)}>Cancel</button>}
             </>)}
             {!editing && (available || existing) &&

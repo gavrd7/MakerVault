@@ -49,6 +49,21 @@ class ProviderTests(TestCase):
         self.assertEqual(self.configure().status_code, 403)
         self.assertEqual(self.select(["gotify"]).status_code, 400)
 
+    @patch("core.notification_channels.http.client.HTTPSConnection")
+    def test_ntfy_save_identifies_invalid_field_without_contacting_server(self, connection):
+        for url, topic, token, hint in [
+            ("http://192.168.1.127:8888", "demo", "private", "HTTPS"),
+            ("https://example.org", "bad/topic", "private", "Private topic"),
+            ("https://example.org", "demo", "private token", "Check the token"),
+        ]:
+            response = self.configure(provider="ntfy", url=url, topic=topic, token=token)
+            self.assertEqual(response.status_code, 400)
+            self.assertIn(hint, response.json()["error"])
+            for value in (url, topic, token):
+                self.assertNotIn(value, response.json()["error"])
+        self.assertFalse(NotificationPreferences.objects.exclude(encrypted_routes="").exists())
+        connection.assert_not_called()
+
     def test_invalid_settings(self):
         for url in ["http://example.org", "https://user:pass@example.org", "https://example.org:99999",
                     "https://example.org/\r\n", None]:

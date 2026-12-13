@@ -38,6 +38,10 @@ def stored_routes(prefs):
     return json.loads(cipher(prefs.owner_id).decrypt(prefs.encrypted_routes.encode()))
 
 
+class DestinationError(ValueError):
+    """Safe field guidance. Never include user-supplied URLs or credentials."""
+
+
 def valid_route(row):
     if not isinstance(row, dict):
         return False
@@ -70,14 +74,16 @@ def request_target(channel, route):
         value = route.get(field)
         pattern = r"[A-Za-z0-9_-]{1,64}" if field == "topic" else r"[A-Za-z0-9._~-]{1,512}"
         if not isinstance(value, str) or not re.fullmatch(pattern, value) or value in (".", ".."):
-            raise ValueError
+            if field == "topic":
+                raise DestinationError("Private topic must be 1–64 letters (A–Z, a–z), digits, underscores or hyphens.")
+            raise DestinationError("Enter the Apprise configuration key without the server URL or /notify/ prefix.")
         path = ("/notify/" if field == "config_key" else "/") + value
     elif path == "/" and channel == "gotify":
         path = "/message"
     elif path == "/" and channel == "home_assistant":
         service = route.get("service", "notify")
         if not isinstance(service, str) or not re.fullmatch(r"[a-z0-9_]{1,255}", service):
-            raise ValueError
+            raise DestinationError("Enter a notification service name such as mobile_app_phone.")
         path = "/api/services/notify/" + service
     return path + ("?" + url.query if url.query else "")
 
@@ -106,8 +112,12 @@ def change_route(prefs, data):
             if not previous or row["url"] != previous["url"] or row["token"]:
                 raise ValueError
             row["token"] = previous["token"]
+        if isinstance(row["url"], str) and row["url"].strip().lower().startswith("http://"):
+            raise DestinationError("This server uses HTTP. Enter an HTTPS URL for the server or its reverse proxy, even on a local network.")
+        if not valid_route({"url": row["url"]}):
+            raise DestinationError("Enter a valid HTTPS server URL without embedded credentials or a fragment.")
         if not valid_route(row):
-            raise ValueError
+            raise DestinationError("Check the token for spaces, line breaks or invalid characters.")
         if name == "home_assistant" and urlsplit(row["url"]).path in ("", "/"):
             service = data.get("service", "notify")
             if not isinstance(service, str):

@@ -279,6 +279,8 @@ def provider_settings(request):
                 remove_channel(prefs, name)
         else:
             raise ValueError
+    except providers.DestinationError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
     except NotificationPushKey.DoesNotExist:
         return JsonResponse({"error": "Browser push is not configured."}, status=409)
     except InvalidToken:
