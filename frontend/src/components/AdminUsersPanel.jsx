@@ -1,3 +1,4 @@
+import SmtpSettings from "./SmtpSettings";
 import React, { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../api";
 import { Badge, LoadingBlock, Modal } from "./Common";
@@ -207,9 +208,10 @@ export default function AdminUsersPanel({ config }) {
           <div>
             <span>Email recovery</span>
             <strong>{onboarding.password_reset_available ? "Available" : "Disabled"}</strong>
-            <small>{onboarding.smtp_configured ? (onboarding.smtp.host + ":" + onboarding.smtp.port + " · " + onboarding.smtp.transport) : "Configure EMAIL_HOST and the SMTP settings in .env."}</small>
+            <small>{onboarding.smtp_configured ? (onboarding.smtp.host + ":" + onboarding.smtp.port + " · " + onboarding.smtp.transport) : "Configure SMTP below or in .env."}</small>
           </div>
         </div>
+        <SmtpSettings settings={onboarding} onChange={setOnboarding} />
         {onboarding.smtp_configured && <div className="settingsCallout">
           <strong>SMTP sender</strong>
           <p>{onboarding.smtp.from_email || "Default sender"}{onboarding.test_recipient ? " · Test recipient " + onboarding.test_recipient : " · Add an email address to this administrator account before testing."}</p>
