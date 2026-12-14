@@ -1344,6 +1344,20 @@ def engines(request):
     worker_status = diagnostic.get("status", "ready" if installed else "not_ready")
     if not os.environ.get("MAKERVAULT_SLICER_WORKER_URL"):
         worker_status = "not_configured"
+    metadata = {
+        "worker_configured": bool(installed),
+        "worker_status": worker_status,
+        "can_verify_profiles": request.user.is_superuser,
+        # Deployment intent is distinct from a healthy, approved engine.
+        # Never infer an installed container merely because code is present.
+        "deployment_enabled": bool(os.environ.get("MAKERVAULT_SLICER_WORKER_URL")),
+        "preview_enabled": request.user.is_superuser,
+    }
+
+    # The shell only needs verified readiness, not version-specific installer
+    # inventory or native capability records. Workbench keeps the full view.
+    if request.GET.get("summary") == "1":
+        return JsonResponse(metadata)
     rows = engine_catalogue()
     for row in rows:
         key = row["key"]
@@ -1433,16 +1447,7 @@ def engines(request):
                     version == installed.get(key, {}).get("version") else None))
                for version in sorted(versions)},
         }
-    return JsonResponse({
-        "engines": rows,
-        "worker_configured": bool(installed),
-        "worker_status": worker_status,
-        "can_verify_profiles": request.user.is_superuser,
-        # Deployment intent is distinct from a healthy, approved engine.
-        # Never infer an installed container merely because code is present.
-        "deployment_enabled": bool(os.environ.get("MAKERVAULT_SLICER_WORKER_URL")),
-        "preview_enabled": request.user.is_superuser,
-    })
+    return JsonResponse({"engines": rows, **metadata})
 
 
 @login_required

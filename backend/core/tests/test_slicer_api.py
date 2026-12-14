@@ -837,6 +837,26 @@ class SliceJobApiTests(TestCase):
             self.assertFalse(result.json()["worker_configured"])
             self.assertFalse(result.json()["deployment_enabled"])
 
+    def test_engine_summary_verifies_health_without_loading_engine_details(self):
+        from unittest.mock import patch
+
+        self.client.force_login(self.owner)
+        with patch.dict("os.environ", {"MAKERVAULT_SLICER_WORKER_URL": "http://worker:8088"}), patch(
+            "core.slicer_api.verified_installation",
+            return_value={"anycubicslicernext": {"version": "2.0.0.7"}},
+        ) as verify, patch("core.slicer_api.engine_catalogue") as catalogue:
+            response = self.client.get("/api/printing/slicer/engines/?summary=1")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {
+            "worker_configured": True,
+            "worker_status": "ready",
+            "can_verify_profiles": False,
+            "deployment_enabled": True,
+            "preview_enabled": False,
+        })
+        verify.assert_called_once()
+        catalogue.assert_not_called()
+
     def test_slicer_reports_signed_cura_inventory_without_generic_worker_admission(self):
         from unittest.mock import patch
         url = "/api/printing/slicer/engines/"
