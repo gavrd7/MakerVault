@@ -189,6 +189,8 @@ A network connection to the printer is **not** required merely to slice and save
 
 Add STL/3MF files from the Model Library or by uploading them. In the shared preparation workspace, inspect their arrangement and available scale, rotate, move and per-object settings. Use the object tree to select the model or part you want to edit.
 
+Use **New project / Reset slicer** for an empty plate without reselecting the engine, printer, nozzle, build plate type or native profiles. This discards unsaved models and plate edits, not saved drafts or library files. To switch engines, use the engine selector on **Slicer setup**.
+
 Depending on the engine, native process profiles and nozzle topology, the available controls include:
 
 - Global and per-object print settings, supports, seams and fuzzy skin.

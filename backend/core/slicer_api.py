@@ -37,7 +37,7 @@ from .slicer_support_painting import validate_support_paint
 from .slicer_semantic_painting import validate_semantic_paint
 from .slicer_variable_layers import validate_variable_layer_profile
 from .slicer_paint_assets import store_paint, load_paint, expand_painted_item, expand_painted_settings, PAINT_FIELDS
-from .slicer_mesh import inspect_stl, MeshInspectionError, MAX_INSPECTION_BYTES
+from .slicer_mesh import inspect_stl, validate_stl, MeshInspectionError, MAX_INSPECTION_BYTES
 from .slicer_resource_budget import (
     input_model_budget, source_input_budget, memory_budget, project_archive_budget)
 from .slicer_bed import inspect_orca_plate, inspect_creality_plate, inspect_bambu_plate
@@ -802,22 +802,27 @@ def upload_temporary_mesh(request):
     try:
         ensure_storage_capacity(request.user, size)
         data = uploaded.read(input_model_budget() + 1)
-        inspect_stl(data)
+        if len(data) != size:
+            raise ValueError("STL upload size changed during validation.")
+        validate_stl(data)
+        checksum = hashlib.sha256(data).hexdigest()
+        del data
+        uploaded.seek(0)
     except StorageQuotaExceeded:
         return _error("Insufficient private storage for a temporary slicing input.", 413)
     except (MeshInspectionError, ValueError) as exc:
         return _error(str(exc))
     asset = FileAsset(
         owner=request.user, category="mesh", name=filename,
-        sha256=hashlib.sha256(data).hexdigest(),
+        sha256=checksum,
         metadata={
             "extension": ".stl", "original_name": filename,
-            "size_bytes": len(data), "slicer_temporary": True,
+            "size_bytes": size, "slicer_temporary": True,
             "uploaded_from": "slicer",
         },
     )
     try:
-        asset.file.save(filename, ContentFile(data), save=False)
+        asset.file.save(filename, uploaded, save=False)
         asset.full_clean()
         asset.save()
     except (ValidationError, OSError, ValueError) as exc:
@@ -1344,22 +1349,64 @@ def engines(request):
     worker_status = diagnostic.get("status", "ready" if installed else "not_ready")
     if not os.environ.get("MAKERVAULT_SLICER_WORKER_URL"):
         worker_status = "not_configured"
+    metadata = {
+        "worker_configured": bool(installed),
+        "worker_status": worker_status,
+        "can_verify_profiles": request.user.is_superuser,
+        # Deployment intent is distinct from a healthy, approved engine.
+        # Never infer an installed container merely because code is present.
+        "deployment_enabled": bool(os.environ.get("MAKERVAULT_SLICER_WORKER_URL")),
+        "preview_enabled": request.user.is_superuser,
+    }
+
+    # The shell only needs verified readiness, not version-specific installer
+    # inventory or native capability records. Workbench keeps the full view.
+    if request.GET.get("summary") == "1":
+        return JsonResponse(metadata)
+    def cura_details():
+        from .slicer_cura_catalogue_api import cura_runtime_inventory
+        from .slicer_engine_installer_client import EngineInstallerUnavailable
+        try:
+            candidates, selected = cura_runtime_inventory()
+        except (EngineInstallerUnavailable, ValueError, TypeError, KeyError):
+            return {"cura_inventory_unavailable": True}
+        # This is staged readiness, not admission to the generic worker
+        # executor or a guarantee for a profile combination.
+        return {
+            "cura_installed_versions": [item["version"] for item in candidates
+                                        if item["status"] == "baseline_qualified"],
+            "cura_selected_version": selected,
+        }
+
+    def anycubic_details():
+        from .slicer_engine_installer_client import installer_request, EngineInstallerUnavailable
+        try:
+            return installer_request("GET", "/status")
+        except (EngineInstallerUnavailable, ValueError, TypeError, OSError):
+            return {}
+
     rows = engine_catalogue()
+    keys = {row["key"] for row in rows}
+    check_cura = ("cura" in keys and request.user.has_perm("core.add_fileasset")
+                  and cura_workbench_enabled())
+    check_anycubic = "anycubicslicernext" in keys and "anycubicslicernext" in installed
+    if check_cura and check_anycubic:
+        from concurrent.futures import ThreadPoolExecutor
+        # Independent read-only installer operations with separate bounded
+        # HTTP sessions. No Django request, database or permission work runs
+        # on the extra thread.
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            cura_task = executor.submit(cura_details)
+            review_status = anycubic_details()
+            cura = cura_task.result()
+    else:
+        cura = cura_details() if check_cura else {}
+        review_status = anycubic_details() if check_anycubic else {}
+
     for row in rows:
         key = row["key"]
-        if key == "cura" and request.user.has_perm("core.add_fileasset") and cura_workbench_enabled():
-            from .slicer_cura_catalogue_api import cura_runtime_inventory
-            from .slicer_engine_installer_client import EngineInstallerUnavailable
-            try:
-                candidates, selected = cura_runtime_inventory()
-            except (EngineInstallerUnavailable, ValueError, TypeError, KeyError):
-                row["cura_inventory_unavailable"] = True
-            else:
-                # This is staged readiness, not admission to the generic
-                # worker executor or a guarantee for a profile combination.
-                row["cura_installed_versions"] = [item["version"] for item in candidates
-                                                   if item["status"] == "baseline_qualified"]
-                row["cura_selected_version"] = selected
+        if key == "cura":
+            row.update(cura)
         # Advertise capability records for the *actual installed version*.
         # Previously this only populated Orca 2.4/2.5, so Creality 7.3
         # painting remained greyed out even though native_capabilities()
@@ -1389,13 +1436,6 @@ def engines(request):
                 anycubic_independent_support_qualified,
                 anycubic_tower_flush_qualified,
             )
-            from .slicer_engine_installer_client import (
-                installer_request, EngineInstallerUnavailable,
-            )
-            try:
-                review_status = installer_request("GET", "/status")
-            except (EngineInstallerUnavailable, ValueError, TypeError, OSError):
-                review_status = {}
             active_version = installed[key]["version"]
             reviewed_anycubic = anycubic_native_3mf_qualified(
                 active_version, status=review_status)
@@ -1433,16 +1473,7 @@ def engines(request):
                     version == installed.get(key, {}).get("version") else None))
                for version in sorted(versions)},
         }
-    return JsonResponse({
-        "engines": rows,
-        "worker_configured": bool(installed),
-        "worker_status": worker_status,
-        "can_verify_profiles": request.user.is_superuser,
-        # Deployment intent is distinct from a healthy, approved engine.
-        # Never infer an installed container merely because code is present.
-        "deployment_enabled": bool(os.environ.get("MAKERVAULT_SLICER_WORKER_URL")),
-        "preview_enabled": request.user.is_superuser,
-    })
+    return JsonResponse({"engines": rows, **metadata})
 
 
 @login_required

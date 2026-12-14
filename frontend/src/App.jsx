@@ -113,7 +113,7 @@ export default function App() {
     let active = true;
     const checkSlicer = async () => {
       try {
-        const result = await apiFetch("/api/printing/slicer/engines/");
+        const result = await apiFetch("/api/printing/slicer/engines/?summary=1");
         if (!active) return;
         setSlicerStatus({
           state: result.worker_configured ? "ready"
