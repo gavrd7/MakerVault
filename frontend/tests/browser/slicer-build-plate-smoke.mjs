@@ -129,6 +129,9 @@ try {
 
       const setup = page.getByRole("region", { name: "Slicer setup", exact: true });
       const version = setup.getByLabel("Engine version");
+      const setupPrinter = setup.locator("select").filter({
+        has: page.getByRole("option", {name: "Choose an owned printer", exact: true}),
+      });
       await version.waitFor();
       assert.equal(await version.inputValue(), engine_version);
       await page.getByLabel("Existing STL from Files").selectOption("mesh");
@@ -137,14 +140,14 @@ try {
       await deletePlate();
       assert.equal(await page.getByText(/1 model on the plate/).count(), 0);
       assert.equal(await version.inputValue(), engine_version);
-      assert.equal(await setup.getByLabel("Printer", { exact: true }).inputValue(), "printer");
+      assert.equal(await setupPrinter.inputValue(), "printer");
       assert.equal(await page.locator(".slicerSelectedProfiles select")
         .filter({has: page.locator('option[value="process"]')}).inputValue(), "process");
       const nextEngine = page.locator(`input[name="slicer-engine"][value="${otherEngine}"]`);
       await nextEngine.locator("..").click();
       assert.equal(await nextEngine.isChecked(), true);
       assert.equal(await version.inputValue(), otherVersion);
-      assert.equal(await setup.getByLabel("Printer", { exact: true }).inputValue(), "printer");
+      assert.equal(await setupPrinter.inputValue(), "printer");
       const picker = page.locator('input[data-slicer-action="upload-models"]');
       await picker.setInputFiles({name: "rejected.stl", mimeType: "model/stl", buffer: stl});
       await page.getByText("Test server rejected that model.", {exact: true}).waitFor();
