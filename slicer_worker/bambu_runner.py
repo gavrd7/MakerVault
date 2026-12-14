@@ -468,7 +468,7 @@ def _filesystem_error_details(tail: bytes) -> tuple[str, str]:
     return reason, area
 
 
-def run_bambu(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS, version="02.09.01.70") -> dict:
+def run_bambu(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS, version="02.09.01.70", native_progress=False) -> dict:
     """Execute exact approved Bambu Studio in the isolated worker.
 
     The worker container, not this helper, is responsible for filesystem,
@@ -481,6 +481,9 @@ def run_bambu(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIM
     if not workdir.is_dir():
         raise WorkerError("Worker scratch directory is invalid.")
     command = bambu_command(binary, workdir, version=version)
+    if native_progress:
+        from .native_progress import _FIFO_NAME
+        command[1:1] = ["--pipe", str(workdir / _FIFO_NAME)]
     if (workdir / "filament-1.json").is_file():
         try:
             command[-1] = str(_stage_native_filament_templates(Path(command[-1]), workdir))

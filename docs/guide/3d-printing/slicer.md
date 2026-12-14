@@ -129,7 +129,7 @@ sudo docker compose up -d
 sudo docker compose ps
 ```
 
-**Important:** The release workflow publishes the separate combined GHCR slicer image before the main image, and bakes the reviewed slicer digest into the main application image. The slicer still requires verified native engine identities; it cannot be deployed securely with placeholder tokens or example checksums. The old standalone staging and production Compose overlays have been retired; existing staging operators must review their private settings and volumes before switching to this one-file deployment. Use the release-matched combined slicer image (for example, `makervault-slicer:1.9.1`); the older `0.1.0` image is incompatible. No manual slicer-image publishing or digest copy/paste is needed for normal installations. Do not substitute the older image or build one locally as part of routine installation.
+**Important:** The release workflow publishes the separate combined GHCR slicer image before the main image, and bakes the reviewed slicer digest into the main application image. The slicer still requires verified native engine identities; it cannot be deployed securely with placeholder tokens or example checksums. The old standalone staging and production Compose overlays have been retired; existing staging operators must review their private settings and volumes before switching to this one-file deployment. Use the release-matched combined slicer image (for example, `makervault-slicer:1.9.2`); the older `0.1.0` image is incompatible. No manual slicer-image publishing or digest copy/paste is needed for normal installations. Do not substitute the older image or build one locally as part of routine installation.
 
 ### Choose where slicer engines are stored
 
@@ -207,6 +207,10 @@ For Bambu Studio, real binary tests verified two-material output for distinct ob
 
 Use the slicer's **Slice** action to produce G-code. Wait for the result and inspect the preview, output and available print metadata. The G-code viewer displays supported estimated duration, filament usage and nozzle/bed temperature information extracted from executable commands or labelled profile comments where appropriate.
 
+While a slice is active, the Workbench and saved slice views show its current stage: **queued**, **preparing**, **generating G-code**, or **checking and saving**. Once the slice starts, the display includes elapsed time. Fast stages can pass between refreshes.
+
+With a compatible MakerVault slicer worker and a supported release of OrcaSlicer, Bambu Studio, Elegoo Slicer or Snapmaker Orca, MakerVault shows the engine's own percentage while it generates G-code, when the engine reports it. This is engine progress, not an estimate of time remaining. MakerVault still checks and saves the output before the job completes. Other engines or workers without this telemetry show the stage and elapsed time.
+
 Check the printer identity, model position, materials/tools, layers, support paths, purge or prime-tower activity and start/end commands before sending anything to a printer. When metadata is absent, a preview cannot invent it; it also cannot fully simulate firmware behaviour.
 
 You can save output to MakerVault's private **G-code Library**, review saved slice jobs and maintain your project/model assets. Slicing alone does **not** submit a job, start a printer, write the printer's material database or deduct physical filament.
@@ -216,6 +220,8 @@ You can save output to MakerVault's private **G-code Library**, review saved sli
 The **Device** button opens the selected printer's existing live-monitor modal **over the slicer**. Closing it returns to the current slicer workspace without discarding your build-plate selections.
 
 Printing is a separate, explicit workflow. Where a printer adapter and the selected G-code are compatible, choose a supported upload or print-start action, review the target printer and material/tool mapping, then confirm. The existing printer submission guards and telemetry checks still apply. Some adapters are monitoring-only, and proprietary multi-material commands may require additional physical validation.
+
+On a native Creality connection, an HTTP upload response only means the printer responded. MakerVault checks that the filename and byte count are visible in storage before sending a print-start command. If the receipt says **Printer file not verified**, no start command was sent. Check the printer's own files rather than immediately sending it again. A sent start command is not confirmation that the printer began the job.
 
 See [printer controls](../integrations/printer-controls.md) and [printer compatibility](../integrations/printer-adapter-validation.md).
 

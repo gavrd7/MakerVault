@@ -26,8 +26,8 @@ sudo docker compose exec -T makervault python manage.py v1_release_preflight
 If you pin the images in `.env`, update both image tags to the same published release before pulling. For example:
 
 ```dotenv
-MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.9.1
-MAKERVAULT_SLICER_WORKER_IMAGE=ghcr.io/gavrd7/makervault-slicer:1.9.1
+MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.9.2
+MAKERVAULT_SLICER_WORKER_IMAGE=ghcr.io/gavrd7/makervault-slicer:1.9.2
 ```
 
 ## Updating the four-container stack

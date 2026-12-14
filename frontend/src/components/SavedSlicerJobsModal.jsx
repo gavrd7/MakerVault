@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { useSlicerJobPolling } from "./useSlicerJobPolling.js";
 import { apiFetch } from "../api";
+import { sliceJobProgressLabel } from "./slicerJobProgress.js";
 import { Modal } from "./Common";
 
 /** Owner-scoped slice history, usable independently of an installed engine. */
@@ -29,7 +31,8 @@ export default function SavedSlicerJobsModal({ onClose, onOpenSlicer, assetIds =
   const matching = jobs.filter(job => !allowedIds ||
     allowedIds.has(String(job.input_asset?.id)) ||
     (job.settings?.plate_objects || []).some(part => allowedIds.has(String(part.asset_id))));
-  const visible = matching.filter(job => showAll || job.status === "draft");
+  const visible = matching.filter(job => showAll || ["draft", "queued", "running"].includes(job.status));
+  useSlicerJobPolling(matching, setJobs);
 
   async function addGcodeToLibrary(job) {
     if (job.status !== "completed" || !job.output_asset_id || job.gcode_in_library) return;
@@ -73,7 +76,7 @@ export default function SavedSlicerJobsModal({ onClose, onOpenSlicer, assetIds =
             <strong>{job.input_asset?.name || "Model"} · {job.printer?.name || "Printer"}</strong>
             <small>{job.engine} · {job.engine_version} · {job.status}</small>
             <small>{job.process_preset || "No process selected"} · {job.spool?.name || "No linked spool"}</small>
-            <small>{job.message || (job.status === "draft" ? "Saved configuration; not sliced" : "Slice job recorded")}</small>
+            <small role={["queued", "running"].includes(job.status) ? "status" : undefined}>{sliceJobProgressLabel(job) || job.message || (job.status === "draft" ? "Saved configuration; not sliced" : "Slice job recorded")}</small>
           </div>
           <div className="cameraSourceActions">
             <button type="button" onClick={() => { onClose(); onOpenSlicer?.(job.id); }}>Open in slicer</button>

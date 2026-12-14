@@ -65,3 +65,40 @@ class SliceJobRecoveryTests(TestCase):
         for invalid in (0, -1, 1001, None):
             with self.subTest(value=invalid), self.assertRaises(SlicerExecutionError):
                 reconcile_stale_jobs(limit=invalid)
+
+    def test_phase_updates_do_not_fake_percentage_or_change_recovery_clock(self):
+        from core.slicer_progress import IN_WORKER, VALIDATING, report_phase
+
+        job = self.create_job("running", 24)
+        updated = job.updated_at
+        for phase in (IN_WORKER, VALIDATING):
+            report_phase(job.pk, phase)
+            job.refresh_from_db()
+            self.assertEqual(job.message, phase)
+            self.assertEqual(job.updated_at, updated)
+            self.assertEqual(job.progress, 0)
+        for status in ("queued", "cancelled", "failed", "completed", "stale"):
+            with self.subTest(status=status):
+                SliceJob.objects.filter(pk=job.pk).update(status=status, message="Retained")
+                report_phase(job.pk, VALIDATING)
+                job.refresh_from_db()
+                self.assertEqual(job.message, "Retained")
+
+    def test_phase_is_visible_only_to_job_owner(self):
+        from core.slicer_progress import IN_WORKER, report_phase
+
+        job = self.create_job("running", 0)
+        report_phase(job.pk, IN_WORKER)
+        route = "/api/printing/slicer/jobs/"
+        self.client.force_login(self.owner)
+        for payload in (self.client.get(route).json()["jobs"][0],
+                        self.client.get(route + str(job.pk) + "/").json()["job"]):
+            self.assertEqual(payload["message"], IN_WORKER)
+            phase = payload["progress_phase"]
+            self.assertEqual((phase["stage"], phase["stage_count"]), (3, 4))
+            self.assertIsInstance(phase["elapsed_seconds"], int)
+            self.assertGreaterEqual(phase["elapsed_seconds"], 0)
+        other = get_user_model().objects.create_user(username="recovery-other")
+        self.client.force_login(other)
+        self.assertEqual(self.client.get(route).json()["jobs"], [])
+        self.assertEqual(self.client.get(route + str(job.pk) + "/").status_code, 404)

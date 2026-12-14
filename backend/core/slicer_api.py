@@ -124,6 +124,8 @@ def _job_source_ids(job):
 
 
 def serialise(job, installed=None, temp_assets=None, *, list_view=False, cura_availability=None):
+    from .slicer_progress import describe_phase
+
     # The batch lookup is only used for the authenticated user's list view.
     # The single-job endpoint retains its owner-scoped database lookup.
     source_ids = _job_source_ids(job)
@@ -165,6 +167,7 @@ def serialise(job, installed=None, temp_assets=None, *, list_view=False, cura_av
         "status": job.status,
         "can_slice": can_slice,
         "progress": job.progress,
+        "progress_phase": describe_phase(job),
         "gcode_in_library": bool(job.output_asset_id and job.output_asset.category == "gcode"),
         "engine": job.engine,
         "engine_version": job.engine_version,
@@ -1581,14 +1584,50 @@ def paint_asset_detail(request, asset_id):
     return JsonResponse({"paint": paint})
 
 
+def _job_progress(request):
+    from .slicer_progress import IN_WORKER, NATIVE_PROGRESS_ENGINES, describe_phase
+    from .slicer_worker_client import read_native_progress
+
+    # Bounded owner-scoped projection; keep heavy settings, asset joins and
+    # engine verification on the initial/full listing only.
+    values = request.GET.getlist("progress_ids")
+    if len(values) != 1 or len(values[0]) > 3699:
+        return _error("Provide up to 100 slice job IDs.")
+    submitted = values[0].split(",")
+    if len(submitted) > 100:
+        return _error("Provide up to 100 slice job IDs.")
+    try:
+        ids = {_uuid(pk) for pk in submitted}
+    except (ValueError, TypeError, AttributeError):
+        return _error("Invalid slice job ID.")
+    rows = list(SliceJob.objects.filter(owner=request.user, pk__in=ids).only(
+        "id", "status", "message", "progress", "updated_at", "engine").order_by())
+    # The isolated worker has one execution slot. Query only the oldest
+    # eligible job currently waiting on it, never a client-supplied target.
+    candidate = min((row for row in rows if row.status == "running" and row.message == IN_WORKER
+                     and row.engine in NATIVE_PROGRESS_ENGINES),
+                    key=lambda row: row.updated_at, default=None)
+    native = read_native_progress(candidate.pk) if candidate else None
+    response = JsonResponse({"jobs": [{
+        "id": str(row.pk), "status": row.status, "message": row.message,
+        "progress": row.progress, "updated_at": row.updated_at.isoformat(),
+        "progress_phase": describe_phase(row),
+        "native_progress": native if row is candidate else None,
+    } for row in rows]})
+    response["Cache-Control"] = "no-store"
+    return response
+
+
 @login_required
 @require_http_methods(["GET", "POST"])
 def jobs(request):
     if request.method == "GET":
+        if "progress_ids" in request.GET:
+            return _job_progress(request)
         installed = verified_installation()
         saved_jobs = list(_rows(request.user)[:100])
         # Avoid an owner lookup and an asset query for every saved job on
-        # initial load and on the five-second active-job poll.
+        # initial load and when reloading complete history.
         all_source_ids = set().union(*(_job_source_ids(job) for job in saved_jobs)) if saved_jobs else set()
         temporary_assets = {
             str(asset.pk): asset

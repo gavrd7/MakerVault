@@ -521,7 +521,7 @@ def orca_command(binary: Path, workdir: Path, *,
 def run_orca(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
              experimental_all_plates=False, experimental_no_arrange=False,
              native_family="orca", anycubic_project_version=None, anycubic_semantic_research=False, anycubic_region_seam_research=False, anycubic_flush_matrix_research=False, anycubic_modifier_colour_research=False,
-                 anycubic_painted_negative_probe=False):
+                 anycubic_painted_negative_probe=False, native_progress=False):
     """Run the proposed Orca integration inside an already isolated worker."""
     if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= MAX_NATIVE_SLICE_TIMEOUT_SECONDS:
         raise WorkerError("Invalid slice timeout.")
@@ -538,6 +538,10 @@ def run_orca(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_TIME
                            anycubic_flush_matrix_research=anycubic_flush_matrix_research,
                            anycubic_modifier_colour_research=anycubic_modifier_colour_research,
                            anycubic_painted_negative_probe=anycubic_painted_negative_probe)
+    if native_progress and native_family == "orca":
+        from .native_progress import _FIFO_NAME
+        # Server-built fixed path, never derived from a client value.
+        command[1:1] = ["--pipe", str(workdir / _FIFO_NAME)]
     environment = slicing_environment(workdir)
     if native_family == "anycubic":
         # Official native Linux acceptance uses a real virtual X display.

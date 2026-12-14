@@ -344,18 +344,37 @@ def _valid_path(value):
     )
 
 
-def _verify_moonraker_upload(connection, remote_path, expected_size):
-    """Confirm G-code appears in printer storage at the expected byte count."""
-    match = next((item for item in list_printer_gcodes(connection) if item["path"] == remote_path), None)
-    if not match:
-        raise GcodeSubmissionError(
-            "Moonraker accepted upload but the file is absent from printer storage. "
-            "Inspect the printer before retrying.", 502)
-    if match.get("size_bytes") is None or int(match["size_bytes"]) != int(expected_size):
-        raise GcodeSubmissionError(
-            "Uploaded G-code cannot be verified: printer file size missing or mismatched. "
-            "The print must not be started.", 502)
-    return match
+def _verify_moonraker_upload(connection, remote_path, expected_size, *, attempts=1):
+    """Verify one exact path/size, allowing bounded reads for indexing lag."""
+    import time
+
+    for attempt in range(attempts):
+        if attempt:
+            time.sleep(1)
+        try:
+            rows = list_printer_gcodes(connection)
+        except (GcodeSubmissionError, requests.RequestException, OSError):
+            if attempt + 1 == attempts:
+                raise
+            continue
+        matches = [item for item in rows if item["path"] == remote_path]
+        if not matches:
+            continue
+        if len(matches) != 1:
+            raise GcodeSubmissionError(
+                "Uploaded G-code cannot be verified: printer storage returned duplicate file entries. "
+                "The print must not be started.", 502)
+        size = matches[0].get("size_bytes")
+        if size is None and attempt + 1 < attempts:
+            continue
+        if type(size) is not int or size != expected_size:
+            raise GcodeSubmissionError(
+                "Uploaded G-code cannot be verified: printer file size missing or mismatched. "
+                "The print must not be started.", 502)
+        return matches[0]
+    raise GcodeSubmissionError(
+        "Moonraker returned an upload response but the file is absent from printer storage. "
+        "Inspect the printer before retrying.", 502)
 
 
 def _verify_creality_upload(connection, remote_path, expected_size):
@@ -371,7 +390,16 @@ def _verify_creality_upload(connection, remote_path, expected_size):
     ).order_by("-last_seen_at")
     for source in moonraker_sources:
         if _online(source):
-            return _verify_moonraker_upload(source, remote_path, expected_size)
+            try:
+                return _verify_moonraker_upload(source, remote_path, expected_size, attempts=3)
+            except (GcodeSubmissionError, requests.RequestException, ValueError, TypeError, OSError) as exc:
+                # A separate API can expose a different storage root. Do not
+                # bypass a failed configured read-back by switching sources.
+                raise GcodeSubmissionError(
+                    "Printer file not verified: Creality returned an HTTP response, "
+                    "but the configured Moonraker storage did not verify the filename and size. "
+                    "No print-start command was issued. Check the printer’s own files.", 502
+                ) from exc
     from .creality_gcode import CrealityGcodeError, list_files
     # Some stock K1 firmware revisions update the native storage index
     # asynchronously after HTTP acceptance. Allow brief, read-only probes,
@@ -403,9 +431,9 @@ def _verify_creality_upload(connection, remote_path, expected_size):
     # receipts; these are bounded status categories only.
     reasons = ", ".join(sorted(observations)) or "unknown"
     raise GcodeSubmissionError(
-        "Native Creality HTTP upload was accepted, but K1 storage verification "
-        "remains uncertain (" + reasons + "). No print-start command was issued. "
-        "Inspect the printer's own files before retrying.", 502
+        "Printer file not verified: Creality returned an HTTP response, but native storage "
+        "could not confirm the file (" + reasons + "). No print-start command was issued. "
+        "Check the printer’s own files before deciding whether to retry.", 502
     ) from last_error
 
 def inspect_printer_file(connection, remote_path):
@@ -1317,7 +1345,9 @@ def submit(connection, user, payload):
         if connection.adapter == "creality_local" and action == "print" and not use_mapped_cfs and not use_sliced_cfs:
             if (connection.last_snapshot or {}).get("source_metadata", {}).get("cfs_connected"):
                 raise GcodeSubmissionError("CFS is connected. Native start requires validated material-slot mapping.")
-            if remote_path not in {item["path"] for item in list_printer_gcodes(connection)} and source == "printer":
+            # An already-stored file needs a fresh listing. A local upload
+            # has no printer path to confirm until the post-transfer read-back.
+            if source == "printer" and remote_path not in {item["path"] for item in list_printer_gcodes(connection)}:
                 raise GcodeSubmissionError("Selected Creality file is no longer present.")
         if source == "makervault" and (report.get("partial") or any("firmware/control commands" in str(w) for w in report.get("warnings", []))):
             raise GcodeSubmissionError("File is too large for complete analysis or contains flagged firmware-control commands. Printer submission blocked.")
@@ -1388,11 +1418,12 @@ def submit(connection, user, payload):
                 progress("Checking uploaded filename and file size against printer storage.")
                 _verify_moonraker_upload(connection, remote_path, asset.file.size)
             elif connection.adapter == "creality_local":
-                progress("Native Creality HTTP accepted the transfer. Checking printer storage.")
+                progress("Creality returned an HTTP response. Checking printer storage for the actual file.")
                 verified = _verify_creality_upload(connection, remote_path, asset.file.size)
                 confirmed_native_upload_path = verified["path"]
         if action == "print":
-            progress("Upload checked. Confirming printer idle before print-start.")
+            progress("Printer file verified. Confirming printer idle before print-start."
+                     if source == "makervault" else "Checking printer idle before starting the selected file.")
             # Verify state a second time after file transfer, particularly when
             # the upload took long enough for printer state to change.
             try:
@@ -1512,7 +1543,12 @@ def submit(connection, user, payload):
             row.message = "Print start accepted by printer." if action == "print" else "Uploaded to printer without starting."
     except (FlashForgeFileError, CrealityGcodeError) as exc:
         row.status = "unknown"
-        row.message = "Printer response was not fully verified. Inspect printer storage and live state before trying again."
+        if stage.startswith("Transferring G-code"):
+            row.message = ("Printer file not verified: the upload response could not be confirmed. "
+                           "No print-start command was issued. Check the printer’s own files before retrying.")
+        else:
+            row.message = ("Printer response was not fully verified. "
+                           "Inspect printer storage and live state before trying again.")
     except GcodeSubmissionError as exc:
         logger.warning("G-code submission %s stage=%s status=%s error=%s", row.pk, stage, exc.status, exc)
         row.status = "unknown" if dispatch_attempted and exc.status == 502 else "rejected"

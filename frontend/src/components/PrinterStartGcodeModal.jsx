@@ -322,7 +322,9 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
                    result.submission?.message?.startsWith("Print-start sent without acknowledgement; awaiting live job verification")) {
           setNotice("Print command sent. Checking the printer's live status for the selected file; no further print command will be sent.");
         } else {
-          setError("Printer outcome is uncertain. Inspect the printer before trying anything else.");
+          setError(result.submission?.message?.startsWith("Printer file not verified:")
+            ? "The upload was not verified. No print-start command was sent."
+            : "Printer outcome is uncertain. Inspect the printer before trying anything else.");
         }
       }
       // A temporary UI refresh failure must not turn a confirmed submission
@@ -548,7 +550,9 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
       <small>Progress is indeterminate because the printer adapter does not report bytes transferred. The stage text reflects server-side checks. Do not submit another job while this operation is running.</small>
     </div>}
     {receipt && <div className="settingsCallout" role="status">
-      <strong>{receipt.status === "unknown" && (receipt.message?.startsWith("Awaiting native Creality start verification") || receipt.message?.startsWith("Print-start sent without acknowledgement; awaiting live job verification"))
+      <strong>{receipt.status === "unknown" && receipt.message?.startsWith("Printer file not verified:")
+        ? "Printer file not verified — no start sent"
+        : receipt.status === "unknown" && (receipt.message?.startsWith("Awaiting native Creality start verification") || receipt.message?.startsWith("Print-start sent without acknowledgement; awaiting live job verification"))
         ? "Print command sent — checking live status"
         : receipt.status === "started" && receipt.message?.startsWith("Print-start command accepted; awaiting live job verification")
           ? "Print command accepted — checking live status"
