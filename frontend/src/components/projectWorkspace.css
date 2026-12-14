@@ -52,7 +52,7 @@
 }
 
 .projectActionGroup > span {
-  color: #aeb8c7;
+  color: var(--mv-ui-muted,#aeb8c7);
   font-size: 12px;
   font-weight: 650;
 }
@@ -66,5 +66,5 @@
   display: flex;
   justify-content: flex-end;
   padding-block-start: 10px;
-  border-block-start: 1px solid #29313c;
+  border-block-start: 1px solid var(--mv-ui-border,#29313c);
 }

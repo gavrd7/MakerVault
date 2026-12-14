@@ -1,0 +1,140 @@
+/* Workspace palette tokens. Never used for statuses, content or slicer geometry. */
+:root, [data-mv-palette="original"] {
+  --mv-accent-action: #7258e8;
+  --mv-accent-hover: #8069ee;
+  --mv-accent-ink: #ffffff;
+  --mv-accent-focus: #ac9bff;
+  --mv-accent-surface: #111820;
+}
+[data-mv-palette="ocean"] {
+  --mv-accent-action: #17619a;
+  --mv-accent-hover: #24699e;
+  --mv-accent-ink: #ffffff;
+  --mv-accent-focus: #78caff;
+  --mv-accent-surface: #101e2b;
+  --mv-workspace-background: #0b141e;
+  --mv-workspace-panel: #122331;
+  --mv-workspace-title: #e3f4ff;
+  --mv-workspace-muted: #a9c5d8;
+}
+[data-mv-palette="plum"] {
+  --mv-accent-action: #943869;
+  --mv-accent-hover: #a33d75;
+  --mv-accent-ink: #ffffff;
+  --mv-accent-focus: #ff9ad4;
+  --mv-accent-surface: #231727;
+  --mv-workspace-background: #160e19;
+  --mv-workspace-panel: #25182a;
+  --mv-workspace-title: #fbe8f6;
+  --mv-workspace-muted: #d2b6cc;
+}
+
+[data-mv-palette="forest"] {
+  --mv-accent-action: #235f42;
+  --mv-accent-hover: #2a654a;
+  --mv-accent-ink: #ffffff;
+  --mv-accent-focus: #9ce9b3;
+  --mv-accent-surface: #102019;
+  --mv-workspace-background: #0d1712;
+  --mv-workspace-panel: #13251b;
+  --mv-workspace-title: #e4f8ea;
+  --mv-workspace-muted: #adcdb6;
+}
+[data-mv-palette="ember"] {
+  --mv-accent-action: #864a23;
+  --mv-accent-hover: #925127;
+  --mv-accent-ink: #ffffff;
+  --mv-accent-focus: #ffc689;
+  --mv-accent-surface: #211811;
+  --mv-workspace-background: #160f0b;
+  --mv-workspace-panel: #281b13;
+  --mv-workspace-title: #fff1e5;
+  --mv-workspace-muted: #d9bea8;
+}
+[data-mv-palette="graphite"] {
+  --mv-accent-action: #495363;
+  --mv-accent-hover: #545e6f;
+  --mv-accent-ink: #ffffff;
+  --mv-accent-focus: #d1d9e8;
+  --mv-accent-surface: #191b1e;
+  --mv-workspace-background: #121417;
+  --mv-workspace-panel: #1f2227;
+  --mv-workspace-title: #eff3f8;
+  --mv-workspace-muted: #bdc6d3;
+}
+[data-mv-palette="midnight"] {
+  --mv-accent-action: #404f99;
+  --mv-accent-hover: #485aa9;
+  --mv-accent-ink: #ffffff;
+  --mv-accent-focus: #b9c6ff;
+  --mv-accent-surface: #15192b;
+  --mv-workspace-background: #0e1220;
+  --mv-workspace-panel: #191f36;
+  --mv-workspace-title: #e9edff;
+  --mv-workspace-muted: #b6c1df;
+}
+
+html:is(
+  [data-mv-resolved="light"], [data-mv-palette="ocean"], [data-mv-palette="plum"], [data-mv-palette="forest"],
+  [data-mv-palette="ember"], [data-mv-palette="graphite"], [data-mv-palette="midnight"]
+) {
+  --mv-accent-surface-applied: var(--mv-accent-surface);
+  --mv-ui-panel: var(--mv-workspace-panel);
+  --mv-ui-inset: color-mix(in srgb, var(--mv-workspace-background) 75%, var(--mv-workspace-panel));
+  --mv-ui-control: color-mix(in srgb, var(--mv-workspace-panel) 93%, var(--mv-accent-focus));
+  --mv-ui-hover: color-mix(in srgb, var(--mv-workspace-panel) 84%, var(--mv-accent-focus));
+  --mv-ui-border: color-mix(in srgb, var(--mv-workspace-panel) 72%, var(--mv-accent-focus));
+  --mv-ui-control-border: color-mix(in srgb, var(--mv-workspace-panel) 50%, var(--mv-accent-focus));
+  --mv-ui-title: var(--mv-workspace-title);
+  --mv-ui-muted: var(--mv-workspace-muted);
+  --mv-ui-accent: var(--mv-accent-focus);
+  --mv-ui-action: var(--mv-accent-action);
+  --mv-ui-action-hover: var(--mv-accent-hover);
+  --mv-ui-action-text: var(--mv-accent-ink);
+  /* Earlier shared controls already use these semantic roles with their own
+     Original fallback. Keep both namespaces bound to the same palette. */
+  --surface-2: var(--mv-ui-inset);
+  --surface-muted: var(--mv-ui-inset);
+  --text-muted: var(--mv-ui-muted);
+  --border-color: var(--mv-ui-border);
+  --card-bg: var(--mv-ui-panel);
+  --panel: var(--mv-ui-panel);
+  --surface: var(--mv-ui-control);
+  --surface-hover: var(--mv-ui-hover);
+  --border: var(--mv-ui-border);
+  --text: var(--mv-ui-title);
+  --muted: var(--mv-ui-muted);
+  --accent: var(--mv-ui-accent);
+  --mv-ui-focus-shadow: 0 0 0 3px color-mix(in srgb, var(--mv-accent-focus) 22%, transparent);
+}
+
+/* Resolve a light surface family from the selected palette's accent. Do not
+   invert media, printer states, diagrams, or model/filament data colours. */
+html[data-mv-resolved="light"] {
+  color-scheme: light;
+  --mv-workspace-background: color-mix(in srgb, white 96%, var(--mv-accent-action));
+  --mv-workspace-panel: color-mix(in srgb, white 99%, var(--mv-accent-action));
+  --mv-workspace-title: color-mix(in srgb, #151b26 92%, var(--mv-accent-action));
+  --mv-workspace-muted: color-mix(in srgb, #465262 90%, var(--mv-accent-action));
+  --mv-accent-surface-applied: color-mix(in srgb, white 91%, var(--mv-accent-action));
+  --mv-ui-inset: color-mix(in srgb, white 93%, var(--mv-accent-action));
+  --mv-ui-control: color-mix(in srgb, white 93%, var(--mv-accent-action));
+  --mv-ui-hover: color-mix(in srgb, white 86%, var(--mv-accent-action));
+  --mv-ui-border: color-mix(in srgb, white 67%, var(--mv-accent-action));
+  --mv-ui-control-border: color-mix(in srgb, #465262 77%, white);
+  --mv-button-surface: color-mix(in srgb, white 80%, var(--mv-accent-action));
+  --mv-button-hover: color-mix(in srgb, white 72%, var(--mv-accent-action));
+  --mv-button-border: color-mix(in srgb, #465262 85%, white);
+  --mv-ui-accent: color-mix(in srgb, var(--mv-accent-action) 72%, #171825);
+  --mv-ui-action: var(--mv-ui-accent);
+  --mv-ui-action-hover: color-mix(in srgb, var(--mv-ui-accent) 82%, #171825);
+  --mv-ui-focus-shadow: 0 0 0 3px color-mix(in srgb, var(--mv-ui-accent) 23%, transparent);
+  --mv-light-panel: var(--mv-ui-panel);
+  --mv-light-inset: var(--mv-ui-inset);
+  --mv-light-hover: var(--mv-ui-hover);
+  --mv-light-title: var(--mv-ui-title);
+  --mv-light-muted: var(--mv-ui-muted);
+  --mv-light-border: var(--mv-ui-border);
+  --mv-light-control-border: var(--mv-ui-control-border);
+  --mv-light-accent: var(--mv-ui-accent);
+}

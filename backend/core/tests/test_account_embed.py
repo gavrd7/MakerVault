@@ -1,3 +1,4 @@
+from allauth.account.models import EmailAddress
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 
@@ -18,6 +19,23 @@ class EmbeddedAccountFrameTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["X-Frame-Options"], "SAMEORIGIN")
         self.assertContains(response, "maker-embedded-account")
+
+    def test_email_badges_keep_the_selectable_address_and_actions(self):
+        EmailAddress.objects.update_or_create(
+            user=self.admin, email=self.admin.email, defaults={"verified": True, "primary": True},
+        )
+        other = EmailAddress.objects.create(user=self.admin, email="other@example.test", verified=True)
+
+        response = self.client.get("/accounts/email/")
+        self.assertContains(response, 'class="account-email-row"', count=2)
+        self.assertContains(response, 'class="account-email-tag">Verified', count=2)
+        self.assertContains(response, 'class="account-email-tag">Primary', count=1)
+        self.assertContains(response, f'name="email" value="{other.email}"')
+        self.assertContains(response, 'name="action_primary"')
+
+        self.client.post("/accounts/email/", {"email": other.email, "action_primary": ""})
+        other.refresh_from_db()
+        self.assertTrue(other.primary)
 
     def test_oidc_admin_can_be_embedded_same_origin(self):
         response = self.client.get("/accounts/security/oidc/")

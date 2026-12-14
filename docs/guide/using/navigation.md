@@ -71,3 +71,11 @@ MAKERVAULT_NOTIFICATION_ROUTES='{"42":{"gotify":{"url":"https://gotify.example.o
 Use a dedicated Gotify application, a saved Apprise API configuration, a private ntfy topic or a Home Assistant notify service. External alerts can contain printer names, project names and order references. Use only trusted destinations. Redirects are not followed.
 
 To supply existing browser push keys instead, configure `MAKERVAULT_VAPID_PUBLIC` (base64url uncompressed P-256 public key), `MAKERVAULT_VAPID_PRIVATE` (matching private key file path readable by the worker) and `MAKERVAULT_VAPID_CONTACT` (a mailto URI). Use HTTPS. Save the browser channel and grant permission. On iOS use the installed Home Screen app. One subscription is retained per account. Disable and save before enabling on another device. Push contains a generic notice. Open the bell for details.
+
+### Appearance
+
+Choose **Dark**, **Light** or **Follow device** independently of your colour palette. Follow device updates when the browser's light/dark preference changes. Existing accounts stay on Dark unless they change it. Reset restores Dark and the Original palette.
+
+Open **Settings → Appearance** to preview the Original, Ocean, Plum, Forest, Ember, Graphite or Midnight palette. The workspace previews your choice while Appearance is open. Choose **Save appearance** to keep it, or **Cancel preview** to go back without saving. The choice follows your account on other devices when they next open MakerVault. **Reset to default** restores the Original palette. Alternative palettes change the workspace background, shared panels, tables, dialogs, headings and controls without recolouring status indicators, charts, or model previews.
+
+Palettes change the sidebar colour and key interface accents without changing layouts, printer status indicators, material colours, charts or model previews. Sign-in screens retain MakerVault's standard appearance.

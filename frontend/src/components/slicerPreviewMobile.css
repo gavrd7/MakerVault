@@ -183,8 +183,8 @@
 }
 .slicerResultSteps input.slicerFullRange {
   height: 26px;
-  background: linear-gradient(90deg, transparent 11px, #1688ee 11px,
-    #1688ee calc(100% - 11px), transparent calc(100% - 11px)) center / 100% 5px no-repeat;
+  background: linear-gradient(90deg, transparent 11px, var(--mv-ui-accent,#1688ee) 11px,
+    var(--mv-ui-accent,#1688ee) calc(100% - 11px), transparent calc(100% - 11px)) center / 100% 5px no-repeat;
 }
 .slicerResultPreview input.slicerFullRange::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -200,8 +200,8 @@
 @media (max-width: 700px) {
   .slicerResultLayerSlider input.slicerFullRange {
     width: 28px; min-height: 230px;
-    background: linear-gradient(180deg, transparent 11px, #1688ee 11px,
-      #1688ee calc(100% - 11px), transparent calc(100% - 11px))
+    background: linear-gradient(180deg, transparent 11px, var(--mv-ui-accent,#1688ee) 11px,
+      var(--mv-ui-accent,#1688ee) calc(100% - 11px), transparent calc(100% - 11px))
       center / 5px 100% no-repeat;
   }
   .slicerResultLayerSlider input.slicerFullRange::-webkit-slider-runnable-track {
@@ -483,12 +483,12 @@
 }
 .slicerResultSteps input.slicerFullRange::-webkit-slider-runnable-track {
   height: 5px;
-  background: #1688ee;
+  background: var(--mv-ui-accent,#1688ee);
   border-radius: 5px;
 }
 .slicerResultSteps input.slicerFullRange::-moz-range-track {
   height: 5px;
-  background: #1688ee;
+  background: var(--mv-ui-accent,#1688ee);
   border-radius: 5px;
 }
 @media (max-width: 700px) {
@@ -497,12 +497,12 @@
   }
   .slicerResultLayerSlider input.slicerFullRange::-webkit-slider-runnable-track {
     width: 5px;
-    background: #1688ee;
+    background: var(--mv-ui-accent,#1688ee);
     border-radius: 5px;
   }
   .slicerResultLayerSlider input.slicerFullRange::-moz-range-track {
     width: 5px;
-    background: #1688ee;
+    background: var(--mv-ui-accent,#1688ee);
     border-radius: 5px;
   }
 }
@@ -616,10 +616,10 @@
     margin:5px auto;background:transparent!important;
   }
   .slicerResultPreview .slicerResultLayerSlider input.slicerFullRange::-webkit-slider-runnable-track {
-    -webkit-appearance:none;width:5px;background:#1688ee;border-radius:5px;border:0;
+    -webkit-appearance:none;width:5px;background:var(--mv-ui-accent,#1688ee);border-radius:5px;border:0;
   }
   .slicerResultPreview .slicerResultLayerSlider input.slicerFullRange::-moz-range-track {
-    width:5px;background:#1688ee;border-radius:5px;border:0;
+    width:5px;background:var(--mv-ui-accent,#1688ee);border-radius:5px;border:0;
   }
 }
 @media(max-width:700px) {

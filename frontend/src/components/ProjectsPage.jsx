@@ -461,7 +461,7 @@ function ProjectDetail({ project, loading, canEdit, canDelete, onOpenMakerTags, 
         <div className="projectSectionHead"><h3>Assigned inventory</h3><span>{project.inventory?.length || 0}</span></div>
         <div className="projectInventoryList">
           {(project.inventory || []).map(item => <div key={item.id} className="projectInventoryRow"><BoardImage src={item.image} alt="" size="tiny" placeholder="INV" /><div><strong>{item.name}</strong><small>{item.inventory_id} · {item.status_label}</small></div><span>{item.quantity}</span></div>)}
-          {!project.inventory?.length && <p className="muted">No physical inventory is assigned yet. Assign items from the Inventory page.</p>}
+          {!project.inventory?.length && <p className="projectResourceEmpty">No physical inventory is assigned yet. Assign items from the Inventory page.</p>}
         </div>
       </section>
 
@@ -508,7 +508,7 @@ function ProjectDetail({ project, loading, canEdit, canDelete, onOpenMakerTags, 
               {canEdit && <button className="assetDanger" onClick={() => removeRepository(repository)}>Remove</button>}
             </div>
           </div>)}
-          {!project.repositories?.length && <p className="muted">No source repositories are linked to this project yet.</p>}
+          {!project.repositories?.length && <p className="projectResourceEmpty">No source repositories are linked to this project yet.</p>}
         </div>
       </section>
 

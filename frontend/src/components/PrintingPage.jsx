@@ -550,7 +550,6 @@ export default function PrintingPage({ config, projects, searchTarget = null, on
         <section className="printingActionGroup" aria-labelledby="printing-slicer-heading">
           <h3 id="printing-slicer-heading">MakerVault Slicer</h3>
           {["ready", "preview"].includes(slicerStatus.state) ? <>
-            <p>Prepare models, configure profiles and manage slicing drafts in MakerVault's self-hosted slicer workspace.</p>
             <div className="printingHeroActions">
               <button type="button" onClick={() => onOpenSlicer ? onOpenSlicer() : setWorkspaceView("slicer")}>Open MakerVault Slicer</button>
               <button type="button" onClick={() => setSavedSlicerOpen(true)}>Saved slice drafts</button>
@@ -687,8 +686,12 @@ export default function PrintingPage({ config, projects, searchTarget = null, on
           {recentModels.map(model => <article className="printingListRow printingModelRow" key={model.id}>
             <div><strong>{model.name}</strong><small>{model.project || "Standalone model"} · {model.revision_count} revision{model.revision_count === 1 ? "" : "s"}</small></div>
             <div className="printingBadges">{model.revisions.flatMap(r => r.assets).slice(0,3).map(asset => <Badge key={asset.id}>{asset.file.category_label}</Badge>)}</div>
-            <button type="button" onClick={() => setSliceDraftModel(model)}>Saved slice drafts</button>
-                {canChangeModel && <button onClick={() => setManageModel(model)}>Manage</button>}
+            <div className="printingLibraryActions modelActionsWithToggle">
+              <div className="modelActionButtons">
+                <button type="button" onClick={() => setSliceDraftModel(model)}>Saved slice drafts</button>
+                {canChangeModel && <button type="button" onClick={() => setManageModel(model)}>Manage</button>}
+              </div>
+            </div>
           </article>)}
           {!recentModels.length && <div className="printingEmptyInline">No 3D models yet.</div>}
         </div>
@@ -924,6 +927,8 @@ function SpoolInventoryPage({ onOpenMakerTags, spools, filaments, locations, pri
             </Badge>
             <Badge>{spool.status_label || spool.status}</Badge>
             {(spool.external_links || []).map(link => <Badge key={link.id}>{link.provider_label}</Badge>)}
+          </div>
+          <div className="spoolInventoryActions" role="group" aria-label={"Actions for " + spool.spool_id}>
             <button type="button" onClick={() => onOpenMakerTags("spool", spool.id)}>MakerTags</button>
             <button type="button" onClick={() => setWeightHistorySpool(spool)}>Weight History</button>
             <button type="button" onClick={() => setDetailFilament(filaments.find(item => item.id === spool.filament_id) || null)}>Filament details</button>
@@ -4141,29 +4146,31 @@ function ModelManageModal({ model, files, printers, canUpload, onClose, onChange
         </div>
       </section>
 
-      <form className="printingManageForm" onSubmit={addRevision}>
-        <h3>Add revision</h3>
-        <label>Version<input required value={version} onChange={e => setVersion(e.target.value)} placeholder="1.0, A, 2026-09…" /></label>
-        <label>Notes<textarea rows="2" value={revisionNotes} onChange={e => setRevisionNotes(e.target.value)} /></label>
-        <button className="primary" disabled={busy}>{busy ? "Saving…" : "Add revision"}</button>
-      </form>
+      <div className="printingModelManageForms">
+        <form className="printingManageForm" onSubmit={addRevision}>
+          <h3>Add revision</h3>
+          <label>Version<input required value={version} onChange={e => setVersion(e.target.value)} placeholder="1.0, A, 2026-09…" /></label>
+          <label>Notes<textarea rows="2" value={revisionNotes} onChange={e => setRevisionNotes(e.target.value)} /></label>
+          <button className="primary" disabled={busy}>{busy ? "Saving…" : "Add revision"}</button>
+        </form>
 
-      <form className="printingManageForm" onSubmit={attachFile}>
-        <h3>Attach existing MakerVault file</h3>
-        <label>Revision<select required value={revisionId} onChange={e => setRevisionId(e.target.value)}><option value="">Choose revision…</option>{model.revisions.map(x => <option key={x.id} value={x.id}>{x.version}</option>)}</select></label>
-        <label>File<select required value={fileId} onChange={e => { const id = e.target.value; const selected = compatibleFiles.find(x => x.id === id); setFileId(id); if (selected?.filename?.toLowerCase().endsWith(".gcode")) { setRole("gcode"); setPrimary(false); } }}><option value="">Choose STL / 3MF / CAD / G-code file…</option>{compatibleFiles.map(x => <option key={x.id} value={x.id}>{x.name} · {x.category_label}{x.project ? " · " + x.project : ""}</option>)}</select></label>
-        <label>Role<select value={role} onChange={e => setRole(e.target.value)}><option value="model">Printable model</option><option value="slicer">Slicer project</option><option value="gcode">G-code toolpath</option><option value="cad">CAD / source</option><option value="reference">Reference</option><option value="other">Other</option></select></label>
-        <label className="checkRow"><input type="checkbox" checked={primary} onChange={e => setPrimary(e.target.checked)} /><span>Primary file for this role</span></label>
-        {!compatibleFiles.length && <div className="printingEmptyInline">Upload an STL, 3MF, CAD or G-code file in Files first, then attach it here.</div>}
-        <button className="primary" disabled={busy || !model.revisions.length || !compatibleFiles.length}>{busy ? "Saving…" : "Attach file"}</button>
-      </form>
-      {canUpload && model.revisions.length > 0 && <form className="printingManageForm" onSubmit={uploadGcode}>
-        <h3>Add G-code to an existing revision</h3>
-        <label>Model revision<select value={gcodeRevisionId} onChange={e => setGcodeRevisionId(e.target.value)} required>{model.revisions.map(revision => <option key={revision.id} value={revision.id}>{revision.version}</option>)}</select></label>
-        <label>G-code file<input type="file" accept=".gcode" required onChange={e => setGcodeUpload(e.target.files?.[0] || null)} /></label>
-        <button type="submit" className="primary" disabled={!gcodeUpload || !gcodeRevisionId || busy}>{busy ? "Uploading…" : "Upload supplementary G-code"}</button>
-        <small>Uses the same MakerVault Files storage. Never uploads to or starts a printer automatically.</small>
-      </form>}
+        <form className="printingManageForm" onSubmit={attachFile}>
+          <h3>Attach existing MakerVault file</h3>
+          <label>Revision<select required value={revisionId} onChange={e => setRevisionId(e.target.value)}><option value="">Choose revision…</option>{model.revisions.map(x => <option key={x.id} value={x.id}>{x.version}</option>)}</select></label>
+          <label>File<select required value={fileId} onChange={e => { const id = e.target.value; const selected = compatibleFiles.find(x => x.id === id); setFileId(id); if (selected?.filename?.toLowerCase().endsWith(".gcode")) { setRole("gcode"); setPrimary(false); } }}><option value="">Choose STL / 3MF / CAD / G-code file…</option>{compatibleFiles.map(x => <option key={x.id} value={x.id}>{x.name} · {x.category_label}{x.project ? " · " + x.project : ""}</option>)}</select></label>
+          <label>Role<select value={role} onChange={e => setRole(e.target.value)}><option value="model">Printable model</option><option value="slicer">Slicer project</option><option value="gcode">G-code toolpath</option><option value="cad">CAD / source</option><option value="reference">Reference</option><option value="other">Other</option></select></label>
+          <label className="checkRow"><input type="checkbox" checked={primary} onChange={e => setPrimary(e.target.checked)} /><span>Primary file for this role</span></label>
+          {!compatibleFiles.length && <div className="printingEmptyInline">Upload an STL, 3MF, CAD or G-code file in Files first, then attach it here.</div>}
+          <button className="primary" disabled={busy || !model.revisions.length || !compatibleFiles.length}>{busy ? "Saving…" : "Attach file"}</button>
+        </form>
+        {canUpload && model.revisions.length > 0 && <form className="printingManageForm" onSubmit={uploadGcode}>
+          <h3>Add G-code to an existing revision</h3>
+          <label>Model revision<select value={gcodeRevisionId} onChange={e => setGcodeRevisionId(e.target.value)} required>{model.revisions.map(revision => <option key={revision.id} value={revision.id}>{revision.version}</option>)}</select></label>
+          <label>G-code file<input type="file" accept=".gcode" required onChange={e => setGcodeUpload(e.target.files?.[0] || null)} /></label>
+          <button type="submit" className="primary" disabled={!gcodeUpload || !gcodeRevisionId || busy}>{busy ? "Uploading…" : "Upload supplementary G-code"}</button>
+          <small>Uses the same MakerVault Files storage. Never uploads to or starts a printer automatically.</small>
+        </form>}
+      </div>
     </div>
     {gcodeViewerFile && <GcodeViewerModal file={gcodeViewerFile} onClose={() => setGcodeViewerFile(null)} />}
     {viewerAsset && <ModelViewerModal

@@ -378,7 +378,7 @@ export function ImportBoardModal({ onClose, onImported }) {
     }
   }
 
-  return <Modal title="Import board from URL" subtitle="MakerVault securely supports ESPBoards.dev. More source adapters will plug into the same workflow." onClose={onClose} wide>
+  return <Modal title="Import board from URL" subtitle="MakerVault securely supports ESPBoards.dev. More source adapters will plug into the same workflow." onClose={onClose} wide mobileForm>
     <form className="importForm" onSubmit={previewUrl}>
       <input type="url" required value={url} onChange={e => setUrl(e.target.value)} placeholder="https://www.espboards.dev/esp32/…" />
       <button className="primary" disabled={busy}>{busy ? "Reading…" : "Preview"}</button>
