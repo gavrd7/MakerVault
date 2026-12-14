@@ -46,11 +46,25 @@ def inspect_stl(raw):
         if 84 + 50 * n == len(raw) and n > face_budget:
             raise MeshInspectionError("STL triangle count exceeds safe preparation capacity.")
         if n > 0 and 84 + 50 * n == len(raw):
-            for record in struct.iter_unpack("<12fH", memoryview(raw)[84:]):
-                if not all(math.isfinite(x) and abs(x) <= COORD_LIMIT_MM for x in record[:3]):
+            # Binary coordinates are already floats. Check every field
+            # before using min/max (which can otherwise conceal a later NaN)
+            # without per-vertex slicing, float conversion, or callbacks.
+            limit = COORD_LIMIT_MM
+            for nx, ny, nz, ax, ay, az, bx, by, bz, cx, cy, cz, _ in struct.iter_unpack(
+                "<12fH", memoryview(raw)[84:]
+            ):
+                if not (-limit <= nx <= limit and -limit <= ny <= limit and -limit <= nz <= limit):
                     raise MeshInspectionError("STL has invalid face normals.")
-                for offset in (3, 6, 9):
-                    vertex(record[offset:offset + 3])
+                if not (-limit <= ax <= limit and -limit <= ay <= limit and -limit <= az <= limit
+                        and -limit <= bx <= limit and -limit <= by <= limit and -limit <= bz <= limit
+                        and -limit <= cx <= limit and -limit <= cy <= limit and -limit <= cz <= limit):
+                    raise MeshInspectionError("STL has non-finite or extreme coordinates.")
+                lower[0] = min(lower[0], ax, bx, cx)
+                lower[1] = min(lower[1], ay, by, cy)
+                lower[2] = min(lower[2], az, bz, cz)
+                upper[0] = max(upper[0], ax, bx, cx)
+                upper[1] = max(upper[1], ay, by, cy)
+                upper[2] = max(upper[2], az, bz, cz)
             if lower == upper:
                 raise MeshInspectionError("STL contains no printable dimensions.")
             return _summary("binary", n, lower, upper)

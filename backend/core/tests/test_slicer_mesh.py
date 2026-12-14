@@ -36,3 +36,14 @@ class SlicerMeshInspectionTests(SimpleTestCase):
                      ASCII.replace(b"vertex 0 10 2", b"vertex NaN 10 2")):
             with self.subTest(data=data[:35]), self.assertRaises(MeshInspectionError):
                 inspect_stl(data)
+
+    def test_binary_rejects_every_invalid_normal_or_vertex_before_using_bounds(self):
+        header = b"binary".ljust(80, b" ") + struct.pack("<I", 1)
+        for index in range(12):
+            for bad in (float("nan"), float("inf"), -float("inf"), -1000001, 1000001):
+                records = [0, 0, 1, 0, 0, 0, 30, 0, 0, 0, 50, 6, 0]
+                records[index] = bad
+                with self.subTest(index=index, bad=bad), self.assertRaisesRegex(
+                    MeshInspectionError, "normals" if index < 3 else "coordinates"
+                ):
+                    inspect_stl(header + struct.pack("<12fH", *records))
