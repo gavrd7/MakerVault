@@ -947,27 +947,40 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     setLoading(true);
     setError("");
     try {
-      const [catalogue, existing, native] = await Promise.all([
-        apiFetch("/api/printing/slicer/engines/"),
-        apiFetch("/api/printing/slicer/jobs/"),
-        apiFetch("/api/printing/slicer/profiles/"),
-      ]);
-      setEngines(catalogue.engines || []);
-      setCanVerifyProfiles(catalogue.can_verify_profiles === true);
-      setJobs(existing.jobs || []);
-      setWorkerConfigured(catalogue.worker_configured === true);
-      setWorkerDeploymentEnabled(catalogue.deployment_enabled === true);
-      setMayCancel(existing.can_cancel === true);
-      setMayDeleteDraft(existing.can_delete === true);
-      setProfiles(native.profiles || []);
-      setForm(current => {
-        if (current.printer_id || !printers.length) return current;
-        const last = (existing.jobs || []).find(job => printers.some(p => String(p.id) === String(job.printer?.id)));
-        const found = printers.find(p => String(p.id) === String(last?.printer?.id))
-          || (printers.filter(p => p.is_active !== false).length === 1 ? printers.find(p => p.is_active !== false) : null);
-        if (!found) return current;
-        return { ...current, printer_id: String(found.id), nozzle_mm: String(found.nozzle_mm || "0.4") };
+      // Publish independent results when they arrive. A slow drafts or
+      // profile response must not keep the verified engine list blank.
+      const catalogueRequest = apiFetch("/api/printing/slicer/engines/").then(catalogue => {
+        setEngines(catalogue.engines || []);
+        setCanVerifyProfiles(catalogue.can_verify_profiles === true);
+        setWorkerConfigured(catalogue.worker_configured === true);
+        setWorkerDeploymentEnabled(catalogue.deployment_enabled === true);
+        return catalogue;
       });
+      const jobsRequest = apiFetch("/api/printing/slicer/jobs/").then(existing => {
+        setJobs(existing.jobs || []);
+        setMayCancel(existing.can_cancel === true);
+        setMayDeleteDraft(existing.can_delete === true);
+        setForm(current => {
+          if (current.printer_id || !printers.length) return current;
+          const last = (existing.jobs || []).find(job => printers.some(p => String(p.id) === String(job.printer?.id)));
+          const found = printers.find(p => String(p.id) === String(last?.printer?.id))
+            || (printers.filter(p => p.is_active !== false).length === 1 ? printers.find(p => p.is_active !== false) : null);
+          if (!found) return current;
+          return { ...current, printer_id: String(found.id), nozzle_mm: String(found.nozzle_mm || "0.4") };
+        });
+      });
+      const profilesRequest = apiFetch("/api/printing/slicer/profiles/").then(native => {
+        setProfiles(native.profiles || []);
+        return native;
+      });
+      const [catalogueResult, nativeResult, jobsResult] = await Promise.allSettled([
+        catalogueRequest, profilesRequest, jobsRequest,
+      ]);
+      // Do not fall back to a profile version unless worker availability
+      // was actually checked.
+      if (catalogueResult.status === "rejected") throw catalogueResult.reason;
+      const catalogue = catalogueResult.value;
+      const native = nativeResult.status === "fulfilled" ? nativeResult.value : {};
       setForm(current => {
         if (current.engine_version) return current;
         const engine = (catalogue.engines || []).find(item => item.key === current.engine);
@@ -977,6 +990,8 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         const version = installedVersion || availableProfile?.engine_version;
         return version ? { ...current, engine_version: version } : current;
       });
+      if (nativeResult.status === "rejected") throw nativeResult.reason;
+      if (jobsResult.status === "rejected") throw jobsResult.reason;
     } catch (err) {
       setError(err.message || "Could not load slicing drafts.");
     } finally {
