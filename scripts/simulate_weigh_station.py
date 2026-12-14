@@ -4,12 +4,13 @@ import argparse
 import http.client
 import json
 import os
+import re
 import secrets
 import sys
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from uuid import UUID, uuid4
 
 BASE = "/api/device/v1"
@@ -62,13 +63,15 @@ class Client:
     def __init__(self, base_url, token=None, allow_local_http=False):
         self.origin = origin(base_url, allow_local_http)
         self.token = token
-        self.opener = build_opener(NoRedirects())
+        self.opener = build_opener(NoRedirects(), ProxyHandler({}))
 
     def request(self, method, path, data=None, *, authenticate=True):
         headers = {"Accept": "application/json"}
         if authenticate:
             if not self.token:
                 raise SimulatorError("Pair this simulator first.")
+            if not re.fullmatch(r"[A-Za-z0-9._~-]{1,256}", self.token):
+                raise SimulatorError("Invalid credential format.")
             headers["Authorization"] = f"Bearer {self.token}"
         if data is not None:
             headers["Content-Type"] = "application/json"
@@ -76,7 +79,10 @@ class Client:
                           data=json.dumps(data).encode("ascii") if data is not None else None)
         try:
             with self.opener.open(request, timeout=8) as response:
-                return response.status, self.read_json(response)
+                try:
+                    return response.status, self.read_json(response)
+                except SimulatorError as exc:
+                    raise TransportError("Response could not be read as a device reply.") from exc
         except HTTPError as exc:
             with exc:
                 try:
@@ -264,10 +270,10 @@ def listen(client, args):
     if request["status"] in FINAL:
         print(json.dumps(request, indent=2))
         return
+    if args.cancel:
+        print(json.dumps(action("cancel"), indent=2))
+        return
     if request["status"] == "accepted":
-        if args.cancel:
-            print(json.dumps(action("cancel"), indent=2))
-            return
         spool = request.get("spool") or {}
         request = action("submit", measurement=weights(args, (spool.get("known_tare") or {}).get("weight_g")))
     if request["status"] != "ready":
@@ -283,6 +289,13 @@ def listen(client, args):
     print(json.dumps(poll_until(fetch_final, args.timeout, 3, retry_transport=True), indent=2))
 
 
+def timeout_seconds(value):
+    value = int(value)
+    if not 1 <= value <= 600:
+        raise argparse.ArgumentTypeError("timeout must be between 1 and 600 seconds")
+    return value
+
+
 def parser():
     p = argparse.ArgumentParser(description=__doc__, epilog="Use a test spool and account. A real confirmation updates real inventory.")
     p.add_argument("origin", help="MakerVault HTTPS origin")
@@ -295,7 +308,7 @@ def parser():
     scan.add_argument("--kind", choices=("rfid", "nfc"), default="rfid")
     scan.add_argument("--tag", required=True, help="test tag UID")
     pending = modes.add_parser("listen", help="take one app-initiated weighing request")
-    pending.add_argument("--timeout", type=int, default=180, choices=range(1, 601), metavar="SECONDS")
+    pending.add_argument("--timeout", type=timeout_seconds, default=180, metavar="SECONDS")
     pending.add_argument("--cancel", action="store_true", help="cancel after accepting instead of sending a reading")
     status = modes.add_parser("status", help="recover the outcome with the same credential")
     status.add_argument("request_id", type=UUID)
