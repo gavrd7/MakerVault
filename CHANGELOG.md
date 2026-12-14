@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.9.2 — Faster, clearer slicing
+
+- Speed up slicer startup and model loading, and keep the selected engine, printer and profiles when starting a new plate.
+- Show slicing stages and elapsed time for every engine, with native percentages where supported.
+- Reduce overhead when returning finished slices and verify K1 uploads before requesting a print start.
+
 ## v1.9.1 — Make MakerVault yours
 
 - Choose from seven colour palettes and independently select Light, Dark or Follow device. Preview changes before saving them to your account.
