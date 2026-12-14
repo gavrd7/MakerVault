@@ -1,4 +1,4 @@
-"""Ephemeral, numeric OrcaSlicer progress over a worker-owned Linux FIFO."""
+"""Ephemeral, numeric native slicing progress over a worker-owned Linux FIFO."""
 import json
 import os
 import select
@@ -10,6 +10,18 @@ _FRAME_LIMIT = 4096
 _PROGRESS = {}
 _LOCK = Lock()
 _FIFO_NAME = "makervault-native-progress.fifo"
+# Match the Linux CLI contracts verified in the exact upstream release sources.
+# Forks and new versions are not assumed to be wire-compatible.
+NATIVE_PROGRESS_VERSIONS = {
+    "orcaslicer": frozenset({"2.4.2", "2.5.0", "2.5.3"}),
+    "bambustudio": frozenset({"02.08.02.61", "02.09.01.70", "02.09.02.62"}),
+    "snapmakerorca": frozenset({"2.4.0", "2.4.1"}),
+    "elegooslicer": frozenset({"1.5.3.4", "1.5.3.5"}),
+}
+
+
+def supports_progress(engine, version):
+    return version in NATIVE_PROGRESS_VERSIONS.get(engine, ())
 
 
 class Frames:
@@ -55,8 +67,8 @@ def get_progress(job_id):
         return _PROGRESS.get(job_id)
 
 
-def run_orca_with_progress(job_id, runner, binary, workdir, **kwargs):
-    """Use the verified Orca 2.5.3 CLI protocol; caller must gate engine/version."""
+def run_with_native_progress(job_id, runner, binary, workdir, **kwargs):
+    """Use the verified FIFO CLI protocol; caller must gate engine/version."""
     path = Path(workdir) / _FIFO_NAME
     fd = None
     created = False

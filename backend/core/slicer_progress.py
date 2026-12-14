@@ -4,6 +4,10 @@ from .models import SliceJob
 
 PREPARING = "Preparing models and slicing profiles."
 IN_WORKER = "Waiting for the slicer worker to generate G-code."
+# Only probe families with an implemented percentage feed. The isolated
+# worker is authoritative for the exact verified native version and job.
+NATIVE_PROGRESS_ENGINES = frozenset({"orcaslicer", "bambustudio", "elegooslicer", "snapmakerorca"})
+
 VALIDATING = "Checking and saving the generated G-code."
 
 

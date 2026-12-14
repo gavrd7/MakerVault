@@ -11,11 +11,15 @@ test("shows known stage and elapsed time, never a percentage or estimate", () =>
   assert.equal(sliceJobProgressLabel({status: "completed", progress: 100}), "");
 });
 
-test("shows actual Orca progress during its native stage only", () => {
-  const job = {status: "running", message: "Working", progress_phase: {stage: 3, stage_count: 4},
+test("labels native progress with the active engine and stage only", () => {
+  const job = {status: "running", engine: "orcaslicer", message: "Working", progress_phase: {stage: 3, stage_count: 4},
     native_progress: {total_percent: 42}};
   assert.equal(sliceJobNativePercent(job), 42);
-  assert.equal(sliceJobProgressLabel(job), "Stage 3 of 4 · Working · Orca reports 42%");
+  assert.equal(sliceJobProgressLabel(job), "Stage 3 of 4 · Working · OrcaSlicer reports 42%");
+  assert.equal(sliceJobProgressLabel({...job, engine: "bambustudio"}),
+    "Stage 3 of 4 · Working · Bambu Studio reports 42%");
+  assert.equal(sliceJobProgressLabel({...job, engine: "snapmakerorca", native_progress: null}),
+    "Stage 3 of 4 · Working");
   assert.equal(sliceJobNativePercent({...job, progress_phase: {stage: 4}}), undefined);
   assert.equal(sliceJobNativePercent({...job, native_progress: {total_percent: 101}}), undefined);
   assert.equal(sliceJobNativePercent({...job, status: "failed"}), undefined);

@@ -7,7 +7,9 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
-from slicer_worker.native_progress import Frames, _FIFO_NAME, get_progress, run_orca_with_progress
+from slicer_worker.bambu_runner import run_bambu
+from slicer_worker.runner import WorkerError
+from slicer_worker.native_progress import Frames, _FIFO_NAME, get_progress, run_with_native_progress, supports_progress
 from slicer_worker.service import Handler
 
 
@@ -20,6 +22,19 @@ def wire(data):
 
 
 class NativeProgressTests(TestCase):
+    def test_exact_engine_version_gate(self):
+        for engine, version in (
+            ("orcaslicer", "2.4.2"), ("orcaslicer", "2.5.0"), ("orcaslicer", "2.5.3"),
+            ("bambustudio", "02.08.02.61"), ("bambustudio", "02.09.01.70"), ("bambustudio", "02.09.02.62"),
+            ("snapmakerorca", "2.4.0"), ("snapmakerorca", "2.4.1"),
+            ("elegooslicer", "1.5.3.4"), ("elegooslicer", "1.5.3.5"),
+        ):
+            self.assertTrue(supports_progress(engine, version))
+        for engine, version in (("bambustudio", "02.09.01.71"), ("snapmakerorca", "2.5.3"),
+                                ("prusaslicer", "2.9.7"), ("cura", "5.12.0"), ("elegooslicer", "1.5.3.6"),
+                                ("crealityprint", "7.3.1"), ("anycubicslicernext", "2.0.0.7")):
+            self.assertFalse(supports_progress(engine, version))
+
     def test_parser_fragmentation_filtering_and_resynchronization(self):
         parser = Frames()
         frame = wire({**record(), "message": "private-model-name"})
@@ -42,15 +57,27 @@ class NativeProgressTests(TestCase):
                 self.assertEqual(get_progress(job_id), record())
                 raise ValueError("engine failed")
             with self.assertRaisesRegex(ValueError, "engine failed"):
-                run_orca_with_progress(job_id, runner, "/orca", workdir)
+                run_with_native_progress(job_id, runner, "/orca", workdir)
             self.assertIsNone(get_progress(job_id))
             self.assertFalse((Path(workdir) / _FIFO_NAME).exists())
 
     def test_fifo_setup_failure_still_runs_unmodified(self):
         runner = Mock(return_value="slice")
         with tempfile.TemporaryDirectory() as workdir, patch("os.mkfifo", side_effect=OSError):
-            self.assertEqual(run_orca_with_progress(str(uuid4()), runner, "/orca", workdir), "slice")
+            self.assertEqual(run_with_native_progress(str(uuid4()), runner, "/orca", workdir), "slice")
         runner.assert_called_once_with("/orca", workdir)
+
+    def test_bambu_only_adds_fixed_pipe_when_enabled(self):
+        with tempfile.TemporaryDirectory() as workdir:
+            for enabled in (False, True):
+                with self.subTest(enabled=enabled), patch(
+                    "slicer_worker.bambu_runner.bambu_command", return_value=["/fake/bambu", "input.3mf"],
+                ), patch("slicer_worker.bambu_runner.subprocess.Popen") as popen:
+                    popen.return_value.returncode = 126
+                    with self.assertRaisesRegex(WorkerError, "status 126"):
+                        run_bambu("/fake/bambu", workdir, native_progress=enabled)
+                    flags = ["--pipe", str(Path(workdir) / _FIFO_NAME)] if enabled else []
+                    self.assertEqual(popen.call_args.args[0], ["/fake/bambu", *flags, "input.3mf"])
 
     def test_worker_http_progress_scope(self):
         handler = Handler.__new__(Handler)

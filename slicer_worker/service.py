@@ -19,7 +19,7 @@ import tempfile
 import uuid
 import zlib
 
-from .native_progress import get_progress, run_orca_with_progress
+from .native_progress import get_progress, run_with_native_progress, supports_progress
 
 from .runner import (MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PROFILE_BYTES, WorkerError,
                      DEFAULT_TIMEOUT_SECONDS, MAX_NATIVE_SLICE_TIMEOUT_SECONDS, run_prusa)
@@ -1039,8 +1039,8 @@ class Handler(BaseHTTPRequestHandler):
                         max_bytes=gcode_output_budget(),output_audit=output_audit,
                         retry_native_failure=bool((files.get("prusa_offline_colour") or {}).get("partial_planar_xy")))
                 else:
-                    if current["engine"] == "orcaslicer" and current["version"] == "2.5.3":
-                        runner = partial(run_orca_with_progress, str(uuid.UUID(request["job_id"])), runner)
+                    if supports_progress(current["engine"], current["version"]):
+                        runner = partial(run_with_native_progress, str(uuid.UUID(request["job_id"])), runner)
                     receipt = runner(current["binary"], workdir,
                                      timeout_seconds=files["slice_timeout_seconds"],
                                      **({"version": current["version"]} if current["engine"] == "bambustudio" else

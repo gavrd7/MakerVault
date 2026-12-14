@@ -1217,8 +1217,14 @@ class NativeGcodeAdapterTests(SimpleTestCase):
         verify.return_value = {"path": "mv_ghost.gcode", "size_bytes": 1200}
         result = _verify_creality_upload(native, "mv_ghost.gcode", 1200)
         self.assertEqual(result["size_bytes"], 1200)
-        verify.assert_called_once_with(moon, "mv_ghost.gcode", 1200)
+        verify.assert_called_once_with(moon, "mv_ghost.gcode", 1200, attempts=3)
         self.assertEqual(filtered.call_args.kwargs["printer_id"], "one-printer")
+        verify.side_effect = GcodeSubmissionError("Not listed in Moonraker storage.", 502)
+        with patch("core.creality_gcode.list_files") as native_list:
+            with self.assertRaisesRegex(GcodeSubmissionError, "No print-start command was issued"):
+                _verify_creality_upload(native, "mv_ghost.gcode", 1200)
+            native_list.assert_not_called()
+        verify.side_effect = None
         moon.status = "disconnected"
         with patch("core.creality_gcode.list_files", return_value=[
             {"path": "mv_ghost.gcode", "size_bytes": 1200}
@@ -1227,6 +1233,30 @@ class NativeGcodeAdapterTests(SimpleTestCase):
                 _verify_creality_upload(native, "mv_ghost.gcode", 1200)["size_bytes"], 1200
             )
             native_list.assert_called_once_with(native)
+
+    @patch("time.sleep")
+    @patch("core.printer_gcode_submission.list_printer_gcodes")
+    @patch("core.printer_gcode_submission.PrinterConnection.objects.filter")
+    def test_native_upload_readback_retries_only_configured_moonraker_storage(self, filtered, browse, pause):
+        native = connection("creality_local")
+        native.printer_id = "one-printer"
+        moon = connection("moonraker")
+        filtered.return_value.order_by.return_value = [moon]
+        desired = {"path": "mv_ghost.gcode", "size_bytes": 1200}
+        with patch("core.creality_gcode.list_files") as native_browse:
+            browse.side_effect = [[], GcodeSubmissionError("Listing unavailable.", 502), [desired]]
+            self.assertEqual(_verify_creality_upload(native, "mv_ghost.gcode", 1200), desired)
+            self.assertEqual(browse.call_count, 3)
+            self.assertEqual(pause.call_count, 2)
+            for rows, expected_reads in (([], 3), ([{**desired, "size_bytes": 1199}], 1),
+                                         ([desired, desired], 1)):
+                browse.reset_mock()
+                browse.side_effect = None
+                browse.return_value = rows
+                with self.assertRaisesRegex(GcodeSubmissionError, "No print-start command was issued"):
+                    _verify_creality_upload(native, "mv_ghost.gcode", 1200)
+                self.assertEqual(browse.call_count, expected_reads)
+            native_browse.assert_not_called()
 
     @patch("time.sleep")
     @patch("core.printer_gcode_submission.PrinterConnection.objects.filter")
@@ -1278,6 +1308,8 @@ class NativeGcodeAdapterTests(SimpleTestCase):
         with self.assertRaisesRegex(GcodeSubmissionError, "size-not-reported") as caught:
             _verify_creality_upload(native, "mv_ghost.gcode", 1200)
         self.assertNotIn("mv_ghost.gcode", str(caught.exception))
+        self.assertIn("No print-start command was issued.", str(caught.exception))
+        self.assertNotIn("upload was accepted", str(caught.exception))
         self.assertEqual(browse.call_count, 3)
 
     @patch("core.creality_gcode.asyncio.run")
@@ -1447,6 +1479,51 @@ class NativeGcodeAdapterTests(SimpleTestCase):
         printer.endpoint_url = "ws://user:secret@k2.local:9999"
         with self.assertRaises(Exception):
             _http_root(printer)
+
+
+
+class CrealitySubmissionReadbackTests(SimpleTestCase):
+    def test_unverified_new_upload_never_uses_a_prelisting_or_dispatches_a_start(self):
+        from contextlib import ExitStack, nullcontext
+        from uuid import uuid4
+        from core.printer_gcode_submission import submit
+
+        native = connection("creality_local")
+        native.printer_id = uuid4()
+        native.printer = SimpleNamespace()
+        native.refresh_from_db = Mock()
+        owner = SimpleNamespace(pk=uuid4())
+        asset = SimpleNamespace(pk=uuid4(), sha256="0" * 64, metadata={"extension": ".gcode"},
+            file=SimpleNamespace(size=10, name="sample", storage=SimpleNamespace(open=lambda *_: BytesIO(b"sample"))))
+        row = SimpleNamespace(pk=uuid4(), save=Mock())
+        prefix = "core.printer_gcode_submission."
+        with ExitStack() as stack:
+            def local(name, **kwargs):
+                return stack.enter_context(patch(prefix + name, **kwargs))
+            local("transaction.atomic", side_effect=nullcontext)
+            local("Printer.objects.select_for_update")
+            local("FileAsset.objects.filter").return_value.first.return_value = asset
+            local("PrinterGcodeSubmission.objects.filter", return_value=Mock(**{
+                "first.return_value": None, "filter.return_value.exists.return_value": False,
+            }))
+            local("PrinterGcodeSubmission.objects.create", return_value=row)
+            local("_require_action_ready")
+            local("inspect_asset", return_value={"analysis": {}})
+            local("compare_printer_metadata", return_value={"status": "match", "blocking": False})
+            local("_receipt", side_effect=lambda value: value)
+            local("list_printer_gcodes", side_effect=AssertionError("premature storage listing"))
+            stack.enter_context(patch("core.printer_connectivity.poll_connection"))
+            upload = stack.enter_context(patch("core.creality_gcode.upload_only"))
+            start = stack.enter_context(patch("core.creality_gcode.start_single_spool"))
+            def readback(*_):
+                upload.assert_called_once()
+                raise GcodeSubmissionError("Printer file not verified. No print-start command was issued.", 502)
+            local("_verify_creality_upload", side_effect=readback)
+            result = submit(native, owner, {"source": "makervault", "action": "print", "confirmed": True,
+                "request_id": str(uuid4()), "file_asset_id": str(asset.pk)})
+        self.assertEqual(result.status, "unknown")
+        self.assertIn("No print-start command was issued", result.message)
+        start.assert_not_called()
 
 
 class PendingPrinterSubmissionStatusTests(SimpleTestCase):

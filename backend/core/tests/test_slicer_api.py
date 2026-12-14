@@ -71,15 +71,22 @@ class SliceJobApiTests(TestCase):
         self.client.force_login(self.owner)
         job_id = self.post().json()["job"]["id"]
         counter = {"plate_index": 1, "plate_count": 1, "plate_percent": 42, "total_percent": 41}
-        SliceJob.objects.filter(pk=job_id).update(engine="orcaslicer", engine_version="2.5.3",
-                                                  status="running", message=IN_WORKER)
-        with patch("core.slicer_worker_client.read_native_progress", return_value=counter) as read:
-            jobs = self.client.get(self.url, {"progress_ids": job_id}).json()["jobs"]
-            self.assertEqual(jobs[0]["native_progress"], counter)
-            read.assert_called_once_with(uuid.UUID(job_id))
-        for changes in ({"message": PREPARING}, {"message": IN_WORKER, "engine_version": "2.5.0"},
-                        {"engine": "bambustudio", "engine_version": "2.5.3"}, {"status": "completed"}):
-            SliceJob.objects.filter(pk=job_id).update(**changes)
+        defaults = {"engine": "orcaslicer", "engine_version": "2.5.3",
+                    "status": "running", "message": IN_WORKER}
+        for engine, version in (("orcaslicer", "2.5.3"), ("orcaslicer", "2.5.0"),
+                                ("bambustudio", "02.09.01.70"), ("elegooslicer", "1.5.3.5"),
+                                ("snapmakerorca", "2.4.1")):
+            with self.subTest(engine=engine, version=version):
+                SliceJob.objects.filter(pk=job_id).update(**{**defaults, "engine": engine, "engine_version": version})
+                with patch("core.slicer_worker_client.read_native_progress", return_value=counter) as read:
+                    jobs = self.client.get(self.url, {"progress_ids": job_id}).json()["jobs"]
+                    self.assertEqual(jobs[0]["native_progress"], counter)
+                    read.assert_called_once_with(uuid.UUID(job_id))
+        # Older workers or unqualified native versions reply with no frame.
+        with patch("core.slicer_worker_client.read_native_progress", return_value=None):
+            self.assertIsNone(self.client.get(self.url, {"progress_ids": job_id}).json()["jobs"][0]["native_progress"])
+        for changes in ({"message": PREPARING}, {"engine": "prusaslicer"}, {"engine": "cura"}, {"status": "completed"}):
+            SliceJob.objects.filter(pk=job_id).update(**{**defaults, **changes})
             with patch("core.slicer_worker_client.read_native_progress") as read:
                 self.assertIsNone(self.client.get(self.url, {"progress_ids": job_id}).json()["jobs"][0]["native_progress"])
                 read.assert_not_called()

@@ -1,3 +1,14 @@
+const engineNames = new Map([
+  ["orcaslicer", "OrcaSlicer"],
+  ["bambustudio", "Bambu Studio"],
+  ["crealityprint", "Creality Print"],
+  ["snapmakerorca", "Snapmaker Orca"],
+  ["elegooslicer", "Elegoo Slicer"],
+  ["anycubicslicernext", "Anycubic Slicer Next"],
+  ["prusaslicer", "PrusaSlicer"],
+  ["cura", "UltiMaker Cura"],
+]);
+
 export function sliceJobNativePercent(job) {
   const value = job.native_progress?.total_percent;
   return job.status === "running" && job.progress_phase?.stage === 3 &&
@@ -14,5 +25,5 @@ export function sliceJobProgressLabel(job) {
     ? (seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s elapsed` : `${seconds}s elapsed`)
     : "";
   const native = sliceJobNativePercent(job);
-  return [stage, message, native === undefined ? "" : `Orca reports ${native}%`, elapsed].filter(Boolean).join(" · ");
+  return [stage, message, native === undefined ? "" : `${engineNames.get(job.engine) || "Slicer engine"} reports ${native}%`, elapsed].filter(Boolean).join(" · ");
 }

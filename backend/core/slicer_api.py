@@ -1554,7 +1554,7 @@ def paint_asset_detail(request, asset_id):
 
 
 def _job_progress(request):
-    from .slicer_progress import IN_WORKER, describe_phase
+    from .slicer_progress import IN_WORKER, NATIVE_PROGRESS_ENGINES, describe_phase
     from .slicer_worker_client import read_native_progress
 
     # Bounded owner-scoped projection; keep heavy settings, asset joins and
@@ -1570,11 +1570,11 @@ def _job_progress(request):
     except (ValueError, TypeError, AttributeError):
         return _error("Invalid slice job ID.")
     rows = list(SliceJob.objects.filter(owner=request.user, pk__in=ids).only(
-        "id", "status", "message", "progress", "updated_at", "engine", "engine_version").order_by())
+        "id", "status", "message", "progress", "updated_at", "engine").order_by())
     # The isolated worker has one execution slot. Query only the oldest
     # eligible job currently waiting on it, never a client-supplied target.
     candidate = min((row for row in rows if row.status == "running" and row.message == IN_WORKER
-                     and row.engine == "orcaslicer" and row.engine_version == "2.5.3"),
+                     and row.engine in NATIVE_PROGRESS_ENGINES),
                     key=lambda row: row.updated_at, default=None)
     native = read_native_progress(candidate.pk) if candidate else None
     response = JsonResponse({"jobs": [{
