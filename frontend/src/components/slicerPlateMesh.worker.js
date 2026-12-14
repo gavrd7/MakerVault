@@ -8,3 +8,5 @@ self.onmessage = ({data: {id, buffer}}) => {
     self.postMessage({id, error: error.message || "STL preview failed."});
   }
 };
+
+self.postMessage({ready: true});

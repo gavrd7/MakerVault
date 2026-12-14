@@ -11,6 +11,7 @@ const stl = await readFile(new URL("../../../slicer_worker/fixtures/tetrahedron.
 const server = await createServer({ root, configFile: false, server: { host: "127.0.0.1", port: 0 }, logLevel: "error" });
 await server.listen();
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+const blockPreviewWorker = process.env.MAKERVAULT_BLOCK_PREVIEW_WORKER === "1";
 const browser = await chromium.launch({ headless: true, executablePath: process.env.MAKERVAULT_CHROMIUM,
   args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
 const engine = "orcaslicer";
@@ -36,6 +37,7 @@ try {
     let release;
     const waitForMetadata = new Promise(resolve => { release = resolve; });
     let releaseUpload;
+    let blockedWorkers = 0;
     const waitForApproval = new Promise(resolve => { releaseUpload = resolve; });
     try {
       await page.addInitScript(() => {
@@ -56,6 +58,10 @@ try {
       await page.route("**/*", async route => {
         const url = new URL(route.request().url());
         if (url.origin !== origin) return route.abort();
+        if (blockPreviewWorker && /\/slicerPlateMesh\.worker[^/]*\.js$/.test(url.pathname)) {
+          blockedWorkers++;
+          return route.abort();
+        }
         if (url.pathname === "/fixture.stl") return route.fulfill({ body: stl });
         if (url.pathname === "/api/printing/slicer/engines/") {
           return route.fulfill({ json: { deployment_enabled: true, worker_configured: true,
@@ -155,12 +161,14 @@ try {
       await page.evaluate(() => { window.deviceMeshDecodes = 0; });
       await picker.setInputFiles({name: "device.stl", mimeType: "model/stl", buffer: stl});
       await page.getByText(/Uploading and checking device\.stl/).waitFor();
-      await page.waitForFunction(() => window.deviceMeshDecodes >= 1);
+      if (!blockPreviewWorker) await page.waitForFunction(() => window.deviceMeshDecodes >= 1);
       assert.equal(await page.getByText(/1 model on the plate/).count(), 0, "no object before server acknowledgement");
       releaseUpload();
       await page.getByText(/1 model on the plate.*Plate ready/).waitFor();
-      assert.equal(await page.evaluate(() => window.deviceMeshDecodes), 1, "reuse geometry already decoded during upload");
-      console.log(`${width}px: reset keeps setup; device preview overlaps upload, rejects invalid sources and attaches only after acknowledgement`);
+      assert.equal(await page.evaluate(() => window.deviceMeshDecodes), blockPreviewWorker ? 0 : 1,
+        "avoid transfer to a broken worker; reuse one worker decode when available");
+      if (blockPreviewWorker) assert.ok(blockedWorkers > 0, "simulate a worker URL that fails after construction");
+      console.log(`${width}px: reset keeps setup; saved and uploaded models appear with ${blockPreviewWorker ? "worker blocked" : "worker active"}`);
     } finally {
       release();
       releaseUpload();

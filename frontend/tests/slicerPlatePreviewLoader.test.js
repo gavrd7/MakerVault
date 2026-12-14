@@ -122,3 +122,74 @@ test("rejected uploads discard preview work that has not started", async () => {
   assert.equal(decoded, 0);
   loader.dispose();
 });
+
+test("an asynchronous worker startup failure keeps the first saved model and warmed upload visible", async t => {
+  let starts = 0;
+  let requests = 0;
+  const original = globalThis.Worker;
+  globalThis.Worker = class {
+    constructor() {
+      starts++;
+      queueMicrotask(() => this.onerror());
+    }
+    postMessage() { assert.fail("never transfer STL bytes before a worker is ready"); }
+    terminate() {}
+  };
+  const loader = createPlatePreviewLoader({
+    load: (_, signal, decode) => {
+      requests++;
+      signal.throwIfAborted();
+      return decode(stl.slice(0));
+    },
+  });
+  t.after(() => { loader.dispose(); globalThis.Worker = original; });
+  const saved = loader.load("server-model", "/private/file.stl");
+  loader.warmLocal("blob:local", new File([stl], "upload.stl"));
+  assert.equal((await saved).dimensions.width, 4);
+  assert.equal((await loader.load("blob:local", "blob:local")).dimensions.height, 2);
+  assert.deepEqual([starts, requests], [1, 1]);
+});
+
+test("a worker crash after transfer rereads the STL once and falls back", async t => {
+  let requests = 0;
+  const original = globalThis.Worker;
+  globalThis.Worker = class {
+    constructor() { queueMicrotask(() => this.onmessage({data: {ready: true}})); }
+    postMessage(message, transfer) {
+      structuredClone(message, {transfer});
+      assert.equal(message.buffer.byteLength, 0);
+      queueMicrotask(() => this.onerror());
+    }
+    terminate() {}
+  };
+  const loader = createPlatePreviewLoader({
+    load: (_, signal, decode) => {
+      requests++;
+      signal.throwIfAborted();
+      return decode(stl.slice(0));
+    },
+  });
+  t.after(() => { loader.dispose(); globalThis.Worker = original; });
+  assert.equal((await loader.load("saved", "/private/file.stl")).dimensions.depth, 6);
+  assert.equal(requests, 2);
+});
+
+test("a worker rejection for malformed geometry is not retried", async t => {
+  let requests = 0;
+  const original = globalThis.Worker;
+  globalThis.Worker = class {
+    constructor() { queueMicrotask(() => this.onmessage({data: {ready: true}})); }
+    postMessage({id}) { queueMicrotask(() => this.onmessage({data: {id, error: "Invalid STL fixture."}})); }
+    terminate() {}
+  };
+  const loader = createPlatePreviewLoader({
+    load: (_, signal, decode) => {
+      requests++;
+      signal.throwIfAborted();
+      return decode(stl.slice(0));
+    },
+  });
+  t.after(() => { loader.dispose(); globalThis.Worker = original; });
+  await assert.rejects(loader.load("saved", "/private/file.stl"), /Invalid STL fixture/);
+  assert.equal(requests, 1);
+});

@@ -1,12 +1,18 @@
 import { readPlateStl } from "./slicerImportLimits.js";
 import { decodePlateMesh } from "./slicerPlateMeshData.js";
 
+class PreviewWorkerUnavailable extends Error {}
+
 function createDecoder() {
   let worker = null;
   let unavailable = typeof Worker === "undefined";
+  let startup, startupTimer, rejectStartup;
   let nextId = 0;
   const pending = new Map();
   function stop(error) {
+    clearTimeout(startupTimer);
+    rejectStartup?.(error);
+    rejectStartup = null;
     worker?.terminate();
     worker = null;
     unavailable = true;
@@ -15,30 +21,54 @@ function createDecoder() {
   }
   return {
     canWarm: () => !unavailable,
-    decode(buffer) {
+    async decode(buffer, signal) {
       if (!unavailable && !worker) {
         try {
           worker = new Worker(new URL("./slicerPlateMesh.worker.js", import.meta.url), {type: "module"});
+          let ready;
+          startup = new Promise((resolve, reject) => {
+            ready = resolve;
+            rejectStartup = reject;
+          });
+          startupTimer = setTimeout(() =>
+            stop(new PreviewWorkerUnavailable("STL preview worker did not become ready.")), 4000);
           worker.onmessage = ({data}) => {
+            if (data?.ready === true) {
+              clearTimeout(startupTimer);
+              rejectStartup = null;
+              ready();
+              return;
+            }
             const job = pending.get(data.id);
             if (!job) return;
             pending.delete(data.id);
             if (data.error) job.reject(new Error(data.error));
             else job.resolve(data.mesh);
           };
-          worker.onerror = () => stop(new Error("Could not start the STL preview worker."));
-          worker.onmessageerror = () => stop(new Error("Could not read the STL preview worker result."));
+          worker.onerror = () => stop(new PreviewWorkerUnavailable("STL preview worker failed."));
+          worker.onmessageerror = () => stop(new PreviewWorkerUnavailable("STL preview worker result could not be read."));
         } catch {
           unavailable = true;
         }
       }
-      if (unavailable) return Promise.resolve().then(() => decodePlateMesh(buffer));
-      return new Promise((resolve, reject) => {
-        const id = ++nextId;
-        pending.set(id, {resolve, reject});
-        try { worker.postMessage({id, buffer}, [buffer]); }
-        catch (error) { pending.delete(id); reject(error); }
-      });
+      try {
+        // Browsers can accept new Worker() then fail to run the script.
+        // Don't transfer away the only copy before it confirms startup.
+        if (!unavailable) await startup;
+        signal?.throwIfAborted();
+        if (!unavailable) return await new Promise((resolve, reject) => {
+          const id = ++nextId;
+          pending.set(id, {resolve, reject});
+          try { worker.postMessage({id, buffer}, [buffer]); }
+          catch { stop(new PreviewWorkerUnavailable("STL preview worker could not receive geometry.")); }
+        });
+      } catch (error) {
+        // A crash after transfer is retried from the original source by the
+        // loader. A malformed mesh is not a transport failure or retried.
+        if (!(error instanceof PreviewWorkerUnavailable) || !buffer.byteLength) throw error;
+      }
+      signal?.throwIfAborted();
+      return decodePlateMesh(buffer);
     },
     dispose() { stop(new DOMException("Plate closed.", "AbortError")); },
   };
@@ -79,12 +109,18 @@ export function createPlatePreviewLoader({load = fetchPlateMesh, concurrency = 2
       entry.started = true;
       running++;
       Promise.resolve()
-        .then(() => {
-          entry.controller.signal.throwIfAborted();
-          const decode = buffer => decoder.decode(buffer);
-          return entry.file
-            ? readLocalPlateMesh(entry.file, entry.controller.signal, decode)
-            : load(entry.url, entry.controller.signal, decode);
+        .then(async () => {
+          const {signal} = entry.controller;
+          const decode = buffer => decoder.decode(buffer, signal);
+          const read = () => {
+            signal.throwIfAborted();
+            return entry.file ? readLocalPlateMesh(entry.file, signal, decode) : load(entry.url, signal, decode);
+          };
+          try { return await read(); }
+          catch (error) {
+            if (!(error instanceof PreviewWorkerUnavailable)) throw error;
+            return read();
+          }
         })
         .then(entry.resolve, entry.reject)
         .finally(() => { running--; pump(); });
