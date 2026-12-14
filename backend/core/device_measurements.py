@@ -11,7 +11,7 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_http_methods
 
 from .device_api_views import require_device_scope, _error, MAX_JSON_BYTES
-from .models import ConnectedDevice, DeviceWeightMeasurement, Spool, PrintedPart, Project, ReusableSpool, MakerTag, UserApiKey
+from .models import ConnectedDevice, DeviceWeighRequest, DeviceWeightMeasurement, Spool, PrintedPart, Project, ReusableSpool, MakerTag, UserApiKey
 from .radio_tag_identity import radio_tag_matches
 
 TARGETS = {"spool": Spool, "printed_part": PrintedPart, "project": Project}
@@ -250,6 +250,8 @@ def confirm_measurement(request):
     data, error = _parse_error(request)
     if error is not None:
         return error
+    if DeviceWeighRequest.objects.filter(owner=request.device_owner, measurement_request_id=data["request_id"]).exists():
+        return _weigh_error("app_confirmation_required", "Confirm this weighing in MakerVault.", 409)
     return _confirm(request.device_owner, request.device_key, data)
 
 

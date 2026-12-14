@@ -274,7 +274,7 @@ def pending_snapshot(request, device, now):
 
 
 @require_http_methods(["GET", "POST"])
-@require_device_scope("spools:weight")
+@require_device_scope("spools:weight", write_action=True)
 def device_detail(request, request_id):
     owner = request.device_owner
     if not _permissions(owner):
