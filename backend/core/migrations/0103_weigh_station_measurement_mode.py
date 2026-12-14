@@ -25,6 +25,11 @@ class Migration(migrations.Migration):
         ),
         migrations.AddField(
             model_name='deviceweightmeasurement',
+            name='source_device_id',
+            field=models.UUIDField(blank=True, null=True),
+        ),
+        migrations.AddField(
+            model_name='deviceweightmeasurement',
             name='source_device_name',
             field=models.CharField(blank=True, default='', max_length=120),
         ),

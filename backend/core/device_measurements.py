@@ -202,6 +202,7 @@ def measurement_row(record):
         "weighing_mode": record.weighing_mode,
         "source": "physical_measurement",
         "source_device_name": record.source_device_name or None,
+        "source_device_id": str(record.source_device_id) if record.source_device_id else None,
     }
 
 
@@ -314,7 +315,8 @@ def _confirm(owner, key, data, *, confirmed_by=None):
                 net_weight_g=data["gross_weight_g"] - data["tare_weight_g"],
                 updated_spool=data["update_inventory"], previous_spool_weight_g=prior,
                 weighing_mode=data["weighing_mode"], original_capacity_g=capacity,
-                source_device_name=device.name if device else fresh_key.name, confirmed_by=confirmed_by,
+                source_device_name=device.name if device else fresh_key.name,
+                source_device_id=device.pk if device else None, confirmed_by=confirmed_by,
             )
     except IntegrityError:
         # Concurrent requests from different keys can race the owner/UUID unique constraint.

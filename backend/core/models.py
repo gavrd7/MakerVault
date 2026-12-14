@@ -1836,6 +1836,7 @@ class DeviceWeightMeasurement(TimeStampedModel):
     recorded_at = models.DateTimeField(default=timezone.now)
     weighing_mode = models.CharField(max_length=16, default="gross", choices=[("gross", "Gross"), ("session_tared", "Session tared")])
     source_device_name = models.CharField(max_length=120, blank=True, default="")
+    source_device_id = models.UUIDField(null=True, blank=True)
     original_capacity_g = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     confirmed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                      related_name="confirmed_device_weights")
