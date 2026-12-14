@@ -109,10 +109,11 @@ try {
         const confirmation = page.waitForEvent("dialog").then(prompt => prompt.accept());
         await reset.click();
         await confirmation;
-        await page.getByText(/Your engine, printer and profiles are unchanged/).waitFor();
+        await page.getByText(/Your engine, printer and profiles are unchanged/).first().waitFor();
       };
       await deletePlate();
       assert.equal(await slice.isDisabled(), true, "reset does not leave the old model on the plate");
+      assert.equal(await page.getByRole("button", {name: "Save project (.3mf)", exact: true}).first().isDisabled(), true);
       await page.getByRole("button", { name: "Change profiles", exact: true }).click();
       for (const kind of ["printer", "filament", "process"]) {
         const count = `1 of 1 installed ${kind} profiles`;
@@ -137,7 +138,8 @@ try {
       assert.equal(await page.getByText(/1 model on the plate/).count(), 0);
       assert.equal(await version.inputValue(), engine_version);
       assert.equal(await setup.getByLabel("Printer", { exact: true }).inputValue(), "printer");
-      assert.equal(await setup.locator("select").filter({has: page.locator('option[value="process"]')}).inputValue(), "process");
+      assert.equal(await page.locator(".slicerSelectedProfiles select")
+        .filter({has: page.locator('option[value="process"]')}).inputValue(), "process");
       const nextEngine = page.locator(`input[name="slicer-engine"][value="${otherEngine}"]`);
       await nextEngine.locator("..").click();
       assert.equal(await nextEngine.isChecked(), true);
