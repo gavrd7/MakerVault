@@ -27,10 +27,10 @@ class BrowserWeighRequestTests(TestCase):
         perms = Permission.objects.filter(content_type__app_label="core", codename__in=("view_spool", "change_spool"))
         self.owner.user_permissions.add(*perms)
         self.other.user_permissions.add(*perms)
-        product = FilamentProduct.objects.create(owner=self.owner, name="Workshop PLA", material="PLA")
+        product = FilamentProduct.objects.create(name="Workshop PLA", material="PLA")
         self.spool = Spool.objects.create(owner=self.owner, spool_id="PLA-01", filament=product,
                                           initial_weight_g=1000, remaining_weight_g=800)
-        product2 = FilamentProduct.objects.create(owner=self.other, name="Private PETG", material="PETG")
+        product2 = FilamentProduct.objects.create(name="Private PETG", material="PETG")
         self.foreign_spool = Spool.objects.create(owner=self.other, spool_id="PETG-01", filament=product2)
         self.station, self.token = self.station_for(self.owner)
         self.browser = Client()
