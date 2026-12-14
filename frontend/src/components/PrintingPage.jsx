@@ -3,6 +3,7 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "rea
 import { apiFetch } from "../api";
 import PrintedPartsSection from "./PrintedPartsSection";
 import WeightHistory from "./WeightHistory";
+import WeighSpoolModal from "./WeighSpoolModal";
 import { printerIntent } from "./printerNavigation";
 import { isPrintableModelFile, printFileAccept, PRINT_MODEL_ACCEPT } from "./printFilePicker";
 import { PrinterCameraPreview, PrinterCameraSetupModal } from "./PrinterCameras";
@@ -888,6 +889,7 @@ function SpoolInventoryPage({ onOpenMakerTags, spools, filaments, locations, pri
   const [detailFilament, setDetailFilament] = useState(null);
   const [deleteSpool, setDeleteSpool] = useState(null);
   const [weightHistorySpool, setWeightHistorySpool] = useState(null);
+  const [weighSpool, setWeighSpool] = useState(null);
   const term = query.trim().toLowerCase();
   const rows = newestFirst(spools).filter(spool => !term || [
     spool.spool_id, spool.rfid_uid, spool.filament, spool.manufacturer, spool.material, spool.color_name, spool.location,
@@ -932,6 +934,7 @@ function SpoolInventoryPage({ onOpenMakerTags, spools, filaments, locations, pri
             <button type="button" onClick={() => onOpenMakerTags("spool", spool.id)}>MakerTags</button>
             <button type="button" onClick={() => setWeightHistorySpool(spool)}>Weight History</button>
             <button type="button" onClick={() => setDetailFilament(filaments.find(item => item.id === spool.filament_id) || null)}>Filament details</button>
+            {canChangeSpool && <button type="button" onClick={() => setWeighSpool(spool)}>Weigh spool</button>}
             {canChangeSpool && <button type="button" onClick={() => setEditSpool(spool)}>View / Edit</button>}
             {canChangeSpool && <button type="button" onClick={() => setManageSpool(spool)}>RFID / identity</button>}
             {canChangeSpool && <button type="button" onClick={() => setDryingSpool(spool)}>Drying</button>}
@@ -945,7 +948,8 @@ function SpoolInventoryPage({ onOpenMakerTags, spools, filaments, locations, pri
     {weightHistorySpool && <Modal title={"Weight History · " + weightHistorySpool.spool_id} onClose={() => setWeightHistorySpool(null)}><WeightHistory targetType="spool" targetId={weightHistorySpool.id} /></Modal>}
     {addOpen && <SpoolModal filaments={filaments} locations={locations} printers={printers} currency={currency} onClose={() => setAddOpen(false)} onSaved={async () => { setAddOpen(false); await onChanged(); }} />}
     {dryingSpool && <SpoolDryingModal spool={dryingSpool} onClose={() => setDryingSpool(null)} onSaved={async () => { setDryingSpool(null); await onChanged(); }} />}
-    {editSpool && <SpoolEditModal spool={editSpool} filaments={filaments} onClose={() => setEditSpool(null)} onSaved={async () => { setEditSpool(null); await onChanged(); }} />}
+    {weighSpool && <WeighSpoolModal spool={weighSpool} onClose={() => setWeighSpool(null)} onChanged={onChanged} />}
+    {editSpool && <SpoolEditModal spool={editSpool} filaments={filaments} onWeigh={() => { setWeighSpool(editSpool); setEditSpool(null); }} onClose={() => setEditSpool(null)} onSaved={async () => { setEditSpool(null); await onChanged(); }} />}
     {manageSpool && <SpoolIdentityModal spool={manageSpool} onClose={() => setManageSpool(null)} onSaved={async () => { setManageSpool(null); await onChanged(); }} />}
     {detailFilament && <FilamentDetailsModal
       filament={detailFilament}
@@ -998,7 +1002,7 @@ function SpoolDryingModal({ spool, onClose, onSaved }) {
 }
 
 
-function SpoolEditModal({ spool, filaments, onClose, onSaved }) {
+function SpoolEditModal({ spool, filaments, onClose, onSaved, onWeigh }) {
   const [form, setForm] = useState({
     filament_id: spool.filament_id || "",
     status: spool.status || "sealed",
@@ -1035,7 +1039,7 @@ function SpoolEditModal({ spool, filaments, onClose, onSaved }) {
       <div className="full"><strong>Remaining weight:</strong> {spool.remaining_weight_g ?? "—"} g</div>
       <div className="full"><strong>Purchase cost:</strong> {spool.purchase_cost ?? "—"} {spool.currency || ""}</div>
       <div className="full"><strong>Notes:</strong> {spool.notes || "No notes recorded."}</div>
-      <div className="formActions full"><button type="button" onClick={onClose}>Close</button><button type="button" className="primary" onClick={() => setEditing(true)}>Edit spool</button></div>
+      <div className="formActions full"><button type="button" onClick={onClose}>Close</button>{onWeigh && <button type="button" onClick={onWeigh}>Weigh spool</button>}<button type="button" className="primary" onClick={() => setEditing(true)}>Edit spool</button></div>
     </div> : <form className="formGrid" onSubmit={save}>
       <fieldset className="spoolEditFields">
       {error && <div className="formError full">{error}</div>}
