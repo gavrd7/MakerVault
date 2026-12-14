@@ -42,7 +42,7 @@ export default function SlicerToolpath3D({
     if (!mountPoint) return undefined;
     let renderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     } catch {
       setUnavailable(true);
       return undefined;
@@ -52,7 +52,6 @@ export default function SlicerToolpath3D({
     const mobilePreview = window.matchMedia?.("(max-width: 700px)")?.matches;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobilePreview ? 1.25 : 1.5));
     renderer.localClippingEnabled = true;
-    renderer.setClearColor(0x111b27);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.domElement.setAttribute("aria-label", "Rotatable sampled 3D extrusion paths");
     renderer.domElement.style.width = "100%";
@@ -60,7 +59,7 @@ export default function SlicerToolpath3D({
     renderer.domElement.style.display = "block";
     mountPoint.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x111b27);
+    // The CSS canvas surface follows the theme; paths and materials stay true to the preview.
     // Ambient-only lighting flattens the small ridges and support contacts.
     // Balanced directional and hemispheric light makes individual beads legible
     // without changing native G-code geometry or its feature colours.

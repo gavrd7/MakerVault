@@ -8,6 +8,7 @@ import BackupRestorePanel from "./BackupRestorePanel";
 import HttpsCertificatePanel from "./HttpsCertificatePanel";
 import ApiKeysPanel from "./ApiKeysPanel";
 import NotificationsPanel from "./NotificationsPanel";
+import AppearancePanel from "./AppearancePanel";
 import ConnectedDevicesPanel from "./ConnectedDevicesPanel";
 import CrealityMaterialDatabaseSettings from "./CrealityMaterialDatabaseSettings";
 import {GitHubTokenSettings} from "./GitHubTokenSettings";
@@ -97,7 +98,7 @@ function AccountSettingsFrame({ src, title }) {
   return <iframe className="settingsAccountFrame" title={title} src={src} style={{ height }} onLoad={frameLoaded} />;
 }
 
-export default function SettingsPage({ config, onBackupStarted, onOpenPrinterConnections }) {
+export default function SettingsPage({ appearance, config, onBackupStarted, onOpenPrinterConnections }) {
   const [settings, setSettings] = useState(null);
   const [form, setForm] = useState(null);
   const [integrations, setIntegrations] = useState([]);
@@ -351,6 +352,8 @@ export default function SettingsPage({ config, onBackupStarted, onOpenPrinterCon
       <div className="settingsStatus">
         {activeTab === "account"
           ? <span className="status-pill status-on">Personal account</span>
+          : activeTab === "appearance"
+            ? <span className="status-pill status-on">Personal appearance</span>
           : activeTab === "security"
             ? <span className="status-pill status-on">Instance security</span>
           : activeTab === "library"
@@ -368,6 +371,9 @@ export default function SettingsPage({ config, onBackupStarted, onOpenPrinterCon
     <div className="settingsTabs" role="tablist" aria-label="Settings sections">
       <button type="button" role="tab" aria-selected={activeTab === "account"} className={activeTab === "account" ? "active" : ""} onClick={() => setActiveTab("account")}>
         <strong>User Account</strong><small>Email, password, MFA, sign-in methods and sessions</small>
+      </button>
+      <button type="button" role="tab" id="settings-appearance-tab" aria-controls={activeTab === "appearance" ? "settings-appearance-panel" : undefined} aria-selected={activeTab === "appearance"} className={activeTab === "appearance" ? "active" : ""} onClick={() => setActiveTab("appearance")}>
+        <strong>Appearance</strong><small>Preview and choose a colour mode and palette</small>
       </button>
       {config?.is_superuser && <button type="button" role="tab" aria-selected={activeTab === "security"} className={activeTab === "security" ? "active" : ""} onClick={() => setActiveTab("security")}>
         <strong>Security</strong><small>Identity providers and server-wide authentication</small>
@@ -433,7 +439,7 @@ export default function SettingsPage({ config, onBackupStarted, onOpenPrinterCon
 
     {activeTab === "account" && <section className="panel settingsPanel">
       <div className="panelHead"><div><h3>User Account</h3><p>Manage your email, password, two-factor authentication and connected accounts without leaving Settings.</p></div></div>
-      <div className="settingsAccountLinks settingsAccountSelector" role="group" aria-label="User account options" style={{ padding: "14px 20px", boxSizing: "border-box" }}>
+      <div className="settingsAccountLinks settingsAccountSelector" role="group" aria-label="User account options">
         {[
           ["Email addresses", "/accounts/email/"],
           ["Change password", "/accounts/password/change/"],
@@ -447,6 +453,7 @@ export default function SettingsPage({ config, onBackupStarted, onOpenPrinterCon
       {accountRoute === "/accounts/3rdparty/" && <div className="settingsCallout"><strong>Connected accounts</strong><p>Any external identities linked to your MakerVault login will appear below. If none are linked, you can keep using your local password. Available connection options depend on configured identity providers.</p></div>}
       {accountRoute === "notifications" ? <NotificationsPanel /> : accountRoute === "api-keys" ? <ApiKeysPanel /> : accountRoute === "connected-devices" ? <ConnectedDevicesPanel /> : <AccountSettingsFrame key={accountRoute} src={accountRoute} title="Account preferences" />}
     </section>}
+    {activeTab === "appearance" && <AppearancePanel appearance={appearance} />}
     {activeTab === "security" && config?.is_superuser && <section className="panel settingsPanel">
       <div className="panelHead"><div><h3>Security</h3><p>Server-wide authentication and identity-provider administration.</p></div></div>
       <div className="settingsAccountLinks settingsAccountSelector" role="group" aria-label="Security options">

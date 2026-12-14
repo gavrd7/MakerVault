@@ -148,15 +148,16 @@ export default function HttpsCertificatePanel() {
       </article>
     </div>
 
-    <div className="settingsSubgrid httpsGenerateGrid">
-      <label>
-        <span>Certificate names / addresses</span>
-        <input value={hosts} onChange={event => setHosts(event.target.value)} placeholder="192.168.1.50,makervault.local" />
-        <small>Comma-separated IPv4 addresses or DNS names. localhost and 127.0.0.1 are added automatically.</small>
-      </label>
-      <div className="httpsCurrentAddress">
+    <div className="httpsGenerateGrid">
+      <div className="httpsCertificateField">
+        <label htmlFor="https-certificate-addresses">Certificate names / addresses</label>
+        <input id="https-certificate-addresses" value={hosts} onChange={event => setHosts(event.target.value)}
+          placeholder="192.168.1.50,makervault.local" aria-describedby="https-certificate-addresses-help" />
+        <small id="https-certificate-addresses-help">Comma-separated IPv4 addresses or DNS names. localhost and 127.0.0.1 are added automatically.</small>
+      </div>
+      <div className="httpsCertificateField">
         <span>Current browser host</span>
-        <strong>{state.current_host || "Unknown"}</strong>
+        <div className="httpsCurrentAddress">{state.current_host || "Unknown"}</div>
         <small>Native HTTPS port: {state.https_port || 8443}</small>
       </div>
     </div>

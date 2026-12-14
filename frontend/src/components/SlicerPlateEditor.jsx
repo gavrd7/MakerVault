@@ -1723,7 +1723,7 @@ export default function SlicerPlateEditor({
     let disposed = false;
     let renderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     } catch {
       setError("WebGL is unavailable on this device; object controls remain accessible.");
       return undefined;
@@ -1758,7 +1758,7 @@ export default function SlicerPlateEditor({
       towerCore.position.z=5;
       towerProxy.updateMatrixWorld(true);
     };
-    scene.background = new THREE.Color("#0f1720");
+    // Let the themed canvas surface show through without rebuilding the scene.
     scene.add(new THREE.HemisphereLight(0xffffff, 0x26384b, 2.6));
     const sun = new THREE.DirectionalLight(0xffffff, 2.2);
     sun.position.set(100, -120, 260);

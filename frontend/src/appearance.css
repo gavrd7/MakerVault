@@ -1,0 +1,214 @@
+/* Low-specificity default: unstyled links follow the workspace palette, but
+   link-buttons and purpose-specific link colours keep their own roles. */
+:where(html[data-mv-palette]:is([data-mv-resolved="light"],:not([data-mv-palette="original"]))) :where(a:any-link) {
+  color: var(--mv-ui-accent, revert);
+}
+
+html:is(
+  [data-mv-resolved="light"], [data-mv-palette="ocean"], [data-mv-palette="plum"], [data-mv-palette="forest"],
+  [data-mv-palette="ember"], [data-mv-palette="graphite"], [data-mv-palette="midnight"]
+) {
+  background: var(--mv-workspace-background);
+
+  & body { background: var(--mv-workspace-background); }
+  color: var(--mv-ui-title);
+  & :is(.hero, .settingsHero, .printingHero, .metricCard, .appearancePreview) {
+    background: var(--mv-workspace-panel);
+  }
+  & .shell > main > header h1,
+  & :is(.hero, .settingsHero, .printingHero) h2,
+  & .metricCard strong {
+    color: var(--mv-workspace-title);
+  }
+  & .shell > main > header p,
+  & :is(.hero, .settingsHero, .printingHero) p,
+  & .metricCard :is(span, small) {
+    color: var(--mv-workspace-muted);
+  }
+  & .shell :is(.eyebrow, .settingsEyebrow) {
+    color: var(--mv-ui-accent, var(--mv-accent-focus));
+  }
+  /* The active state is a filled button, not a one-sided stripe.
+     Keyboard focus remains distinct from selection. */
+  & .shell > aside nav button.active,
+  & .settingsTabs button[aria-selected="true"] {
+    border-color: transparent;
+    background: var(--mv-workspace-panel);
+    color: var(--mv-workspace-title);
+    box-shadow: inset 0 0 0 1px var(--mv-ui-accent, var(--mv-accent-focus));
+  }
+  & .settingsTabs button[aria-selected="true"] small {
+    color: var(--mv-workspace-muted);
+  }
+  & .settingsAccountSelector button.active {
+    background: var(--mv-ui-hover);
+    border-color: var(--mv-ui-accent);
+    color: var(--mv-ui-title);
+  }
+  & .shell :is(input[type="checkbox"],input[type="radio"]),
+  & .modal :is(input[type="checkbox"],input[type="radio"]) {
+    accent-color: var(--mv-ui-accent);
+  }
+  & :is(.globalSearchInputWrap,.searchHeroInput):focus-within {
+    border-color: var(--mv-ui-accent);
+    box-shadow: var(--mv-ui-focus-shadow);
+  }
+  & .ag-styled-root, & .ag-popup {
+    --ag-background-color: var(--mv-ui-panel);
+    --ag-foreground-color: var(--mv-ui-title);
+    --ag-data-color: var(--mv-ui-title);
+    --ag-header-background-color: var(--mv-ui-inset);
+    --ag-header-text-color: var(--mv-ui-title);
+    --ag-chrome-background-color: var(--mv-ui-inset);
+    --ag-control-panel-background-color: var(--mv-ui-inset);
+    --ag-dialog-background-color: var(--mv-ui-panel);
+    --ag-menu-background-color: var(--mv-ui-panel);
+    --ag-border-color: var(--mv-ui-border);
+    --ag-input-border: 1px solid var(--mv-ui-control-border);
+    --ag-odd-row-background-color: var(--mv-ui-inset);
+    --ag-row-hover-color: var(--mv-ui-hover);
+    --ag-accent-color: var(--mv-ui-accent);
+  }
+  & :is(.shell, .modal) :is(button, a, input, select, textarea):focus-visible {
+    outline: 2px solid var(--mv-ui-accent, var(--mv-accent-focus));
+    outline-offset: 2px;
+  }
+}
+
+.appearanceForm {
+  padding: 16px 20px 20px;
+  display: grid;
+  gap: 12px;
+  max-width: 520px;
+}
+.appearancePreviewHelp { margin: 0; line-height: 1.5; }
+.appearancePreview {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  background: var(--mv-accent-surface);
+  border: 1px solid var(--mv-ui-border,#344052);
+  border-radius: 10px;
+}
+.appearancePreviewAction, .appearancePreviewFocus {
+  padding: 7px 10px;
+  border-radius: 8px;
+}
+.appearancePreviewAction {
+  color: var(--mv-accent-ink);
+  background: var(--mv-ui-action, var(--mv-accent-action));
+  border: 1px solid var(--mv-ui-accent, var(--mv-accent-focus));
+}
+.appearancePreviewFocus {
+  outline: 2px solid var(--mv-ui-accent, var(--mv-accent-focus));
+  outline-offset: -2px;
+}
+
+
+@media (forced-colors: active) {
+  .appearancePreviewFocus { outline-color: Highlight; }
+  .appearancePreviewAction { border-color: ButtonText; }
+}
+
+/* Populated surfaces and status labels must use readable pairs, not dark
+   defaults underneath light-mode text. Status and data colours stay distinct. */
+html[data-mv-resolved="light"] {
+  --mv-light-good-ink: #145436;
+  --mv-light-good-surface: #e3f3e9;
+  --mv-light-good-border: #8ebba0;
+  --mv-light-warning-ink: #6a460c;
+  --mv-light-warning-surface: #fff2d7;
+  --mv-light-warning-border: #c3a66e;
+  --mv-light-danger-ink: #862c39;
+  --mv-light-danger-surface: #fbe9eb;
+  --mv-light-danger-border: #cf9da4;
+
+  & .account-button:not(.primary,.danger,.selected) {
+    background: var(--mv-button-surface);
+    border-color: var(--mv-button-border);
+    color: var(--mv-ui-title);
+  }
+  & .account-button:not(.primary,.danger,.selected):hover { background: var(--mv-button-hover); }
+  & :is(.badge,.status-pill,.deviceStateBadge) {
+    background: var(--mv-ui-control);
+    color: var(--mv-ui-title);
+    border-color: var(--mv-ui-control-border);
+  }
+  & .badge.badge-accent {
+    background: var(--mv-ui-hover);
+    color: var(--mv-ui-accent);
+    border-color: var(--mv-ui-accent);
+  }
+  & :is(.badge.badge-good,.status-pill.status-on,.deviceStateBadge.online,
+        .httpsSetupStep.complete,.httpsSetupStep.complete .httpsStepNumber) {
+    background: var(--mv-light-good-surface);
+    border-color: var(--mv-light-good-border);
+    color: var(--mv-light-good-ink);
+  }
+  & :is(.badge.badge-warning,.deviceWizardRequirement) {
+    background: var(--mv-light-warning-surface);
+    border-color: var(--mv-light-warning-border);
+    color: var(--mv-light-warning-ink);
+  }
+  & .projectCompleteButton {
+    background: #c5e8d3;
+    border-color: #3e7755;
+    color: var(--mv-light-good-ink);
+  }
+  & .projectCompleteButton:hover { background: #b0dec3; }
+  & .deviceWizardRequirement p { color: var(--mv-light-warning-ink); }
+  & :is(.badge.badge-danger) {
+    background: var(--mv-light-danger-surface);
+    border-color: var(--mv-light-danger-border);
+    color: var(--mv-light-danger-ink);
+  }
+  & :is(.deviceDeleteButton,.printerJobControlCancel) {
+    color: var(--mv-light-danger-ink);
+    border-color: var(--mv-light-danger-border);
+  }
+  & :is(.catalogueCoverageCard,.cataloguePanel > .panelHead) {
+    background: var(--mv-ui-inset);
+  }
+  & :is(.componentArtwork,.detailPane .boardHeroImage .boardImage-large) {
+    background: var(--mv-ui-inset);
+    color: var(--mv-ui-accent);
+  }
+  & .filamentNoImage .printingSwatch { border-color: var(--mv-ui-border); }
+  & .devicePermissionGroup legend { color: var(--mv-ui-title); }
+  & .deviceWizardProgressItem.done { color: var(--mv-light-good-ink); }
+  & :is(.dashboardLiveProgressLabel,.coverageMeter span) { color: var(--mv-ui-accent); }
+  & .dashboardLiveProgress span { background: var(--mv-ui-accent); }
+  & .dashboardLivePrinter:is(.dashboardLivePrinter-idle,.dashboardLivePrinter-complete) .dashboardLiveProgress span {
+    background: var(--mv-light-good-ink);
+  }
+  & .dashboardLivePrinter:is(.dashboardLivePrinter-error,.dashboardLivePrinter-failed) .dashboardLiveProgress span {
+    background: var(--mv-light-danger-ink);
+  }
+  & :is(.slicerPlateCanvasColumn,.slicerPlateCanvas,.slicerToolpath3DCanvas,.slicerPlateControlsGroup) {
+    background: var(--mv-ui-inset);
+    border-color: var(--mv-ui-border);
+  }
+  & :is(.slicerPlateSectionControl,.slicerPlateSectionControl .slicerSectionValue) {
+    background: var(--mv-ui-panel);
+    border-color: var(--mv-ui-border);
+    color: var(--mv-ui-title);
+  }
+}
+
+/* The vertical sidebar has room for icons; the swipe navigation stays text-only. */
+.sidebarNavIcon { display: none; }
+@media (min-width: 901px) {
+  .mobileNavOverflow nav > .sidebarNavItem {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .mobileNavOverflow nav > .sidebarNavItem > .sidebarNavIcon {
+    display: block;
+    flex: 0 0 18px;
+    color: var(--mv-ui-muted,#aeb8c7);
+  }
+  .mobileNavOverflow nav > .sidebarNavItem.active > .sidebarNavIcon {
+    color: var(--mv-ui-accent,#ac9bff);
+  }
+}

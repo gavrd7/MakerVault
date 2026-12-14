@@ -11,12 +11,15 @@ from django.core.cache import cache
 from django.db import connection
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import render
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
+from .appearance import user_appearance
 from .models import FileAsset, InventoryItem, Project
 
 logger = logging.getLogger(__name__)
 
 
+@never_cache
 @ensure_csrf_cookie
 def app_shell(request):
     from .first_run import needs_setup
@@ -25,7 +28,7 @@ def app_shell(request):
         return redirect("initial-setup")
     if not request.user.is_authenticated:
         return redirect_to_login(request.get_full_path())
-    return render(request, "core/app.html")
+    return render(request, "core/app.html", {"appearance": user_appearance(request.user)})
 
 
 @login_required
