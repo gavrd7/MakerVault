@@ -150,6 +150,10 @@ class SliceJobApiTests(TestCase):
         self.assertEqual(uploaded.status_code, 201, uploaded.content)
         asset = FileAsset.objects.get(pk=uploaded.json()["asset_id"])
         self.assertTrue(asset.metadata["slicer_temporary"])
+        import hashlib
+        self.assertEqual(asset.sha256, hashlib.sha256(stl).hexdigest())
+        with asset.file.open("rb") as stored:
+            self.assertEqual(stored.read(), stl)
         listed = self.client.get("/api/files/")
         self.assertNotIn(str(asset.pk), str(listed.json()))
         job = self.post({**self.payload, "input_asset_id": str(asset.pk)})
@@ -896,6 +900,60 @@ class SliceJobApiTests(TestCase):
             self.assertTrue(result.json()["preview_enabled"])
             self.assertFalse(result.json()["worker_configured"])
             self.assertFalse(result.json()["deployment_enabled"])
+
+    def test_engine_summary_verifies_health_without_loading_engine_details(self):
+        from unittest.mock import patch
+
+        self.client.force_login(self.owner)
+        with patch.dict("os.environ", {"MAKERVAULT_SLICER_WORKER_URL": "http://worker:8088"}), patch(
+            "core.slicer_api.verified_installation",
+            return_value={"anycubicslicernext": {"version": "2.0.0.7"}},
+        ) as verify, patch("core.slicer_api.engine_catalogue") as catalogue:
+            response = self.client.get("/api/printing/slicer/engines/?summary=1")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {
+            "worker_configured": True,
+            "worker_status": "ready",
+            "can_verify_profiles": False,
+            "deployment_enabled": True,
+            "preview_enabled": False,
+        })
+        verify.assert_called_once()
+        catalogue.assert_not_called()
+
+    def test_cura_and_anycubic_installer_reads_can_overlap(self):
+        from threading import Event
+        from unittest.mock import patch
+
+        self.client.force_login(self.owner)
+        self.owner.is_superuser = True
+        self.owner.save(update_fields=["is_superuser"])
+        cura_entered = Event()
+        anycubic_entered = Event()
+
+        def cura_inventory():
+            cura_entered.set()
+            self.assertTrue(anycubic_entered.wait(3))
+            return [{"version": "5.14.1", "status": "baseline_qualified"}], "5.14.1"
+
+        def installer_status(method, path):
+            self.assertEqual((method, path), ("GET", "/status"))
+            self.assertTrue(cura_entered.wait(3))
+            anycubic_entered.set()
+            return {}
+
+        with patch("core.slicer_api.verified_installation", return_value={
+            "anycubicslicernext": {"version": "2.0.0.7"},
+        }), patch("core.slicer_cura_preview_contract.cura_workbench_enabled", return_value=True), patch(
+            "core.slicer_cura_catalogue_api.cura_runtime_inventory", side_effect=cura_inventory,
+        ), patch("core.slicer_engine_installer_client.installer_request", side_effect=installer_status) as status:
+            response = self.client.get("/api/printing/slicer/engines/")
+        self.assertEqual(response.status_code, 200)
+        rows = {row["key"]: row for row in response.json()["engines"]}
+        self.assertEqual(rows["cura"]["cura_selected_version"], "5.14.1")
+        self.assertTrue(rows["anycubicslicernext"]["available"])
+        self.assertFalse(rows["anycubicslicernext"]["native_3mf_reviewed"])
+        status.assert_called_once()
 
     def test_slicer_reports_signed_cura_inventory_without_generic_worker_admission(self):
         from unittest.mock import patch

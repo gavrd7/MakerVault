@@ -579,14 +579,15 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
   const [workspaceEpoch, setWorkspaceEpoch] = useState(0);
   const resetSlicerWorkspace = () => {
     if (busy || loading || !canPrepare) return;
-    // Reset only the unsaved workspace. Existing jobs, saved profiles, printer
-    // records, STL files and installed engines belong to persistent storage.
+    // Start a clean plate without changing the current slicer setup or view.
+    // Keep the exact engine/version and profile IDs together: the catalogue
+    // and cached native bed information are scoped to those selections.
     const hasWork = projectPlates.some(plate =>
       plate.objects.length || (plate.volumes || []).length) ||
       Object.keys(processOverrides).length > 0 || flushSettings !== null ||
       slotFilamentProfiles.length > 0 || prusaNativeTools !== null;
     if (hasWork && !window.confirm(
-      "Start a new empty slicer project? Unsaved models, volumes and settings in this workspace will be discarded. Saved drafts, files and profiles are not deleted.")) return;
+      "Start a new empty slicer project? Unsaved models, volumes and plate edits will be discarded. The selected engine, printer and profiles will stay the same. Saved drafts and files are not deleted.")) return;
     plateLocalAssets.forEach(asset => {
       if (asset.url?.startsWith("blob:")) URL.revokeObjectURL(asset.url);
     });
@@ -594,7 +595,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     setProjectPlates([{id:"plate-1",name:"Plate 1",objects:[],volumes:[]}]);
     setActivePlateId("plate-1");
     setProjectName("MakerVault project");
-    setForm({...initialForm});
+    setForm(current => ({ ...current, input_asset_id: "" }));
     setProcessOverrides({});
     setFlushSettings(null);
     setSlotFilamentProfiles([]);
@@ -604,15 +605,10 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     setWorkspaceEpoch(epoch => epoch + 1);
     refreshPlateValidation(epoch => epoch + 1);
     manuallyColouredModels.current.clear();
-    manuallyChosenProfiles.current.clear();
-    setProfileSuggestions({});
-    setNativePlate(null);
-    setMaterialProfileMatches(null);
     setProfileModal("");
     setShowDrafts(false);
     openedCuraDraft.current = null;
     setOpenedCuraProject(null);
-    setCuraRecipe(null);
     setCuraTowers({});
     setCuraStandby({});
     setCuraModelTools({});
@@ -631,8 +627,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     setPreviewJobId(null);
     awaitingSlicePreviewRef.current = null;
     setError("");
-    setNotice("New empty slicer project. Saved drafts, files and profiles are unchanged.");
-    setEditorOpen(true);
+    setNotice("New empty slicer project. Your engine, printer and profiles are unchanged.");
   };
 
   const update = (name, value) => {
@@ -949,27 +944,40 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     setLoading(true);
     setError("");
     try {
-      const [catalogue, existing, native] = await Promise.all([
-        apiFetch("/api/printing/slicer/engines/"),
-        apiFetch("/api/printing/slicer/jobs/"),
-        apiFetch("/api/printing/slicer/profiles/"),
-      ]);
-      setEngines(catalogue.engines || []);
-      setCanVerifyProfiles(catalogue.can_verify_profiles === true);
-      setJobs(existing.jobs || []);
-      setWorkerConfigured(catalogue.worker_configured === true);
-      setWorkerDeploymentEnabled(catalogue.deployment_enabled === true);
-      setMayCancel(existing.can_cancel === true);
-      setMayDeleteDraft(existing.can_delete === true);
-      setProfiles(native.profiles || []);
-      setForm(current => {
-        if (current.printer_id || !printers.length) return current;
-        const last = (existing.jobs || []).find(job => printers.some(p => String(p.id) === String(job.printer?.id)));
-        const found = printers.find(p => String(p.id) === String(last?.printer?.id))
-          || (printers.filter(p => p.is_active !== false).length === 1 ? printers.find(p => p.is_active !== false) : null);
-        if (!found) return current;
-        return { ...current, printer_id: String(found.id), nozzle_mm: String(found.nozzle_mm || "0.4") };
+      // Publish independent results when they arrive. A slow drafts or
+      // profile response must not keep the verified engine list blank.
+      const catalogueRequest = apiFetch("/api/printing/slicer/engines/").then(catalogue => {
+        setEngines(catalogue.engines || []);
+        setCanVerifyProfiles(catalogue.can_verify_profiles === true);
+        setWorkerConfigured(catalogue.worker_configured === true);
+        setWorkerDeploymentEnabled(catalogue.deployment_enabled === true);
+        return catalogue;
       });
+      const jobsRequest = apiFetch("/api/printing/slicer/jobs/").then(existing => {
+        setJobs(existing.jobs || []);
+        setMayCancel(existing.can_cancel === true);
+        setMayDeleteDraft(existing.can_delete === true);
+        setForm(current => {
+          if (current.printer_id || !printers.length) return current;
+          const last = (existing.jobs || []).find(job => printers.some(p => String(p.id) === String(job.printer?.id)));
+          const found = printers.find(p => String(p.id) === String(last?.printer?.id))
+            || (printers.filter(p => p.is_active !== false).length === 1 ? printers.find(p => p.is_active !== false) : null);
+          if (!found) return current;
+          return { ...current, printer_id: String(found.id), nozzle_mm: String(found.nozzle_mm || "0.4") };
+        });
+      });
+      const profilesRequest = apiFetch("/api/printing/slicer/profiles/").then(native => {
+        setProfiles(native.profiles || []);
+        return native;
+      });
+      const [catalogueResult, nativeResult, jobsResult] = await Promise.allSettled([
+        catalogueRequest, profilesRequest, jobsRequest,
+      ]);
+      // Do not fall back to a profile version unless worker availability
+      // was actually checked.
+      if (catalogueResult.status === "rejected") throw catalogueResult.reason;
+      const catalogue = catalogueResult.value;
+      const native = nativeResult.status === "fulfilled" ? nativeResult.value : {};
       setForm(current => {
         if (current.engine_version) return current;
         const engine = (catalogue.engines || []).find(item => item.key === current.engine);
@@ -979,6 +987,8 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         const version = installedVersion || availableProfile?.engine_version;
         return version ? { ...current, engine_version: version } : current;
       });
+      if (nativeResult.status === "rejected") throw nativeResult.reason;
+      if (jobsResult.status === "rejected") throw jobsResult.reason;
     } catch (err) {
       setError(err.message || "Could not load slicing drafts.");
     } finally {
@@ -3004,6 +3014,10 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
                 issues.map(item => "• " + item.label + " (" + item.status.replaceAll("_"," ") + ")").join("\n") +
                 "\n\nYour edits will be preserved. Switch engines anyway?"
               )) return;
+              if (key !== form.engine) {
+                setCuraRecipe(null);
+                setCuraSecondFilament("");
+              }
               manuallyChosenProfiles.current.clear();
               setFlushSettings(null);
               setSlotFilamentProfiles([]);
