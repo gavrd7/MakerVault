@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.test import TestCase
@@ -6,6 +8,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from core.storage_usage import StorageQuotaExceeded, ensure_storage_capacity, storage_summary
 from core.models import (
     BoardModel,
+    DeviceWeightMeasurement,
     FileAsset,
     InventoryItem,
     Model3D,
@@ -354,6 +357,11 @@ class AdministratorUserManagementTests(TestCase):
         self.assertTrue(self.admin.is_active)
 
     def test_purge_requires_exact_username_and_preserves_account(self):
+        reading = DeviceWeightMeasurement.objects.create(
+            owner=self.member, target_type="project", target_id=self.project.pk,
+            request_id=uuid4(), gross_weight_g=100, tare_weight_g=0, net_weight_g=100,
+            source_device_name="Private station",
+        )
         rejected = self.client.post(
             f"/api/settings/users/{self.member.pk}/purge/",
             data={"confirm": "wrong"},
@@ -371,6 +379,7 @@ class AdministratorUserManagementTests(TestCase):
         self.assertEqual(purged.status_code, 200, purged.content)
         self.assertTrue(get_user_model().objects.filter(pk=self.member.pk).exists())
         self.assertFalse(Project.objects.filter(owner=self.member).exists())
+        self.assertFalse(DeviceWeightMeasurement.objects.filter(pk=reading.pk).exists())
         self.assertFalse(ProjectTemplate.objects.filter(pk=self.template.pk).exists())
         self.assertTrue(ProjectTemplate.objects.filter(pk=self.admin_template.pk).exists())
         self.assertEqual(purged.json()["result"]["counts_removed"]["project_templates"], 1)
