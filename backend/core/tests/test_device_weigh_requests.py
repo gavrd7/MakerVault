@@ -1,11 +1,14 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from decimal import Decimal
+from threading import Barrier
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.core.cache import cache
-from django.test import Client, TestCase, override_settings
+from django.db import close_old_connections
+from django.test import Client, TestCase, TransactionTestCase, override_settings, skipUnlessDBFeature
 from django.utils import timezone
 
 from core.device_api_keys import generate_token
@@ -17,8 +20,7 @@ PENDING = "/api/device/v1/pending-work/"
 DEVICE = "/api/device/v1/weigh-requests/"
 
 
-@override_settings(DEBUG=True, CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}})
-class BrowserWeighRequestTests(TestCase):
+class BrowserWeighRequestFixture:
     def setUp(self):
         cache.clear()
         users = get_user_model().objects
@@ -74,6 +76,13 @@ class BrowserWeighRequestTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content)
         return response.json()["request"]
 
+
+
+TEST_CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+
+
+@override_settings(DEBUG=True, CACHES=TEST_CACHE)
+class BrowserWeighRequestTests(BrowserWeighRequestFixture, TestCase):
     def test_app_weighs_untagged_spool_with_one_confirmed_history_row(self):
         self.assertFalse(self.spool.rfid_uid)
         self.assertEqual(self.begin().status_code, 201)
@@ -205,3 +214,31 @@ class BrowserWeighRequestTests(TestCase):
         self.assertEqual(self.poll(token).json(), {"registration": None, "ndef_write": None,
                                                   "lookup": None, "operation": None})
         self.assertEqual(self.begin(device_id=str(terminal.pk), request_id=str(uuid4())).status_code, 409)
+
+
+@override_settings(DEBUG=True, CACHES=TEST_CACHE)
+class ConcurrentWeighRequestTests(BrowserWeighRequestFixture, TransactionTestCase):
+    @skipUnlessDBFeature("has_select_for_update")
+    def test_two_browser_confirmations_create_one_measurement(self):
+        reading = self.ready()
+        barrier = Barrier(2)
+
+        def confirm():
+            close_old_connections()
+            try:
+                browser = Client()
+                browser.force_login(get_user_model().objects.get(pk=self.owner.pk))
+                barrier.wait(timeout=10)
+                response = self.post(APP + self.id + "/", {"action": "confirm", "preview_id": reading["preview_id"]},
+                                     client=browser)
+                return response.status_code, response.json()
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: confirm(), range(2)))
+        self.assertEqual(sorted(code for code, _ in results), [200, 201], results)
+        self.assertEqual({data["request"]["measurement"]["measurement_id"] for _, data in results},
+                         {str(DeviceWeightMeasurement.objects.get().pk)})
+        self.spool.refresh_from_db()
+        self.assertEqual(self.spool.remaining_weight_g, 560)
