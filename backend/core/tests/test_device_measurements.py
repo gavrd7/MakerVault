@@ -6,7 +6,7 @@ from django.contrib.auth.models import Permission
 from django.test import TestCase, override_settings
 
 from core.device_api_keys import generate_token
-from core.models import DeviceWeightMeasurement, Project, UserApiKey, FilamentProduct, Spool, ReusableSpoolDesign, ReusableSpool, MakerTag
+from core.models import ConnectedDevice, DeviceWeightMeasurement, Project, UserApiKey, FilamentProduct, Spool, ReusableSpoolDesign, ReusableSpool, MakerTag
 
 
 # These legacy behavioural tests use Django's non-TLS test client;
@@ -172,7 +172,9 @@ class DeviceMeasurementTests(TestCase):
         self.owner.user_permissions.add(Permission.objects.get(content_type__app_label="core", codename="change_spool"))
         data = self.payload(target_type="spool", target_id=str(spool.pk),
                             gross_weight_g="520.00", tare_weight_g="160.00", update_inventory=True)
-        self.assertEqual(self.post("confirm", data).status_code, 409)
+        rejected = self.post("preview", data)
+        self.assertEqual(rejected.status_code, 409)
+        self.assertEqual(rejected.json()["code"], "tare_mismatch")
         spool.refresh_from_db()
         self.assertEqual(spool.remaining_weight_g, Decimal("400.00"))
         self.assertFalse(DeviceWeightMeasurement.objects.filter(target_id=spool.pk).exists())
@@ -244,3 +246,73 @@ class DeviceMeasurementTests(TestCase):
                                     HTTP_AUTHORIZATION="Bearer " + issued.plaintext)
         self.assertEqual(response.status_code, 409, response.content)
         self.assertEqual(DeviceWeightMeasurement.objects.count(), 0)
+
+    def _scale_spool(self, **fields):
+        self.owner.user_permissions.add(*Permission.objects.filter(
+            content_type__app_label="core", codename__in=["view_spool", "change_spool"]))
+        filament = FilamentProduct.objects.create(name="Workshop PLA", material="PLA",
+            color_name="Slate", color_hex="#654321", nominal_weight_g=1000, empty_spool_weight_g=224)
+        return Spool.objects.create(owner=self.owner, spool_id="SPL-SCALE", filament=filament,
+                                    remaining_weight_g=620, **fields)
+
+    def test_catalogue_tare_and_metadata_percent_and_history(self):
+        spool = self._scale_spool(rfid_uid_secondary="A1B2C3D4")
+        ConnectedDevice.objects.create(owner=self.owner, name="Bench scale", api_key=self.key,
+                                       device_uid="scale-one", device_type="filament_scale")
+        identity = self.client.post("/api/device/v1/spools/identify/", {"kind": "nfc", "uid": "A1:B2:C3:D4"},
+                                    content_type="application/json", HTTP_AUTHORIZATION="Bearer " + self.token)
+        info = identity.json()["spool"]
+        self.assertEqual(info["colour_hex"], "#654321")
+        self.assertEqual(info["known_tare"]["source"], "filament_catalogue")
+        data = self.payload(target_type="spool", target_id=str(spool.pk), gross_weight_g="784.00",
+                            tare_weight_g="224.00", update_inventory=True)
+        preview = self.post("preview", data).json()
+        self.assertEqual(preview["preview"]["remaining_percentage"], "56.00")
+        self.assertEqual(preview["preview"]["difference_g"], "-60.00")
+        spool.refresh_from_db()
+        self.assertEqual(spool.remaining_weight_g, 620)
+        response = self.post("confirm", dict(data, preview_receipt=preview["preview_receipt"]))
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(DeviceWeightMeasurement.objects.get().source_device_name, "Bench scale")
+        self.assertEqual(response.json()["measurement"]["previous_spool_weight_g"], "620.00")
+        spool.refresh_from_db()
+        self.assertEqual(spool.remaining_weight_g, 560)
+
+    def test_empty_reel_session_tare_is_not_subtracted_twice(self):
+        spool = self._scale_spool()
+        data = self.payload(target_type="spool", target_id=str(spool.pk), gross_weight_g="560.00",
+                            tare_weight_g="0.00", update_inventory=True, weighing_mode="session_tared")
+        response = self.post("confirm", data)
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertIsNone(response.json()["measurement"]["measured_gross_weight_g"])
+        spool.refresh_from_db()
+        self.assertEqual(spool.remaining_weight_g, 560)
+        self.assertEqual(self.post("preview", dict(data, tare_weight_g="224.00")).status_code, 400)
+
+    def test_invalid_capacity_reading_and_missing_tare_are_actionable(self):
+        spool = self._scale_spool()
+        data = self.payload(target_type="spool", target_id=str(spool.pk), gross_weight_g="1500.00",
+                            tare_weight_g="224.00", update_inventory=True)
+        self.assertEqual(self.post("preview", data).json()["code"], "implausible_weight")
+        spool.filament.empty_spool_weight_g = None
+        spool.filament.save(update_fields=["empty_spool_weight_g"])
+        response = self.post("preview", dict(data, gross_weight_g="700.00", tare_weight_g="0.00"))
+        self.assertEqual(response.json()["code"], "tare_required")
+
+    def test_conflicting_legacy_tag_slots_are_not_resolved(self):
+        spool = self._scale_spool(rfid_uid_secondary="A1B2C3D4")
+        Spool.objects.create(owner=self.owner, spool_id="OTHER-SCALE", filament=spool.filament, rfid_uid="A1B2C3D4")
+        response = self.client.post("/api/device/v1/spools/identify/", {"kind": "rfid", "uid": "A1B2C3D4"},
+                                    content_type="application/json", HTTP_AUTHORIZATION="Bearer " + self.token)
+        self.assertEqual(response.json()["code"], "ambiguous_tag")
+        self.assertNotIn("spool", response.json())
+
+    def test_same_uuid_different_key_never_receives_prior_measurement(self):
+        data = self.payload()
+        self.assertEqual(self.post("confirm", data).status_code, 201)
+        issued = generate_token()
+        UserApiKey.objects.create(owner=self.owner, name="Second scale", identifier=issued.identifier,
+                                  secret_digest=issued.digest, scopes=["spools:weight"])
+        self.token = issued.plaintext
+        self.assertEqual(self.post("confirm", data).json()["code"], "request_conflict")
+        self.assertEqual(DeviceWeightMeasurement.objects.count(), 1)
