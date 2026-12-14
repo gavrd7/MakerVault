@@ -1253,6 +1253,8 @@ def _single_unmodified_stl(plate):
 
 def process_queued_job(job_id):
     """At most one active run; worker loss becomes a failed, never resent job."""
+    from .slicer_progress import IN_WORKER, PREPARING, VALIDATING, report_phase
+
     task_started = time.monotonic()
     installed = verified_installation()
     with transaction.atomic():
@@ -1270,8 +1272,8 @@ def process_queued_job(job_id):
             job.save(update_fields=["status", "message", "updated_at"])
             return {"status": "failed"}
         job.status = "running"
-        job.progress = 5
-        job.message = "Preparing isolated slicing input."
+        job.progress = 0
+        job.message = PREPARING
         job.save(update_fields=["status", "progress", "message", "updated_at"])
     stage = "reading the source STL"
     try:
@@ -2015,6 +2017,7 @@ def process_queued_job(job_id):
             from .slicer_anycubic_flush import native_tower_request
             tower_flush_request = native_tower_request(
                 job.settings["flush_settings"], material_result["tool_bindings"])
+        report_phase(job.pk, IN_WORKER)
         output = run_remote_job(
             job.pk, job.engine, job.engine_version, model,
             profiles[0], profiles[1], profiles[2],
@@ -2048,6 +2051,7 @@ def process_queued_job(job_id):
             **({"prusa_placed_stl": True} if prusa_placed_stl else {}),
             **({"independent_objects": independent_objects} if independent_objects is not None else {}),
         )
+        report_phase(job.pk, VALIDATING)
         if independent_objects is not None:
             stage = "verifying individual object exclusion controls"
             audit_independent_objects(output, independent_objects)

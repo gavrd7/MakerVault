@@ -17,6 +17,7 @@ import re
 import zlib
 
 import requests
+from urllib3.exceptions import HTTPError as Urllib3Error
 
 
 MAX_REQUEST_MODEL = 32 * 1024 * 1024
@@ -99,6 +100,42 @@ def health():
         raise SlicerWorkerError("Isolated slicing worker is unreachable or incompatible.") from exc
     finally:
         session.close()
+
+
+def read_native_progress(job_id):
+    """Optional, bounded read; older workers or unavailable telemetry return None."""
+    session = None
+    try:
+        identifier = str(uuid.UUID(str(job_id)))
+        url, token = worker_settings()
+        session = _session()
+        with session.get(
+            url + "/v1/jobs/" + identifier + "/progress",
+            headers={"Authorization": "Bearer " + token},
+            timeout=(0.4, 0.7), allow_redirects=False, stream=True,
+        ) as response:
+            if response.status_code != 200:
+                return None
+            raw = response.raw.read(1025, decode_content=True)
+            if len(raw) > 1024:
+                return None
+            data = json.loads(raw)
+    except (requests.RequestException, Urllib3Error, OSError, ValueError):
+        return None
+    finally:
+        if session is not None:
+            session.close()
+    if not isinstance(data, dict):
+        return None
+    index, count, plate, total = (data.get(key) for key in (
+        "plate_index", "plate_count", "plate_percent", "total_percent",
+    ))
+    if not all(type(value) is int for value in (index, count, plate, total)):
+        return None
+    if not (1 <= count <= 200 and 0 <= index <= count and 0 <= plate <= 100 and 0 <= total <= 100):
+        return None
+    return {"plate_index": index, "plate_count": count, "plate_percent": plate, "total_percent": total}
+
 
 
 def _encode(raw, limit):

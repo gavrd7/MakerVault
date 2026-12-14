@@ -14,10 +14,12 @@ import logging
 import os
 import re
 from pathlib import Path
-from functools import lru_cache
+from functools import lru_cache, partial
 import tempfile
 import uuid
 import zlib
+
+from .native_progress import get_progress, run_orca_with_progress
 
 from .runner import (MAX_GCODE_BYTES, MAX_MODEL_BYTES, MAX_PROFILE_BYTES, WorkerError,
                      DEFAULT_TIMEOUT_SECONDS, MAX_NATIVE_SLICE_TIMEOUT_SECONDS, run_prusa)
@@ -836,7 +838,52 @@ class Handler(BaseHTTPRequestHandler):
             # Health probe may disconnect during cold native verification.
             return
 
+    def _slice_result(self, data, receipt_bytes):
+        # Keep the existing wire JSON, but avoid a full base64 string and an
+        # additional full JSON bytes buffer for a potentially large result.
+        metadata = json.dumps({
+            "status": "completed", "bytes": receipt_bytes,
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }, separators=(",", ":")).encode("utf-8")
+        prefix, suffix = metadata[:-1] + b',"gcode":"', b'"}'
+        encoded_length = 4 * ((len(data) + 2) // 3)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(prefix) + encoded_length + len(suffix)))
+        # Only the final block may have base64 padding.
+        block_size = 192 * 1024
+        view = memoryview(data)
+        try:
+            self.end_headers()
+            self.wfile.write(prefix)
+            for start in range(0, len(view), block_size):
+                self.wfile.write(base64.b64encode(view[start:start + block_size]))
+            self.wfile.write(suffix)
+        except (BrokenPipeError, ConnectionResetError):
+            return
+
+    def _job_progress(self, job_id):
+        token = os.environ.get("SLICER_WORKER_TOKEN", "")
+        supplied = self.headers.get("Authorization", "")
+        if (len(token) < 32
+                or not hmac.compare_digest(supplied.encode("latin-1"), ("Bearer " + token).encode("utf-8"))):
+            return self._json(403, {"error": "Worker request is unauthorized."})
+        try:
+            if str(uuid.UUID(job_id)) != job_id:
+                raise ValueError
+        except ValueError:
+            return self._json(404, {"error": "Not found."})
+        frame = get_progress(job_id)
+        if frame is None:
+            return self._json(404, {"error": "No native progress available."})
+        return self._json(200, frame)
+
     def do_GET(self):
+        match = re.fullmatch(r"/v1/jobs/([0-9a-f-]{36})/progress", self.path)
+        if match:
+            return self._job_progress(match[1])
         if self.path != "/health":
             return self._json(404, {"error": "Not found."})
         engines = configured_engines()
@@ -992,6 +1039,8 @@ class Handler(BaseHTTPRequestHandler):
                         max_bytes=gcode_output_budget(),output_audit=output_audit,
                         retry_native_failure=bool((files.get("prusa_offline_colour") or {}).get("partial_planar_xy")))
                 else:
+                    if current["engine"] == "orcaslicer" and current["version"] == "2.5.3":
+                        runner = partial(run_orca_with_progress, str(uuid.UUID(request["job_id"])), runner)
                     receipt = runner(current["binary"], workdir,
                                      timeout_seconds=files["slice_timeout_seconds"],
                                      **({"version": current["version"]} if current["engine"] == "bambustudio" else
@@ -1170,11 +1219,7 @@ class Handler(BaseHTTPRequestHandler):
                 if files.get("anycubic_tower_flush"):
                     from .anycubic_tower_flush import audit_native_tower_flush
                     audit_native_tower_flush(data, files["model"], **files["anycubic_tower_flush"])
-                return self._json(200, {
-                    "status": "completed", "bytes": receipt["bytes"],
-                    "sha256": hashlib.sha256(data).hexdigest(),
-                    "gcode": base64.b64encode(data).decode("ascii"),
-                })
+                return self._slice_result(data, receipt["bytes"])
         except (ValueError, UnicodeDecodeError, json.JSONDecodeError, WorkerError) as exc:
             # Only report a bounded diagnostic category, never command output,
             # profile JSON, private paths, bearer tokens or source filenames.

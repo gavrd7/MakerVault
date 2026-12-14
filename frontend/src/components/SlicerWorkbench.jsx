@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../api";
+import { useSlicerJobPolling } from "./useSlicerJobPolling.js";
+import { sliceJobNativePercent, sliceJobProgressLabel } from "./slicerJobProgress.js";
 import { Modal } from "./Common";
 import { printFileAccept } from "./printFilePicker";
 import { FileModelViewerModal, ModelThumbnail } from "./ModelViewer";
@@ -1216,7 +1218,8 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
   const selectedSavedJobCount = selectedSavedJobIds.filter(id =>
     filteredSelectableJobs.some(job => job.id === id)).length;
   const previewJob = jobs.find(job => job.id === previewJobId && job.status === "completed" && job.output_asset?.id);
-  const running = jobs.some(job => job.status === "queued" || job.status === "running");
+  const activeSliceJobs = jobs.filter(job => job.status === "queued" || job.status === "running");
+  const running = activeSliceJobs.length > 0;
   useEffect(() => {
     const pendingId = awaitingSlicePreviewRef.current;
     if (!pendingId || !showDrafts) return;
@@ -1231,21 +1234,11 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       awaitingSlicePreviewRef.current = null;
     }
   }, [jobs, showDrafts]);
-  useEffect(() => {
-    if (!running) return undefined;
-    const id = window.setInterval(async () => {
-      try {
-        const result = await apiFetch("/api/printing/slicer/jobs/");
-        setJobs(result.jobs || []);
-        setWorkerConfigured(result.worker_configured === true);
-        setMayCancel(result.can_cancel === true);
-        setMayDeleteDraft(result.can_delete === true);
-      } catch {
-        // Existing draft listing remains visible; manual Refresh reports errors.
-      }
-    }, 5000);
-    return () => window.clearInterval(id);
-  }, [running]);
+  useSlicerJobPolling(jobs, setJobs, result => {
+    setWorkerConfigured(result.worker_configured === true);
+    setMayCancel(result.can_cancel === true);
+    setMayDeleteDraft(result.can_delete === true);
+  });
 
   async function deleteSavedDraft(job) {
     if (!["draft", "failed", "cancelled", "stale", "completed"].includes(job.status) || !mayDeleteDraft || busy) return;
@@ -2987,6 +2980,12 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       <div className="slicerSetupHeading"><h3 id="slicer-preparation-heading">Slicer setup</h3></div>
       {error && <p className="integrationError" role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
+      {running && <div className="printingStack" role="status" aria-label="Active slicing jobs">
+        {activeSliceJobs.slice(0, 3).map(job => <small key={job.id}>
+          {job.input_asset?.name || "Model"}: {sliceJobProgressLabel(job)}
+        </small>)}
+        {activeSliceJobs.length > 3 && <small>{activeSliceJobs.length - 3} more active jobs in saved slices.</small>}
+      </div>}
       <form id="slicer-configuration-form" className="formGrid" onSubmit={event => { event.preventDefault(); saveDraft("draft"); }}>
         <div className="full slicerEngineSelection">
           <strong className="slicerEngineSelectionLabel">Slicing engine</strong>
@@ -3761,7 +3760,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
                 ? "G-code saved privately. Printer submission requires a matching single-tool profile."
                 : "G-code saved privately; inspect before printing") :
                 job.status === "draft" ? "Configuration saved; not sliced" :
-                job.message || "Waiting for job update"}</small>
+                (sliceJobProgressLabel(job) || job.message || "Waiting for job update")}</small>
             {job.status === "failed" && <details className="slicerSlicingHelp">
               <summary>Understand this slicing failure and how to fix it</summary>
               {job.engine === "crealityprint" && (/\[creality-cli-validation-error\]|CLI_VALIDATE_ERROR\s*\(-51\)|exit code 205|exit 205/i.test(job.message || "")) ? <>
@@ -3810,7 +3809,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
                 Open setup to repair and retry
               </button>
             </details>}
-            {(job.status === "queued" || job.status === "running") && <progress value={job.progress || 0} max="100" aria-label="Slicing progress" />}
+            {(job.status === "queued" || job.status === "running") && <progress value={sliceJobNativePercent(job)} max="100" aria-label={sliceJobProgressLabel(job)} />}
           </div>
           <div className="cameraSourceActions">
             {["draft", "failed", "cancelled", "stale"].includes(job.status) &&

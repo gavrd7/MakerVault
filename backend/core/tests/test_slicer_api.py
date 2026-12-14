@@ -39,6 +39,59 @@ class SliceJobApiTests(TestCase):
             content_type="application/json",
         )
 
+    def test_job_progress_only_returns_owned_small_projection(self):
+        from unittest.mock import patch
+
+        self.client.force_login(self.owner)
+        job = self.post().json()["job"]["id"]
+        SliceJob.objects.filter(pk=job).update(status="queued", message="Queued.")
+        self.client.force_login(self.other)
+        self.other.user_permissions.add(Permission.objects.get(codename="add_fileasset"))
+        foreign_asset = FileAsset.objects.create(owner=self.other, name="Other model", category="mesh",
+            metadata={"extension": ".stl", "original_name": "other.stl"})
+        foreign_printer = Printer.objects.create(owner=self.other, name="Other printer", model="Test FDM")
+        payload = dict(self.payload)
+        payload.update(input_asset_id=str(foreign_asset.pk), printer_id=str(foreign_printer.pk))
+        other = self.post(payload).json()["job"]["id"]
+        self.client.force_login(self.owner)
+        with patch("core.slicer_api.verified_installation") as probe:
+            response = self.client.get(self.url, {"progress_ids": f"{job},{other}"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "no-store")
+        probe.assert_not_called()
+        row, = response.json()["jobs"]
+        self.assertEqual(set(row), {"id", "status", "message", "progress", "updated_at", "progress_phase", "native_progress"})
+        self.assertEqual(row["id"], job)
+        self.assertEqual(row["progress_phase"]["stage"], 1)
+
+    def test_job_progress_reads_native_counter_only_while_eligible_job_is_running(self):
+        from unittest.mock import patch
+        from core.slicer_progress import IN_WORKER, PREPARING
+
+        self.client.force_login(self.owner)
+        job_id = self.post().json()["job"]["id"]
+        counter = {"plate_index": 1, "plate_count": 1, "plate_percent": 42, "total_percent": 41}
+        SliceJob.objects.filter(pk=job_id).update(engine="orcaslicer", engine_version="2.5.3",
+                                                  status="running", message=IN_WORKER)
+        with patch("core.slicer_worker_client.read_native_progress", return_value=counter) as read:
+            jobs = self.client.get(self.url, {"progress_ids": job_id}).json()["jobs"]
+            self.assertEqual(jobs[0]["native_progress"], counter)
+            read.assert_called_once_with(uuid.UUID(job_id))
+        for changes in ({"message": PREPARING}, {"message": IN_WORKER, "engine_version": "2.5.0"},
+                        {"engine": "bambustudio", "engine_version": "2.5.3"}, {"status": "completed"}):
+            SliceJob.objects.filter(pk=job_id).update(**changes)
+            with patch("core.slicer_worker_client.read_native_progress") as read:
+                self.assertIsNone(self.client.get(self.url, {"progress_ids": job_id}).json()["jobs"][0]["native_progress"])
+                read.assert_not_called()
+
+    def test_job_progress_requires_authentication_and_bounds(self):
+        value = str(uuid.uuid4())
+        self.assertEqual(self.client.get(self.url, {"progress_ids": value}).status_code, 302)
+        self.client.force_login(self.owner)
+        for invalid in ("", "bogus", ",".join([value] * 101), [value, value]):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(self.client.get(self.url, {"progress_ids": invalid}).status_code, 400)
+
     def test_named_plate_metadata_and_saved_job_agree_for_all_six_engines(self):
         from unittest.mock import patch
 

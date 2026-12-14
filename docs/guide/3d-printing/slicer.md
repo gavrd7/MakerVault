@@ -205,6 +205,10 @@ For Bambu Studio, real binary tests verified two-material output for distinct ob
 
 Use the slicer's **Slice** action to produce G-code. Wait for the result and inspect the preview, output and available print metadata. The G-code viewer displays supported estimated duration, filament usage and nozzle/bed temperature information extracted from executable commands or labelled profile comments where appropriate.
 
+While a slice is active, the Workbench and saved slice views show its current stage: **queued**, **preparing**, **generating G-code**, or **checking and saving**. Once the slice starts, the display includes elapsed time. Fast stages can pass between refreshes.
+
+With a compatible MakerVault slicer worker running OrcaSlicer 2.5.3, MakerVault shows Orca's own percentage while it generates G-code, when Orca reports it. This is engine progress, not an estimate of time remaining. MakerVault still checks and saves the output before the job completes. Other engines or workers without this telemetry show the stage and elapsed time.
+
 Check the printer identity, model position, materials/tools, layers, support paths, purge or prime-tower activity and start/end commands before sending anything to a printer. When metadata is absent, a preview cannot invent it; it also cannot fully simulate firmware behaviour.
 
 You can save output to MakerVault's private **G-code Library**, review saved slice jobs and maintain your project/model assets. Slicing alone does **not** submit a job, start a printer, write the printer's material database or deduct physical filament.

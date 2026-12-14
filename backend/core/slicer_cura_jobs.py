@@ -538,6 +538,7 @@ def execute_cura_job(job):
         _prepared_brush, _prepared_models, _preview_on_worker,
     )
     from .slicer_output import store_generated_gcode
+    from .slicer_progress import IN_WORKER, VALIDATING, report_phase
     from .slicer_worker_client import SlicerWorkerError
 
     selection, private = validate_cura_job(job)
@@ -596,10 +597,12 @@ def execute_cura_job(job):
             )
         modifiers.update(volumes)
     try:
+        report_phase(job.pk, IN_WORKER)
         output = _preview_on_worker(selection, receipt, models, _return_gcode=True, **modifiers)
     except CuraPlateRejected as exc:
         # The preview bridge maps bounded worker reasons to fixed user-facing text.
         raise SlicerWorkerError(str(exc)) from exc
+    report_phase(job.pk, VALIDATING)
     if dual:
         return store_generated_gcode(job.pk, output.raw, cura_material_estimates=output.material_estimates,
                                      cura_tool_standby=selection.get("tool_standby"), cura_visualisation={
