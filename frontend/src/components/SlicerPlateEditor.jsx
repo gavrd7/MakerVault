@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { threeMfGeometryToStl } from "./slicer3mfGeometry";
 import { plateImportError } from "./slicerImportLimits.js";
-import { createPlatePreviewLoader } from "./slicerPlatePreviewLoader.js";
+import { createPlatePreviewLoader, platePreviewKey } from "./slicerPlatePreviewLoader.js";
 import { geometryForPlateInstance } from "./slicerPlateMeshData.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
@@ -325,6 +325,8 @@ export default function SlicerPlateEditor({
 }) {
   const hostRef = useRef(null);
   const sceneRef = useRef(null);
+  const uploadRef = useRef(null);
+  useEffect(() => () => uploadRef.current?.abort(), []);
   const latestObjectsRef = useRef(objects);
   const latestPrimeTowerRef=useRef({position:primeTower,change:onPrimeTowerChange,enabled:primeTowerEnabled,width:primeTowerWidth});
   latestPrimeTowerRef.current={position:primeTower,change:onPrimeTowerChange,enabled:primeTowerEnabled,width:primeTowerWidth};
@@ -380,6 +382,7 @@ export default function SlicerPlateEditor({
   };
   const [assetChoice, setAssetChoice] = useState("");
   const [uploadBusy, setUploadBusy] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState("");
   const [saveImports, setSaveImports] = useState(false);
   // Temporary mesh previews belong to the parent workbench, not this view.
   const [error, setError] = useState("");
@@ -479,7 +482,7 @@ export default function SlicerPlateEditor({
   const sourcesById = useMemo(() => new Map(sourceFiles.map(file => [String(file.id), file])), [sourceFiles]);
   const desiredPreviews = useMemo(() => new Map(objects.flatMap(({instance_id, asset_id}) => {
     const url = sourcesById.get(String(asset_id))?.url;
-    return url ? [[instance_id, {url, key: JSON.stringify([asset_id, url])}]] : [];
+    return url ? [[instance_id, {url, key: platePreviewKey(asset_id, url)}]] : [];
   })), [objects, sourcesById]);
   const desiredPreviewsRef = useRef(desiredPreviews);
   desiredPreviewsRef.current = desiredPreviews;
@@ -1660,7 +1663,7 @@ export default function SlicerPlateEditor({
   async function uploadFiles(event) {
     const imports = Array.from(event.target.files || []);
     event.target.value = "";
-    if (!imports.length || !canEdit) return;
+    if (!imports.length || !canEdit || uploadRef.current) return;
     if (imports.length + objects.length > MAX_OBJECTS) {
       setError("Maximum 200 models per build plate.");
       return;
@@ -1670,18 +1673,26 @@ export default function SlicerPlateEditor({
       setError(rejected);
       return;
     }
+    const controller = new AbortController();
+    const {signal} = controller;
+    uploadRef.current = controller;
     setUploadBusy(true);
     setError("");
     const additions = [];
     const previews = [];
+    const warmups = [];
+    let accepted = false;
     let imported3mfCount = 0;
     let oversizedForSlice = 0;
     try {
-      for (const original of imports) {
+      for (const [index, original] of imports.entries()) {
+        const position = imports.length > 1 ? ` (${index + 1} of ${imports.length})` : "";
         // Geometry-only conversion uses the same owner-scoped STL upload
         // endpoint as normal imports; native project settings are not retained.
-        const converted = /\.3mf$/i.test(original.name)
-          ? await threeMfGeometryToStl(original) : null;
+        const isProject = /\.3mf$/i.test(original.name);
+        if (isProject) setUploadStatus(`Reading ${original.name}${position}…`);
+        const converted = isProject ? await threeMfGeometryToStl(original) : null;
+        signal.throwIfAborted();
         const file = converted?.file || original;
         if (converted) {
           imported3mfCount += 1;
@@ -1693,25 +1704,35 @@ export default function SlicerPlateEditor({
           form.append("category", "mesh");
           form.append("name", file.name);
         }
+        setUploadStatus(`Uploading and checking ${original.name}${position}…`);
+        const url = URL.createObjectURL(file);
+        const loader = sceneRef.current?.previewLoader;
+        warmups.push({url, loader});
+        // Start browser geometry work while MakerVault receives and stores
+        // the upload. Only an acknowledged server asset can join the plate.
+        loader?.warmLocal(url, file);
         const result = await apiFetch(saveImports ? "/api/files/" :
-          "/api/printing/slicer/meshes/temporary/", { method: "POST", body: form });
+          "/api/printing/slicer/meshes/temporary/", {method: "POST", body: form, signal});
+        signal.throwIfAborted();
         const id = String(saveImports ? (result?.file?.id || "") : (result?.asset_id || ""));
         if (!id) throw new Error("MakerVault did not return an STL input identifier.");
         previews.push({ id, category: "mesh", name: file.name, filename: file.name,
-          url: URL.createObjectURL(file), localOnly: !saveImports });
+          url, localOnly: !saveImports });
         const addition = newPlateInstance(id, objects.length + additions.length, defaultColor);
         additions.push(addition);
       }
     } catch (err) {
-      setError((err.message || "Could not add models.") +
+      if (!signal.aborted) setError((err.message || "Could not add models.") +
         (additions.length ? " Earlier models in this batch remain on the plate." : ""));
     } finally {
-      if (previews.length) {
+      if (!signal.aborted && previews.length) {
+        accepted = true;
+        const current = latestObjectsRef.current;
         onLocalAssetsChange?.(current => [...current, ...previews]);
         pendingArrangeRef.current = true;
         additions.forEach(item => pendingAddIdsRef.current.add(item.instance_id));
-        onChange([...objects, ...additions]);
-        if (!objects.length) onPrimaryChange?.(additions[0].asset_id);
+        latestOnChangeRef.current([...current, ...additions]);
+        if (!current.length) onPrimaryChange?.(additions[0].asset_id);
         setSelected(additions[0].instance_id);
         if (imported3mfCount) {
           setArrangeNotice(imported3mfCount + " 3MF project" +
@@ -1723,12 +1744,21 @@ export default function SlicerPlateEditor({
                 "3MF geometry limit. Slicing may be unavailable until the geometry is simplified."
               : ""));
         }
-        if (saveImports) {
-          try { await onFilesUploaded?.(); }
-          catch { setError("Models were saved but the Files list could not refresh."); }
-        }
       }
-      setUploadBusy(false);
+      for (const [index, {url, loader}] of warmups.entries()) {
+        if (accepted && index < previews.length) continue;
+        loader?.discardLocal(url);
+        URL.revokeObjectURL(url);
+      }
+      if (!signal.aborted) {
+        setUploadStatus("");
+        setUploadBusy(false);
+      }
+      uploadRef.current = null;
+    }
+    if (accepted && saveImports && !signal.aborted) {
+      try { await onFilesUploaded?.(); }
+      catch { if (!signal.aborted) setError("Models were saved but the Files list could not refresh."); }
     }
   }
 
@@ -4063,6 +4093,7 @@ export default function SlicerPlateEditor({
        {!towerPlacementValid&&<p role="alert">Tower overlaps a model or the estimated plate margin. Reposition it before slicing.</p>}
      </section>}
      <p className="slicerPlateHint"><strong>Build plate volume:</strong> {pretty(bedX)} × {pretty(bedY)} mm (X × Y). Drag in 0.5 mm steps or enter coordinates below.</p>
+    {uploadStatus && <p role="status" className="slicerPlateHint">{uploadStatus}</p>}
     {arrangeNotice && <p role="status" className="slicerPlateHint">{arrangeNotice}</p>}
     {extentWarnings.length > 0 && <div role="status" className="integrationError">
       <strong>Preliminary plate-fit warnings</strong>

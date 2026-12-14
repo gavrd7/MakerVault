@@ -15,6 +15,8 @@ const browser = await chromium.launch({ headless: true, executablePath: process.
   args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
 const engine = "orcaslicer";
 const engine_version = "2.5.3";
+const otherEngine = "crealityprint";
+const otherVersion = "7.3.1";
 const profiles = ["printer", "filament", "process"].map(kind => ({ id: kind, name: kind + " fixture", kind, engine, engine_version }));
 const job = {
   id: "draft", engine, engine_version, status: "draft", plate: "default", nozzle_mm: "0.4",
@@ -33,20 +35,46 @@ try {
     const page = await browser.newPage({ viewport: { width, height: 850 }, hasTouch: width < 500 });
     let release;
     const waitForMetadata = new Promise(resolve => { release = resolve; });
+    let releaseUpload;
+    const waitForApproval = new Promise(resolve => { releaseUpload = resolve; });
     try {
+      await page.addInitScript(() => {
+        // This test exercises controls and data, not rasterisation. Keep
+        // software-WebGL buffers small on headless CI runners.
+        document.addEventListener("DOMContentLoaded", () => {
+          const style = document.createElement("style");
+          style.textContent = ".slicerPlateCanvas { width: 160px !important; height: 160px !important; min-height: 0 !important; }";
+          document.head.append(style);
+        }, {once: true});
+        window.deviceMeshDecodes = 0;
+        const post = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (message, ...args) {
+          if (message?.buffer instanceof ArrayBuffer) window.deviceMeshDecodes++;
+          return post.call(this, message, ...args);
+        };
+      });
       await page.route("**/*", async route => {
         const url = new URL(route.request().url());
         if (url.origin !== origin) return route.abort();
         if (url.pathname === "/fixture.stl") return route.fulfill({ body: stl });
         if (url.pathname === "/api/printing/slicer/engines/") {
           return route.fulfill({ json: { deployment_enabled: true, worker_configured: true,
-            engines: [{ key: engine, label: "OrcaSlicer", available: true, installed_version: engine_version }] } });
+            engines: [{ key: engine, label: "OrcaSlicer", available: true, installed_version: engine_version },
+              { key: otherEngine, label: "Creality Print", available: true, installed_version: otherVersion }] } });
         }
         if (url.pathname === "/api/printing/slicer/jobs/") {
           assert.equal(route.request().method(), "GET");
           return route.fulfill({ json: { jobs: [job] } });
         }
         if (url.pathname === "/api/printing/slicer/profiles/") return route.fulfill({ json: { profiles } });
+        if (url.pathname === "/api/printing/slicer/meshes/temporary/") {
+          assert.equal(route.request().method(), "POST");
+          const body = route.request().postDataBuffer();
+          if (body.includes(Buffer.from("rejected.stl")))
+            return route.fulfill({ status: 400, json: { error: "Test server rejected that model." } });
+          await waitForApproval;
+          return route.fulfill({ status: 201, json: { asset_id: "device-upload", temporary: true } });
+        }
         if (url.pathname === "/api/printing/slicer/profiles/printer/plate/") {
           await waitForMetadata;
           return route.fulfill({ json: { plate: { status: "available", size_mm: [235, 235, 250],
@@ -72,9 +100,65 @@ try {
       await page.waitForFunction(() => [...document.querySelectorAll("button")].some(
         button => button.textContent.trim() === "Slice" && !button.disabled));
       assert.equal(await page.getByText(/No default build plate is declared/).count(), 0);
-      console.log(`${width}px: bed warning and slice gate clear after manual selection; draft saving unaffected`);
+      await page.getByRole("button", { name: "Change profiles", exact: true }).click();
+      await dialog.getByLabel("Nozzle diameter (mm)").fill("0.6");
+      await dialog.getByRole("button", { name: "Done", exact: true }).click();
+
+      const reset = page.getByRole("button", { name: "New project / Reset slicer", exact: true });
+      const deletePlate = async () => {
+        const confirmation = page.waitForEvent("dialog").then(prompt => prompt.accept());
+        await reset.click();
+        await confirmation;
+        await page.getByText(/Your engine, printer and profiles are unchanged/).waitFor();
+      };
+      await deletePlate();
+      assert.equal(await slice.isDisabled(), true, "reset does not leave the old model on the plate");
+      await page.getByRole("button", { name: "Change profiles", exact: true }).click();
+      for (const kind of ["printer", "filament", "process"]) {
+        const count = `1 of 1 installed ${kind} profiles`;
+        await dialog.getByText(count, { exact: true }).waitFor();
+        assert.equal(await dialog.locator(".slicerChangeProfileChoice")
+          .filter({hasText: count}).locator("select").inputValue(), kind);
+      }
+      assert.equal(await dialog.getByLabel("Nozzle diameter (mm)").inputValue(), "0.6");
+      assert.equal(await dialog.getByRole("combobox", { name: "Printer", exact: true }).inputValue(), "printer");
+      assert.equal(await dialog.getByTitle("Smooth High Temp Plate", { exact: true }).getAttribute("aria-pressed"), "true");
+      await dialog.getByRole("button", { name: "Done", exact: true }).click();
+      await page.getByRole("button", { name: "← Slicer setup", exact: true }).click();
+
+      const setup = page.getByRole("region", { name: "Slicer setup", exact: true });
+      const version = setup.getByLabel("Engine version");
+      await version.waitFor();
+      assert.equal(await version.inputValue(), engine_version);
+      await page.getByLabel("Existing STL from Files").selectOption("mesh");
+      await page.getByRole("button", { name: "Add STL to plate" }).click();
+      await page.getByText(/1 model on the plate/).waitFor();
+      await deletePlate();
+      assert.equal(await page.getByText(/1 model on the plate/).count(), 0);
+      assert.equal(await version.inputValue(), engine_version);
+      assert.equal(await setup.getByLabel("Printer", { exact: true }).inputValue(), "printer");
+      assert.equal(await setup.locator("select").filter({has: page.locator('option[value="process"]')}).inputValue(), "process");
+      const nextEngine = page.locator(`input[name="slicer-engine"][value="${otherEngine}"]`);
+      await nextEngine.locator("..").click();
+      assert.equal(await nextEngine.isChecked(), true);
+      assert.equal(await version.inputValue(), otherVersion);
+      assert.equal(await setup.getByLabel("Printer", { exact: true }).inputValue(), "printer");
+      const picker = page.locator('input[data-slicer-action="upload-models"]');
+      await picker.setInputFiles({name: "rejected.stl", mimeType: "model/stl", buffer: stl});
+      await page.getByText("Test server rejected that model.", {exact: true}).waitFor();
+      assert.equal(await page.getByText(/1 model on the plate/).count(), 0);
+      await page.evaluate(() => { window.deviceMeshDecodes = 0; });
+      await picker.setInputFiles({name: "device.stl", mimeType: "model/stl", buffer: stl});
+      await page.getByText(/Uploading and checking device\.stl/).waitFor();
+      await page.waitForFunction(() => window.deviceMeshDecodes >= 1);
+      assert.equal(await page.getByText(/1 model on the plate/).count(), 0, "no object before server acknowledgement");
+      releaseUpload();
+      await page.getByText(/1 model on the plate.*Plate ready/).waitFor();
+      assert.equal(await page.evaluate(() => window.deviceMeshDecodes), 1, "reuse geometry already decoded during upload");
+      console.log(`${width}px: reset keeps setup; device preview overlaps upload, rejects invalid sources and attaches only after acknowledgement`);
     } finally {
       release();
+      releaseUpload();
       await page.close();
     }
   }

@@ -90,6 +90,10 @@ class SliceJobApiTests(TestCase):
         self.assertEqual(uploaded.status_code, 201, uploaded.content)
         asset = FileAsset.objects.get(pk=uploaded.json()["asset_id"])
         self.assertTrue(asset.metadata["slicer_temporary"])
+        import hashlib
+        self.assertEqual(asset.sha256, hashlib.sha256(stl).hexdigest())
+        with asset.file.open("rb") as stored:
+            self.assertEqual(stored.read(), stl)
         listed = self.client.get("/api/files/")
         self.assertNotIn(str(asset.pk), str(listed.json()))
         job = self.post({**self.payload, "input_asset_id": str(asset.pk)})

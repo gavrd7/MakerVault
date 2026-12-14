@@ -14,6 +14,7 @@ function createDecoder() {
     pending.clear();
   }
   return {
+    canWarm: () => !unavailable,
     decode(buffer) {
       if (!unavailable && !worker) {
         try {
@@ -51,10 +52,22 @@ export async function fetchPlateMesh(url, signal, decode) {
   return decode(buffer);
 }
 
+export function platePreviewKey(assetId, url) {
+  return url.startsWith("blob:") ? url : JSON.stringify([assetId, url]);
+}
+
+export async function readLocalPlateMesh(file, signal, decode) {
+  // The file picker has already enforced the browser's size ceiling. Unlike
+  // an HTTP response, a local File has a known length and needs no staging
+  // chunks or second concatenation allocation.
+  const buffer = await file.arrayBuffer();
+  signal.throwIfAborted();
+  return decode(buffer);
+}
+
 /** The active viewport owns a bounded queue and one in-flight load per source.
  *  Unrelated file list refreshes or new objects do not restart an active load. */
-export function createPlatePreviewLoader({load = fetchPlateMesh, concurrency = 2} = {}) {
-  const decoder = createDecoder();
+export function createPlatePreviewLoader({load = fetchPlateMesh, concurrency = 2, decoder = createDecoder()} = {}) {
   const entries = new Map();
   let running = 0;
   let closed = false;
@@ -68,7 +81,10 @@ export function createPlatePreviewLoader({load = fetchPlateMesh, concurrency = 2
       Promise.resolve()
         .then(() => {
           entry.controller.signal.throwIfAborted();
-          return load(entry.url, entry.controller.signal, buffer => decoder.decode(buffer));
+          const decode = buffer => decoder.decode(buffer);
+          return entry.file
+            ? readLocalPlateMesh(entry.file, entry.controller.signal, decode)
+            : load(entry.url, entry.controller.signal, decode);
         })
         .then(entry.resolve, entry.reject)
         .finally(() => { running--; pump(); });
@@ -78,19 +94,36 @@ export function createPlatePreviewLoader({load = fetchPlateMesh, concurrency = 2
     entry.controller.abort();
     if (!entry.started) entry.reject(new DOMException("Model removed.", "AbortError"));
   }
+  function queue(key, url, file = null) {
+    const entry = {url, file, provisional: Boolean(file), controller: new AbortController(), started: false};
+    entry.promise = new Promise((resolve, reject) => { entry.resolve = resolve; entry.reject = reject; });
+    entries.set(key, entry);
+    pump();
+    return entry;
+  }
   return {
+    warmLocal(key, file) {
+      if (closed || !decoder.canWarm() || entries.has(key)) return;
+      const entry = queue(key, key, file);
+      // The server can still reject the upload. The real viewport handles
+      // decode errors only if/when the asset is actually attached to it.
+      entry.promise.catch(() => {});
+    },
+    discardLocal(key) {
+      const entry = entries.get(key);
+      if (!entry?.provisional) return;
+      entries.delete(key);
+      release(entry);
+    },
     load(key, url) {
       if (closed) return Promise.reject(new DOMException("Plate closed.", "AbortError"));
-      if (entries.has(key)) return entries.get(key).promise;
-      const entry = {url, controller: new AbortController(), started: false};
-      entry.promise = new Promise((resolve, reject) => { entry.resolve = resolve; entry.reject = reject; });
-      entries.set(key, entry);
-      pump();
+      const entry = entries.get(key) || queue(key, url);
+      entry.provisional = false;
       return entry.promise;
     },
     retain(keys) {
       for (const [key, entry] of entries) {
-        if (keys.has(key)) continue;
+        if (entry.provisional || keys.has(key)) continue;
         entries.delete(key);
         release(entry);
       }

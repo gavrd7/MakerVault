@@ -1,6 +1,6 @@
 import struct
 from django.test import SimpleTestCase
-from core.slicer_mesh import inspect_stl, MeshInspectionError
+from core.slicer_mesh import inspect_stl, validate_stl, MeshInspectionError
 
 
 ASCII = b"""solid part
@@ -47,3 +47,18 @@ class SlicerMeshInspectionTests(SimpleTestCase):
                     MeshInspectionError, "normals" if index < 3 else "coordinates"
                 ):
                     inspect_stl(header + struct.pack("<12fH", *records))
+
+    def test_upload_validation_admits_the_same_geometry_without_measuring_bounds(self):
+        header = b"binary".ljust(80, b" ") + struct.pack("<I", 2)
+        collapsed = struct.pack("<12fH", 0, 0, 1, *(2, 3, 4) * 3, 0)
+        good = struct.pack("<12fH", 0, 0, 1, 2, 3, 4, 30, 0, 0, 0, 50, 6, 0)
+        self.assertIsNone(validate_stl(ASCII))
+        self.assertIsNone(validate_stl(header + collapsed + good))
+        for invalid in (
+            header + collapsed * 2,
+            header + good + struct.pack("<12fH", float("nan"), 0, 1, *([0] * 9), 0),
+            header + good + struct.pack("<12fH", 0, 0, 1, *([0] * 8), 1000001, 0),
+            ASCII.replace(b"endsolid part", b""),
+        ):
+            with self.subTest(size=len(invalid)), self.assertRaises(MeshInspectionError):
+                validate_stl(invalid)

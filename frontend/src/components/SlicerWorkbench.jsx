@@ -577,14 +577,15 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
   const [workspaceEpoch, setWorkspaceEpoch] = useState(0);
   const resetSlicerWorkspace = () => {
     if (busy || loading || !canPrepare) return;
-    // Reset only the unsaved workspace. Existing jobs, saved profiles, printer
-    // records, STL files and installed engines belong to persistent storage.
+    // Start a clean plate without changing the current slicer setup or view.
+    // Keep the exact engine/version and profile IDs together: the catalogue
+    // and cached native bed information are scoped to those selections.
     const hasWork = projectPlates.some(plate =>
       plate.objects.length || (plate.volumes || []).length) ||
       Object.keys(processOverrides).length > 0 || flushSettings !== null ||
       slotFilamentProfiles.length > 0 || prusaNativeTools !== null;
     if (hasWork && !window.confirm(
-      "Start a new empty slicer project? Unsaved models, volumes and settings in this workspace will be discarded. Saved drafts, files and profiles are not deleted.")) return;
+      "Start a new empty slicer project? Unsaved models, volumes and plate edits will be discarded. The selected engine, printer and profiles will stay the same. Saved drafts and files are not deleted.")) return;
     plateLocalAssets.forEach(asset => {
       if (asset.url?.startsWith("blob:")) URL.revokeObjectURL(asset.url);
     });
@@ -592,7 +593,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     setProjectPlates([{id:"plate-1",name:"Plate 1",objects:[],volumes:[]}]);
     setActivePlateId("plate-1");
     setProjectName("MakerVault project");
-    setForm({...initialForm});
+    setForm(current => ({ ...current, input_asset_id: "" }));
     setProcessOverrides({});
     setFlushSettings(null);
     setSlotFilamentProfiles([]);
@@ -602,15 +603,10 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     setWorkspaceEpoch(epoch => epoch + 1);
     refreshPlateValidation(epoch => epoch + 1);
     manuallyColouredModels.current.clear();
-    manuallyChosenProfiles.current.clear();
-    setProfileSuggestions({});
-    setNativePlate(null);
-    setMaterialProfileMatches(null);
     setProfileModal("");
     setShowDrafts(false);
     openedCuraDraft.current = null;
     setOpenedCuraProject(null);
-    setCuraRecipe(null);
     setCuraTowers({});
     setCuraStandby({});
     setCuraModelTools({});
@@ -629,8 +625,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     setPreviewJobId(null);
     awaitingSlicePreviewRef.current = null;
     setError("");
-    setNotice("New empty slicer project. Saved drafts, files and profiles are unchanged.");
-    setEditorOpen(true);
+    setNotice("New empty slicer project. Your engine, printer and profiles are unchanged.");
   };
 
   const update = (name, value) => {
@@ -3020,6 +3015,10 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
                 issues.map(item => "• " + item.label + " (" + item.status.replaceAll("_"," ") + ")").join("\n") +
                 "\n\nYour edits will be preserved. Switch engines anyway?"
               )) return;
+              if (key !== form.engine) {
+                setCuraRecipe(null);
+                setCuraSecondFilament("");
+              }
               manuallyChosenProfiles.current.clear();
               setFlushSettings(null);
               setSlotFilamentProfiles([]);

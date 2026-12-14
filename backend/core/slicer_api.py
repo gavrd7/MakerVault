@@ -37,7 +37,7 @@ from .slicer_support_painting import validate_support_paint
 from .slicer_semantic_painting import validate_semantic_paint
 from .slicer_variable_layers import validate_variable_layer_profile
 from .slicer_paint_assets import store_paint, load_paint, expand_painted_item, expand_painted_settings, PAINT_FIELDS
-from .slicer_mesh import inspect_stl, MeshInspectionError, MAX_INSPECTION_BYTES
+from .slicer_mesh import inspect_stl, validate_stl, MeshInspectionError, MAX_INSPECTION_BYTES
 from .slicer_resource_budget import (
     input_model_budget, source_input_budget, memory_budget, project_archive_budget)
 from .slicer_bed import inspect_orca_plate, inspect_creality_plate, inspect_bambu_plate
@@ -802,22 +802,27 @@ def upload_temporary_mesh(request):
     try:
         ensure_storage_capacity(request.user, size)
         data = uploaded.read(input_model_budget() + 1)
-        inspect_stl(data)
+        if len(data) != size:
+            raise ValueError("STL upload size changed during validation.")
+        validate_stl(data)
+        checksum = hashlib.sha256(data).hexdigest()
+        del data
+        uploaded.seek(0)
     except StorageQuotaExceeded:
         return _error("Insufficient private storage for a temporary slicing input.", 413)
     except (MeshInspectionError, ValueError) as exc:
         return _error(str(exc))
     asset = FileAsset(
         owner=request.user, category="mesh", name=filename,
-        sha256=hashlib.sha256(data).hexdigest(),
+        sha256=checksum,
         metadata={
             "extension": ".stl", "original_name": filename,
-            "size_bytes": len(data), "slicer_temporary": True,
+            "size_bytes": size, "slicer_temporary": True,
             "uploaded_from": "slicer",
         },
     )
     try:
-        asset.file.save(filename, ContentFile(data), save=False)
+        asset.file.save(filename, uploaded, save=False)
         asset.full_clean()
         asset.save()
     except (ValidationError, OSError, ValueError) as exc:

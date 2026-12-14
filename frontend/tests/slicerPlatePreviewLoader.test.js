@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
-import { createPlatePreviewLoader, fetchPlateMesh } from "../src/components/slicerPlatePreviewLoader.js";
+import { createPlatePreviewLoader, fetchPlateMesh, platePreviewKey } from "../src/components/slicerPlatePreviewLoader.js";
 import { decodePlateMesh, geometryForPlateInstance } from "../src/components/slicerPlateMeshData.js";
 
 const stl = new TextEncoder().encode([
@@ -76,4 +76,49 @@ test("bounded fetch decodes a local STL and honours abort before parse", async (
     controller.abort();
     await assert.rejects(fetchPlateMesh(url, controller.signal, () => assert.fail("aborted parse")), {name: "AbortError"});
   } finally { URL.revokeObjectURL(url); }
+});
+
+test("a device preview starts before upload acknowledgement and is reused after it", async () => {
+  const file = new File([stl], "device.stl");
+  const key = platePreviewKey("", "blob:local-file");
+  let decodes = 0;
+  const loader = createPlatePreviewLoader({
+    load: () => assert.fail("local bytes should not be fetched again"),
+    decoder: {
+      canWarm: () => true,
+      decode: buffer => { decodes++; return decodePlateMesh(buffer); },
+      dispose() {},
+    },
+  });
+  loader.warmLocal(key, file);
+  loader.retain(new Set()); // A normal render while no upload has been accepted.
+  await setImmediate();
+  assert.equal(decodes, 1);
+  const acknowledged = platePreviewKey("server-id", "blob:local-file");
+  assert.equal(acknowledged, key);
+  assert.equal((await loader.load(acknowledged, "blob:local-file")).dimensions.height, 2);
+  assert.equal(decodes, 1);
+  loader.dispose();
+});
+
+test("rejected uploads discard preview work that has not started", async () => {
+  let decoded = 0;
+  const stalled = new Promise(() => {});
+  const loader = createPlatePreviewLoader({
+    concurrency: 1,
+    load: (_, signal) => Promise.race([stalled, new Promise((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), {once: true});
+    })]),
+    decoder: {canWarm: () => true, decode: () => { decoded++; }, dispose() {}},
+  });
+  const remote = loader.load("busy", "/mesh");
+  const cancelled = assert.rejects(remote, {name: "AbortError"});
+  await setImmediate();
+  loader.warmLocal("blob:rejected", new File([stl], "rejected.stl"));
+  loader.discardLocal("blob:rejected");
+  loader.retain(new Set());
+  await cancelled;
+  await setImmediate();
+  assert.equal(decoded, 0);
+  loader.dispose();
 });

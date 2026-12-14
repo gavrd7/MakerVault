@@ -24,6 +24,15 @@ class MeshInspectionError(ValueError):
 
 
 def inspect_stl(raw):
+    return _inspect_stl(raw, measure=True)
+
+
+def validate_stl(raw):
+    """Run the same admission checks without measuring unused bounds."""
+    _inspect_stl(raw, measure=False)
+
+
+def _inspect_stl(raw, *, measure):
     if not isinstance(raw, bytes) or not raw or len(raw) > input_model_budget():
         raise MeshInspectionError("STL is empty or exceeds the safe inspection limit.")
     lower = [float("inf")] * 3
@@ -50,6 +59,8 @@ def inspect_stl(raw):
             # before using min/max (which can otherwise conceal a later NaN)
             # without per-vertex slicing, float conversion, or callbacks.
             limit = COORD_LIMIT_MM
+            distinct = False
+            first = struct.unpack_from("<3f", raw, 96) if not measure else None
             for nx, ny, nz, ax, ay, az, bx, by, bz, cx, cy, cz, _ in struct.iter_unpack(
                 "<12fH", memoryview(raw)[84:]
             ):
@@ -59,12 +70,19 @@ def inspect_stl(raw):
                         and -limit <= bx <= limit and -limit <= by <= limit and -limit <= bz <= limit
                         and -limit <= cx <= limit and -limit <= cy <= limit and -limit <= cz <= limit):
                     raise MeshInspectionError("STL has non-finite or extreme coordinates.")
-                lower[0] = min(lower[0], ax, bx, cx)
-                lower[1] = min(lower[1], ay, by, cy)
-                lower[2] = min(lower[2], az, bz, cz)
-                upper[0] = max(upper[0], ax, bx, cx)
-                upper[1] = max(upper[1], ay, by, cy)
-                upper[2] = max(upper[2], az, bz, cz)
+                if measure:
+                    lower[0] = min(lower[0], ax, bx, cx)
+                    lower[1] = min(lower[1], ay, by, cy)
+                    lower[2] = min(lower[2], az, bz, cz)
+                    upper[0] = max(upper[0], ax, bx, cx)
+                    upper[1] = max(upper[1], ay, by, cy)
+                    upper[2] = max(upper[2], az, bz, cz)
+                elif not distinct:
+                    distinct = (ax, ay, az) != first or (bx, by, bz) != first or (cx, cy, cz) != first
+            if not measure:
+                if not distinct:
+                    raise MeshInspectionError("STL contains no printable dimensions.")
+                return None
             if lower == upper:
                 raise MeshInspectionError("STL contains no printable dimensions.")
             return _summary("binary", n, lower, upper)
@@ -106,7 +124,7 @@ def inspect_stl(raw):
             raise MeshInspectionError("STL facet syntax is invalid.")
     if state != "done" or lower == upper:
         raise MeshInspectionError("STL is incomplete or contains no printable dimensions.")
-    return _summary("ascii", triangles, lower, upper)
+    return _summary("ascii", triangles, lower, upper) if measure else None
 
 
 def _summary(kind, triangles, lower, upper):
