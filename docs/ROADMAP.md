@@ -1,6 +1,6 @@
 # MakerVault roadmap
 
-_Reconciled for v1.9.0_
+_Reconciled for v1.9.1_
 
 **MakerVault integrates eight self-hosted native slicing engines.** Anycubic Slicer Next and UltiMaker Cura use the same Workbench as the earlier engines. Physical printer compatibility and print-start verification remain separate from native G-code qualification.
 
@@ -32,8 +32,9 @@ This roadmap separates delivered functionality, outstanding validation and futur
 | v1.7.7 | Anycubic Slicer Next in the shared Workbench with reviewed native runtime options |
 | v1.8.0 | Larger model inputs and improved slicer reliability |
 | v1.8.1 | Official signed UltiMaker Cura on Linux AMD64, native profiles, shared Workbench controls and private G-code review |
-| v1.9.0 | Opt-in workshop alerts, notification delivery history and administrator SMTP settings |
 | v1.8.5 | Project cloning and reusable project/BOM templates, stock-aware BOM alternatives, and incoming orders with receiving, invoices and tracking |
+| v1.9.0 | Opt-in workshop alerts, notification delivery history and administrator SMTP settings |
+| v1.9.1 | Personal appearance palettes and colour modes, desktop navigation icons, mobile layout polish and printer-profile build plate defaults |
 
 ### Live printer monitoring
 

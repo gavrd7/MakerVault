@@ -66,6 +66,7 @@ nav:
       - Slicer setup and usage: 3d-printing/slicer.md
   - Using MakerVault:
       - Find your way around: using/navigation.md
+      - Customise appearance: using/appearance.md
       - Workshop notifications: using/notifications.md
       - Boards and components: using/catalogue.md
       - Physical inventory: using/inventory.md

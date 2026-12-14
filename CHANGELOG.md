@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.9.1 — Make MakerVault yours
+
+- Choose from seven colour palettes and independently select Light, Dark or Follow device. Preview changes before saving them to your account.
+- Desktop navigation has new icons. The compact mobile navigation keeps its text labels without icons.
+- Improved colour consistency across dashboards, printer cards, project workspaces, dialogs and the slicer. Recent print names and details wrap on phones, and model actions no longer crowd each other.
+- The slicer uses the printer profile’s declared build plate in engines with named surfaces. Choose the fitted plate if the profile has no default. Cura and PrusaSlicer keep their native settings.
+- See [appearance settings](docs/guide/using/appearance.md) and [upgrade guidance](docs/guide/administration/updates.md).
+
 ## v1.9.0 — Workshop notifications and email settings
 
 - Choose which printer, inventory, project, device and account events you want to hear about. All alerts start off.
