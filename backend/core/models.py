@@ -2085,3 +2085,6 @@ class NotificationPushKey(models.Model):
     """Instance-wide VAPID identity, independent of individual subscriptions."""
     public_key = models.CharField(max_length=128)
     encrypted_credentials = models.TextField()
+
+
+from .device_weigh_request_model import DeviceWeighRequest  # noqa: E402,F401
