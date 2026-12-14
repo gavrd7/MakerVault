@@ -23,11 +23,11 @@ sudo docker compose exec -T makervault python manage.py v1_release_preflight
 
 `docker compose pull` downloads the current MakerVault image and any newer PostgreSQL/Redis image allowed by the Compose file. `docker compose up -d` then recreates only what needs changing.
 
-If you pin `MAKERVAULT_IMAGE` in `.env`, change that value to the release you intend to run before pulling. For example:
+If you pin the images in `.env`, update both image tags to the same published release before pulling. For example:
 
 ```dotenv
-MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.9.0
-MAKERVAULT_SLICER_WORKER_IMAGE=ghcr.io/gavrd7/makervault-slicer:1.9.0
+MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.9.1
+MAKERVAULT_SLICER_WORKER_IMAGE=ghcr.io/gavrd7/makervault-slicer:1.9.1
 ```
 
 ## Updating the four-container stack
@@ -68,3 +68,9 @@ Read the application logs first. Preserve the original backup and avoid repeated
 ## After upgrading to v1.9.0
 
 Existing SMTP settings in `.env` continue to apply until an administrator saves an override. [Test email delivery](../advanced/email.md) before relying on password resets. Each user must [select channels and events](../using/notifications.md) to start receiving alerts.
+
+## After upgrading to v1.9.1
+
+Existing accounts keep the Original palette in Dark mode. Each person can choose a different [appearance](../using/appearance.md) without changing anyone else’s settings.
+
+Before slicing again, confirm that **Build plate** matches the surface fitted to your printer. If a supported profile has no default, select a surface manually. See [how Build plate is selected](../3d-printing/slicer.md#choose-the-fitted-build-plate).
