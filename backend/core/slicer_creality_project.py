@@ -772,7 +772,7 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
         # slicing; the emitted moves are still audited independently.
         x, y = _choose_safe_tower_position(
             plate, bed_width=bed_width, bed_depth=bed_depth, width=tower_width,
-            minimum_extent=80 if expanded_material_count == 16 else 0)
+            minimum_extent=80 if expanded_material_count and expanded_material_count >= 12 else 0)
         prime_tower = {"x": x, "y": y}
     if prime_tower is not None:
         if not isinstance(prime_tower, dict) or set(prime_tower) != {"x", "y"}:
