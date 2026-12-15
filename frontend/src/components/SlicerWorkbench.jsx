@@ -2075,14 +2075,14 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       const plain = plateObjects.every(item => !(item.colour_paint?.regions || []).length &&
         !Object.keys(item.colour_paint?.faces || {}).length);
       const distinctSlots = new Set(plateObjects.map(item => item.material_slot?.slot_id).filter(Boolean));
-      const expanded = form.engine_version === "7.3.1" &&
-        [4, 8, 16].includes(plateObjects.length) && plain && distinctSlots.size === plateObjects.length &&
+      // The server is authoritative for which engine and printer combinations are qualified.
+      const expanded = [4, 8, 16].includes(plateObjects.length) && plain && distinctSlots.size === plateObjects.length &&
         plateObjects.every(item => !item.modifier_volumes?.length && !item.negative_volumes?.length &&
           !item.variable_layer_profile?.bands?.length && !Object.keys(item.process_overrides || {}).length &&
           ["support_paint", "seam_paint", "fuzzy_skin_paint"].every(key =>
             !item[key]?.regions?.length && !Object.keys(item[key]?.faces || {}).length));
       if (!singlePainted && !(plateObjects.length === 2 && plain) && !expanded) {
-        setError("Use two assigned parts, one colour-painted model, or a qualified Creality Print 7.3.1 plate with 4, 8 or 16 plain parts on distinct loaded CFS slots.");
+        setError("Use two assigned parts, one colour-painted model, or a qualified Creality Print plate with 4, 8 or 16 plain parts on distinct loaded CFS slots.");
         return;
       }
       if (expanded && flushSettings) {

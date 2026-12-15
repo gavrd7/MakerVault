@@ -687,8 +687,8 @@ def _decode_payload(payload):
         files["independent_objects"] = count
     if "creality_native_project" in payload:
         from .creality_project_validation import (
-            EXPANDED_CONTRACT, EXPANDED_PALETTES, EXPANDED_VERSION, PLAIN_CONTRACT,
-            PLAIN_VERSIONS, validate_creality_project,
+            EXPANDED_CONTRACT, EXPANDED_PALETTES, PLAIN_CONTRACT,
+            is_expanded_creality_version, validate_creality_project,
         )
         mode = payload["creality_native_project"]
         plain = mode == PLAIN_CONTRACT
@@ -698,15 +698,15 @@ def _decode_payload(payload):
         if (payload["engine"] != "crealityprint" or model_format != "3mf"
                 or "native_modifier_project" in payload
                 or "creality_model_stls" in payload or "creality_tool_ids" in payload
-                or (plain and (version not in PLAIN_VERSIONS or "filament_profiles" in payload))
-                or (expanded and (version != EXPANDED_VERSION or count not in EXPANDED_PALETTES))
+                or (plain and (not is_expanded_creality_version(version) or "filament_profiles" in payload))
+                or (expanded and (not is_expanded_creality_version(version) or count not in EXPANDED_PALETTES))
                 or (not plain and not expanded and (mode is not True or count != 2))):
             raise WorkerError("Invalid Creality project slicing contract.")
         validate_creality_project(
             files["model"], native_tool_count=1 if plain else count,
             expected_version=version if plain or expanded else None,
             expanded=expanded)
-        files["creality_native_project"] = f"{mode}:{count}" if expanded else mode
+        files["creality_native_project"] = f"{mode}:{count}:{version}" if expanded else mode
     elif model_format == "3mf" and payload["engine"] == "prusaslicer":
         if not (files.get("prusa_offline_mmu") or files.get("prusa_offline_xl") or files.get("prusa_offline_colour") or
                 files.get("prusa_offline_xl_colour") or

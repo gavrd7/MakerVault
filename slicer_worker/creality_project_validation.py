@@ -11,6 +11,10 @@ import re
 import zipfile
 from xml.etree import ElementTree as ET
 
+from backend.core.slicer_creality_qualification import (
+    EXPANDED_PALETTES, is_expanded_creality_version,
+)
+
 from .runner import WorkerError
 from .resource_budget import model_input_budget, operation_memory_budget
 from .three_mf_validation import validate_worker_3mf
@@ -27,9 +31,6 @@ BLOCKED = {"post_process", "post_process_script", "post_process_scripts",
 
 PLAIN_CONTRACT = "plain-v1"
 EXPANDED_CONTRACT = "expanded-v1"
-EXPANDED_VERSION = "7.3.1"
-EXPANDED_PALETTES = frozenset({4, 8, 16})
-PLAIN_VERSIONS = frozenset({"7.3.1", "7.3.2"})
 IDENTITY = "1 0 0 0 1 0 0 0 1 0 0 0"
 
 
@@ -73,14 +74,14 @@ def _validate_expanded_scripts(project, model, count):
         raise WorkerError("Expanded Creality projects cannot add custom G-code scripts.")
 
 
-def _validate_expanded_settings(project, count, generator, identity):
+def _validate_expanded_settings(project, count, generator, identity, version):
     from backend.core.slicer_creality_qualification import (
         CrealityProfileQualificationError, expanded_creality_policy,
     )
     area = project.get("printable_area")
-    if (project["version"] != EXPANDED_VERSION
-            or identity.get("AppVersion") != EXPANDED_VERSION
-            or generator != ["Creality_Print V" + EXPANDED_VERSION]
+    if (project["version"] != version
+            or identity.get("AppVersion") != version
+            or generator != ["Creality_Print V" + version]
             or not isinstance(area, list) or len(area) != 4
             or any(not isinstance(point, str) for point in area)
             or project.get("exclude_object") != "1"
@@ -96,7 +97,7 @@ def _validate_expanded_settings(project, count, generator, identity):
     machine["name"] = project.get("printer_settings_id")
     machine["printable_area"] = ",".join(area)
     try:
-        expanded_creality_policy(machine, version=EXPANDED_VERSION, count=count)
+        expanded_creality_policy(machine, version=version, count=count)
     except CrealityProfileQualificationError as exc:
         raise WorkerError(str(exc)) from None
     _validate_expanded_scripts(project, machine["printer_model"], count)
@@ -114,7 +115,7 @@ def validate_creality_project(data, *, native_tool_count=2, expected_version=Non
         raise WorkerError("Invalid Creality native project size.")
     if type(expanded) is not bool or (expanded and (
             type(native_tool_count) is not int or native_tool_count not in EXPANDED_PALETTES
-            or expected_version != EXPANDED_VERSION)):
+            or not is_expanded_creality_version(expected_version))):
         raise WorkerError("Invalid expanded Creality project mode.")
     if not expanded and (type(native_tool_count) is not int or native_tool_count not in (1, 2)):
         raise WorkerError("Unrecognised Creality native project tool count.")
@@ -182,7 +183,7 @@ def validate_creality_project(data, *, native_tool_count=2, expected_version=Non
             if any(key.lower() in BLOCKED | extra_blocked for key in project):
                 raise WorkerError("Creality native project contains blocked settings.")
             names = project.get("filament_settings_id")
-            if plain and (project["version"] not in PLAIN_VERSIONS
+            if plain and (not is_expanded_creality_version(project["version"])
                           or (expected_version is not None and project["version"] != expected_version)
                           or identity.get("AppVersion") != project["version"]
                           or generator != ["Creality_Print V" + project["version"]]
@@ -195,7 +196,7 @@ def validate_creality_project(data, *, native_tool_count=2, expected_version=Non
                           or len(project["nozzle_diameter"]) != 1):
                 raise WorkerError("Invalid single-material Creality placement settings.")
             if expanded:
-                _validate_expanded_settings(project, native_tool_count, generator, identity)
+                _validate_expanded_settings(project, native_tool_count, generator, identity, expected_version)
             counts = (native_tool_count,) if plain or expanded else (native_tool_count, 4)
             if not isinstance(names, list) or len(names) not in counts or any(
                     not isinstance(name, str) or not 0 < len(name) <= 256 for name in names):

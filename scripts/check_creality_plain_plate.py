@@ -7,6 +7,7 @@ import struct
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from core.slicer_creality_qualification import is_expanded_creality_version
 from core.slicer_creality_plate import (
     audit_creality_plain_object_labels, build_creality_plain_native_project)
 from slicer_worker.creality_runner import run_creality
@@ -143,7 +144,9 @@ def check(binary, version, model, size):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
-    parser.add_argument("--version", choices=("7.3.1", "7.3.2"), required=True)
+    parser.add_argument("--version", required=True)
     options = parser.parse_args()
+    if not is_expanded_creality_version(options.version):
+        parser.error("supply a version in the reviewed Creality release matrix")
     for model, size in (("K1", 220), ("K2", 260)):
         check(options.binary.resolve(strict=True), options.version, model, size)

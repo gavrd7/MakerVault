@@ -1,4 +1,4 @@
-"""Offline 4-, 8- and 16-material build-plate evidence for the exact Creality 7.3.1 Linux binary."""
+"""Offline 4-, 8- and 16-material build-plate evidence for the selected official Creality Linux binary."""
 import argparse
 import base64
 import io
@@ -81,7 +81,7 @@ def fixture_sources(size, centres):
     return rows
 
 
-def candidate(binary, model, size, centres, colours=COLOURS, *, tower=None, legacy_fixture=False):
+def candidate(binary, model, size, centres, colours=COLOURS, *, version, tower=None, legacy_fixture=False):
     machine, process, filament = load_profiles(
         binary.parent / "resources" / "profiles" / "Creality", model)
     for profile in (machine, process, filament):
@@ -93,15 +93,15 @@ def candidate(binary, model, size, centres, colours=COLOURS, *, tower=None, lega
         plate, printer=json.dumps(machine).encode(), process=json.dumps(process).encode(),
         filaments=[json.dumps(dict(filament, filament_colour=[colour])).encode() for colour in colours],
         tool_colours=colours, bed_width=size, bed_depth=size, independent_labels=True,
-        prime_tower=tower,
+        prime_tower=tower, version=version,
         require_verified_multicolor_purge=not legacy_fixture, expanded_material_count=len(colours))
 
 
-def check_stock_k2(binary):
+def check_stock_k2(binary, version):
     # The stock non-Plus preset must not inherit the K2 Plus qualification.
     # Verify this on the actual bundled profile, before any CLI is started.
     try:
-        candidate(binary, "K2", 260, ((66, 66), (194, 66), (66, 194), (194, 194)))
+        candidate(binary, "K2", 260, ((66, 66), (194, 66), (66, 194), (194, 194)), version=version)
     except SlicerProfileError as exc:
         require("wrong native purge protocol" in str(exc),
                 f"Unexpected stock K2 profile rejection: {exc}")
@@ -110,10 +110,10 @@ def check_stock_k2(binary):
     print("Stock K2 correctly declined the modern purge protocol.")
 
 
-def check_layout(binary, model, size, centres, colours, *, expects_bounds_rejection,
+def check_layout(binary, model, size, centres, colours, *, version, expects_bounds_rejection,
                  tower=None, expects_tower_overflow=False, legacy_fixture=False):
     machine, _, _ = load_profiles(binary.parent / "resources/profiles/Creality", model)
-    machine_params = dict(version="7.3.1", count=len(colours), width=size, depth=size)
+    machine_params = dict(version=version, count=len(colours), width=size, depth=size)
     policy = expanded_creality_policy(machine, **machine_params)
     require((policy.purge_protocol == "legacy") == legacy_fixture,
             "Unexpected stock Creality purge policy.")
@@ -121,7 +121,7 @@ def check_layout(binary, model, size, centres, colours, *, expects_bounds_reject
         require(model == "K2" and colours == COLOURS and tower is None,
                 "Stock legacy K2 fixture identity changed.")
     project = candidate(binary, model, size, centres, colours,
-                        tower=tower, legacy_fixture=legacy_fixture)
+                        version=version, tower=tower, legacy_fixture=legacy_fixture)
     checked_machine, process, filament = load_profiles(
         binary.parent / "resources" / "profiles" / "Creality", model)
 
@@ -130,7 +130,7 @@ def check_layout(binary, model, size, centres, colours, *, expects_bounds_reject
 
     palette = [encoded(json.dumps(dict(filament, filament_colour=[colour])).encode())
                for colour in colours]
-    request = dict(job_id=str(uuid.uuid4()), engine="crealityprint", engine_version="7.3.1",
+    request = dict(job_id=str(uuid.uuid4()), engine="crealityprint", engine_version=version,
                    model_format="3mf", model=encoded(project), creality_native_project="expanded-v1",
                    printer_profile=encoded(json.dumps(checked_machine).encode()),
                    process_profile=encoded(json.dumps(process).encode()),
@@ -138,7 +138,8 @@ def check_layout(binary, model, size, centres, colours, *, expects_bounds_reject
     decoded = _decode_payload(request)
     if legacy_fixture:
         variants = [dict(request, creality_native_project=True),
-                    dict(request, engine_version="7.3.2")]
+                    dict(request, engine_version="99.0.0"),
+                    dict(request, engine_version="7.3.2" if version == "7.3.1" else "7.3.1")]
         for member, update in (
             ("Metadata/project_settings.config",
              lambda blob: json.dumps(dict(json.loads(blob), machine_start_gcode="G28")).encode()),
@@ -173,7 +174,16 @@ def check_layout(binary, model, size, centres, colours, *, expects_bounds_reject
             (root / f"filament-{index}.json").write_bytes(preset)
         (root / "creality-native-project.marker").write_text(
             decoded["creality_native_project"], encoding="ascii")
-        result = run_creality(binary, root, timeout_seconds=120)
+        try:
+            result = run_creality(binary, root, timeout_seconds=120)
+        except WorkerError as exc:
+            # Newer CLI builds can reject this negative fixture themselves.
+            # Generic validation failures do not establish out-of-bed detection.
+            if (expects_tower_overflow and getattr(exc, "cli_exit_code", None) == 205
+                    and getattr(exc, "cli_prime_tower_outside", False)):
+                print(f"Creality Print {version} {model}: native CLI rejected the outside prime tower.")
+                return
+            raise
         raw = Path(result["gcode_path"]).read_bytes()
         verify_multi_material_output(raw, expected_native_tools(project))
         verify(raw, centres, colours)
@@ -228,7 +238,7 @@ def check_layout(binary, model, size, centres, colours, *, expects_bounds_reject
         if expects_bounds_rejection:
             machine, _, _ = load_profiles(binary.parent / "resources/profiles/Creality", model)
             require(matches_reviewed_creality_startup(
-                raw.decode("utf-8"), strict, machine, version="7.3.1", width=size, depth=size),
+                raw.decode("utf-8"), strict, machine, version=version, width=size, depth=size),
                 f"{model}: strict parser did not match the six exact native startup strokes.")
         else:
             require(strict["startup_outside"] == 0, f"{model}: unexpected startup extrusion outside the bed.")
@@ -239,7 +249,7 @@ def check_layout(binary, model, size, centres, colours, *, expects_bounds_reject
             print("Strict bounds: six stock startup strokes and no outside toolpath extrusion.")
         else:
             verify_original_bounds(raw, size, model, expects_bounds_rejection)
-    print(f"Creality Print 7.3.1 {model}: {len(colours)} separately routed and deposited parts.")
+    print(f"Creality Print {version} {model}: {len(colours)} separately routed and deposited parts.")
 
 
 def verify_original_bounds(raw, size, model, expects_bounds_rejection):
@@ -254,14 +264,14 @@ def verify_original_bounds(raw, size, model, expects_bounds_rejection):
         require(not expects_bounds_rejection, "Bounds rejection changed; review before promotion.")
 
 
-def check(binary):
-    check_stock_k2(binary)
+def check(binary, version):
+    check_stock_k2(binary, version)
     check_layout(binary, "K2", 260, ((70, 70), (180, 70), (70, 165), (145, 165)), COLOURS,
-                 expects_bounds_rejection=True, legacy_fixture=True)
-    check_layout(binary, "K2 Plus", SIZE, CENTRES, COLOURS, expects_bounds_rejection=True)
+                 version=version, expects_bounds_rejection=True, legacy_fixture=True)
+    check_layout(binary, "K2 Plus", SIZE, CENTRES, COLOURS, version=version, expects_bounds_rejection=True)
     check_layout(binary, "Ender-3 V3 Mega", 420,
                  ((117, 117), (302, 117), (117, 302), (302, 302)),
-                 COLOURS, expects_bounds_rejection=False)
+                 COLOURS, version=version, expects_bounds_rejection=False)
     for count in (8, 16):
         centres = tuple((85 + 60 * (i % 4), 60 + 57 * (i // 4)) for i in range(count))
         colours = tuple("#%02X%02X%02X" % (i * 11 + 13, (i * 41 + 14) % 255,
@@ -271,12 +281,14 @@ def check(binary):
             # emitted tower. Do not hide this genuine extrusion violation
             # by treating all out-of-bed moves as manufacturer priming.
             check_layout(binary, "K2 Plus", SIZE, centres, colours,
-                         expects_bounds_rejection=True, tower={"x": 293, "y": 293},
+                         version=version, expects_bounds_rejection=True, tower={"x": 293, "y": 293},
                          expects_tower_overflow=True)
-        check_layout(binary, "K2 Plus", SIZE, centres, colours, expects_bounds_rejection=True)
+        check_layout(binary, "K2 Plus", SIZE, centres, colours, version=version, expects_bounds_rejection=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
-    check(parser.parse_args().binary.resolve(strict=True))
+    parser.add_argument("--version", required=True)
+    args = parser.parse_args()
+    check(args.binary.resolve(strict=True), args.version)

@@ -4,6 +4,7 @@ import hashlib
 import math
 import re
 
+from .slicer_creality_qualification import is_expanded_creality_version
 from .slicer_gcode_bounds import GcodeExtrusionBoundsError, MAX_LINES
 from .slicer_resource_budget import gcode_transport_budget, memory_budget
 
@@ -12,7 +13,7 @@ from .slicer_resource_budget import gcode_transport_budget, memory_budget
 _WORD = re.compile(r"([A-Z])([+-]?(?:\d+(?:\.\d*)?|\.\d+))")
 _COMMAND = re.compile(r"^([GM])0*(\d+)(?![\d.])")
 _OUTSIDE_SAMPLE_MAX = 16
-# Exact publisher-supplied 7.3.1 resolved start macros. The digest is a
+# Exact publisher-supplied resolved start macros. The digest is a
 # content check, not merely a model-name check or permission to move a printer.
 _REVIEWED_STARTUP = {
     "Creality K2 0.4 nozzle": (
@@ -128,7 +129,7 @@ def matches_reviewed_creality_startup(gcode, report, machine, *, version, width,
     and tower audit. It deliberately does not mark the full output as safe,
     even if the signature is present.
     """
-    if version != "7.3.1" or not isinstance(machine, dict):
+    if not is_expanded_creality_version(version) or not isinstance(machine, dict):
         return False
     name = machine.get("name")
     if not isinstance(name, str) or name not in _REVIEWED_STARTUP:

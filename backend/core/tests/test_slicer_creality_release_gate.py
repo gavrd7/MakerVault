@@ -130,7 +130,7 @@ class CrealityExpandedEvidenceTests(SimpleTestCase):
         }
         with self.assertRaisesRegex(CrealityCfsGateError, "not the qualified stock macros"):
             expanded_creality_policy(machine, version="7.3.1", count=4, width=350, depth=350)
-        for version, count, width in (("7.3.2", 4, 350), ("7.3.1", 5, 350),
+        for version, count, width in (("99.0.0", 4, 350), ("7.3.1", 5, 350),
                                        ("7.3.1", 4, 360)):
             with self.subTest(version=version, count=count, width=width), self.assertRaises(CrealityCfsGateError):
                 expanded_creality_policy(machine, version=version, count=count, width=width, depth=350)

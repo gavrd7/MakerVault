@@ -1,4 +1,4 @@
-"""Pure Creality Print 7.3.1 stock machine policy shared by worker and app."""
+"""Reviewed Creality Print stock machine policies shared by app and worker."""
 
 from dataclasses import dataclass
 from hashlib import sha256
@@ -6,6 +6,14 @@ from hashlib import sha256
 
 class CrealityProfileQualificationError(ValueError):
     """The selected machine/palette does not match qualified stock inputs."""
+
+
+@dataclass(frozen=True)
+class ReviewedCrealityAsset:
+    build: str
+    appimage_sha256: str
+    launcher_sha256: str
+    native_sha256: str
 
 
 @dataclass(frozen=True)
@@ -23,7 +31,7 @@ _K2_END = "2267b4fcd8d8bf42fa35b9f70a36cc4ca8f9c7d4b0769129f86034e7ecb23f9c"
 # Resolved, bundled stock configurations from the verified 7.3.1.6378 Linux
 # release. These fixture counts are not physical slot availability. Each job
 # must separately authenticate its printer and verify all selected loaded slots.
-_QUALIFIED = {
+_STOCK_73 = {
     "Creality K2": ExpandedCrealityPolicy(
         260, (4,), "legacy", True,
         "1d30c61d6813335b850e815ef18d5287bab69b64928277903541753ee52d80b0",
@@ -42,12 +50,49 @@ _QUALIFIED = {
 }
 
 
+# CI runs the same full native contract against every exact asset here.
+# A new release can reuse the stock policy if the fixtures pass as-is.
+# Identical AppRun launchers can execute different native ELF builds.
+_CRE_73_LAUNCHER = "b5038d0cdf458dfb847f210cae8c8d957999c4454c50991da62bd4aad1ee29d4"
+_REVIEWED_RELEASES = {
+    "7.3.1": (_STOCK_73, (ReviewedCrealityAsset(
+        "6378", "f8c8dbf18a6b0d5878961b24490fc20958eefe2f03f6a89f524cb9b21e55a107",
+        _CRE_73_LAUNCHER, "5e0f31568f535f83611b72ec4e8d277bd193eee63daf8367dbfd0b5c6221a6d0"),)),
+    "7.3.2": (_STOCK_73, (ReviewedCrealityAsset(
+        "6412", "8bb5dc45a8dc5a3cbc8def89cfb8e36fcd19c839b77e9e8b622d97624b0ff05a",
+        _CRE_73_LAUNCHER, "4ce15b61ff52ec8edc5a76b264e27b5efe7f66d977b514cf1d58310c8d6a33f4"),)),
+    "7.3.3": (_STOCK_73, (
+        ReviewedCrealityAsset(
+            "6461", "a17cb313434eda3edffafd0e4c0a8cd4b73853a44b64495d4a1b3bd08ebd75b0",
+            _CRE_73_LAUNCHER, "37aa58a016d75d0d3c88c29c090ea120f9f94769dbddb84f4ab16f6f9bf85726"),
+        ReviewedCrealityAsset(
+            "6465", "24797d80a9d68642c9edcdddafea7a3bad60293757630cd7970cbec8e232df35",
+            _CRE_73_LAUNCHER, "390e556dc48befa91a6d31a3d19f62445a3169229e7d9572ac9cc64d27b55844"),
+    )),
+}
+EXPANDED_PALETTES = frozenset({4, 8, 16})
+
+
+def is_expanded_creality_version(version):
+    return isinstance(version, str) and version in _REVIEWED_RELEASES
+
+
+def reviewed_creality_assets(version):
+    return _REVIEWED_RELEASES[version][1] if is_expanded_creality_version(version) else ()
+
+
+def reviewed_creality_matrix():
+    from dataclasses import asdict
+    return [{"version": version, **asdict(asset)}
+            for version in _REVIEWED_RELEASES for asset in reviewed_creality_assets(version)]
+
+
 def expanded_creality_policy(machine, *, version, count, width=None, depth=None):
     """Require the verified machine geometry, capability and exact OEM macros."""
-    if version != "7.3.1" or type(count) is not int or not isinstance(machine, dict):
+    if not is_expanded_creality_version(version) or type(count) is not int or not isinstance(machine, dict):
         raise CrealityProfileQualificationError("Expanded Creality profile or version is not qualified.")
     model = machine.get("printer_model")
-    policy = _QUALIFIED.get(model) if isinstance(model, str) else None
+    policy = _REVIEWED_RELEASES[version][0].get(model) if isinstance(model, str) else None
     if not policy or count not in policy.qualified_counts:
         raise CrealityProfileQualificationError("Expanded Creality material count is not qualified for this profile.")
     size = policy.printable_size

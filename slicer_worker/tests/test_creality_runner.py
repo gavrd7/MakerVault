@@ -1,12 +1,16 @@
 """Creality CLI contract tests do not need an installed Creality binary."""
 import json
+from hashlib import sha256
 import struct
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from slicer_worker.creality_runner import creality_command, run_creality, _cli_failure_reason, _cli_validation_category
+from slicer_worker.creality_runner import (
+    creality_command, run_creality, _cli_failure_reason, _cli_validation_category,
+    _require_reviewed_expanded_runtime,
+)
 from slicer_worker.runner import WorkerError
 
 
@@ -27,6 +31,23 @@ class CrealityCommandTests(TestCase):
         (self.root / "input.stl").write_bytes(one_triangle_stl())
         for kind in ("printer", "filament", "process"):
             (self.root / (kind + ".json")).write_text(json.dumps({"name": kind}))
+
+    def test_expanded_runtime_binds_the_native_elf_not_just_its_launcher(self):
+        from backend.core.slicer_creality_qualification import ReviewedCrealityAsset
+
+        native = self.root / "bin" / "CrealityPrint"
+        native.parent.mkdir()
+        native.write_bytes(b"reviewed native executable")
+        asset = ReviewedCrealityAsset(
+            "1234", "0" * 64, sha256(self.binary.read_bytes()).hexdigest(),
+            sha256(native.read_bytes()).hexdigest(),
+        )
+        with patch("backend.core.slicer_creality_qualification.reviewed_creality_assets",
+                   return_value=(asset,)):
+            _require_reviewed_expanded_runtime(self.binary, "7.3.2")
+            native.write_bytes(b"different native executable")
+            with self.assertRaisesRegex(WorkerError, "reviewed official engine build"):
+                _require_reviewed_expanded_runtime(self.binary, "7.3.2")
 
     def test_uses_creality_731_accepted_cli_flags(self):
         cmd = creality_command(self.binary, self.root)
