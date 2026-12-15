@@ -307,21 +307,22 @@ def _native_palette_settings(project, filaments, *, palette_slots=4):
 
     The currently verified Creality 7.3.x single-nozzle native project
     format has four logical filament positions even when only two are
-    assigned to models. This is a bounded encoder, not a K2 model allowlist
-    or a universal Creality machine layout. Unused positions are filled from an
+    assigned to models. Wider palettes are encoded only for isolated native
+    evidence fixtures. This is not a universal Creality machine layout. Unused positions are filled from an
     already-resolved and hash-checked native preset, not from any unknown
     CFS spool. They are not assigned to geometry and cannot start prints.
     """
-    if len(filaments) not in (2, 4) or palette_slots != 4:
+    if (palette_slots not in (4, 8, 16)
+            or len(filaments) != palette_slots and (palette_slots, len(filaments)) != (4, 2)):
         raise SlicerProfileError("Unsupported Creality CFS palette size.")
     names = project.get("filament_settings_id")
     if not isinstance(names, list) or len(names) != len(filaments):
         raise SlicerProfileError("Creality native filament identities are incomplete.")
     # Two-tool jobs retain neutral placeholders for inactive positions.
-    # The four-tool research fixture supplies all four profiles explicitly.
-    project["filament_settings_id"] = names * (4 // len(names))
+    # Wider research fixtures supply every requested profile explicitly.
+    project["filament_settings_id"] = names * (palette_slots // len(names))
     for key, value in tuple(project.items()):
-        if key in _PER_TOOL_KEYS and isinstance(value, list) and len(value) == 2:
+        if palette_slots == 4 and len(filaments) == 2 and key in _PER_TOOL_KEYS and isinstance(value, list) and len(value) == 2:
             project[key] = [value[0], value[1], value[0], value[1]]
     # Creality Print treats filament_colour.size() as the number of physical
     # filaments in object_used_extruders(). Without this vector, its default
@@ -335,7 +336,7 @@ def _native_palette_settings(project, filaments, *, palette_slots=4):
     colours = project.get("filament_colour")
     if colours is None:
         colour_sources = project.get("default_filament_colour")
-        if not isinstance(colour_sources, list) or len(colour_sources) not in (2, 4):
+        if not isinstance(colour_sources, list) or len(colour_sources) not in ((2, 4) if palette_slots == 4 else (palette_slots,)):
             colour_sources = None
         if colour_sources is None:
             colours = ["#FFFFFF"] * palette_slots
@@ -344,10 +345,10 @@ def _native_palette_settings(project, filaments, *, palette_slots=4):
                        len(value) == 7 and value.startswith("#") and
                        all(ch in "0123456789abcdefABCDEF" for ch in value[1:])
                        else "#FFFFFF" for value in colour_sources]
-            if len(colours) == 2:
+            if len(colours) == 2 and palette_slots == 4:
                 colours *= 2
         project["filament_colour"] = colours
-    elif (not isinstance(colours, list) or len(colours) not in (2, palette_slots)
+    elif (not isinstance(colours, list) or len(colours) not in ((2, 4) if palette_slots == 4 else (palette_slots,))
           or any(not isinstance(value, str) or len(value) != 7 or
                  not value.startswith("#") or
                  any(ch not in "0123456789abcdefABCDEF" for ch in value[1:])
@@ -375,7 +376,7 @@ def _native_palette_settings(project, filaments, *, palette_slots=4):
         elif isinstance(values, list) and isinstance(existing, list) and len(existing) != len(values):
             if len(existing) == 1 and len(values) == palette_slots:
                 project[key] = existing * palette_slots
-            elif len(existing) == 2 and len(values) == palette_slots:
+            elif len(existing) == 2 and palette_slots == len(values) == 4:
                 project[key] = existing * 2
             else:
                 raise SlicerProfileError("Invalid native Creality vector size: " + key)
@@ -390,14 +391,14 @@ def _native_palette_settings(project, filaments, *, palette_slots=4):
     project.setdefault("flush_volumes_vector", ["140"] * (palette_slots * 2))
     matrix = project["flush_volumes_matrix"]
     vector = project["flush_volumes_vector"]
-    if isinstance(matrix, list) and len(matrix) == 4:
+    if palette_slots == 4 and isinstance(matrix, list) and len(matrix) == 4:
         # Expand a source 2x2 matrix by repeating its material-specific
         # transition values for unassigned virtual slots.
         project["flush_volumes_matrix"] = [
             matrix[(source % 2) * 2 + (destination % 2)]
             for source in range(palette_slots)
             for destination in range(palette_slots)]
-    if isinstance(vector, list) and len(vector) == 4:
+    if palette_slots == 4 and isinstance(vector, list) and len(vector) == 4:
         project["flush_volumes_vector"] = vector * 2
     if (not isinstance(project["flush_volumes_matrix"], list) or
             len(project["flush_volumes_matrix"]) != palette_slots ** 2 or
@@ -439,7 +440,7 @@ def _mark_creality_support_overrides(project, keys):
     if not selected or not selected <= _CREALITY_SUPPORT_OVERRIDE_KEYS:
         raise SlicerProfileError("Invalid Creality support override keys.")
     palette = project.get("filament_settings_id")
-    if not isinstance(palette, list) or len(palette) not in (2, 4):
+    if not isinstance(palette, list) or len(palette) not in (2, 4, 8, 16):
         raise SlicerProfileError("Creality support override requires a verified filament palette.")
     width = len(palette) + 2
     value = project.get("different_settings_to_system")
@@ -562,7 +563,7 @@ def _preserve_creality_machine_multicolor_capability(project, machine, *,
             "multicolour purge script; printer-ready slicing is blocked.")
     rows = project.get("different_settings_to_system")
     palette = project.get("filament_settings_id")
-    if (not isinstance(palette, list) or len(palette) != 4
+    if (not isinstance(palette, list) or len(palette) not in (4, 8, 16)
             or not isinstance(rows, list) or len(rows) != len(palette) + 2
             or any(not isinstance(row, str) or len(row) > 8192 for row in rows)):
         raise SlicerProfileError("Invalid Creality native printer capability overrides.")
@@ -587,7 +588,7 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
                                     preserve_native_flush_overrides=True,
                                     require_verified_multicolor_purge=False,
                                     plain_plate=False, independent_labels=False,
-                                    four_material_fixture=False):
+                                    offline_material_fixture_count=None):
     """Create a self-contained *candidate* Creality project 3MF.
 
     Deliberately not a verified CLI route. Project settings must first pass
@@ -602,12 +603,14 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
     if type(plain_plate) is not bool or (plain_plate and any(value is not None for value in
             (prime_tower, tool_colours, flush_settings, tool_bindings, layer_ranges))):
         raise SlicerProfileError("Invalid plain Creality plate options.")
-    if type(four_material_fixture) is not bool or (four_material_fixture and (
-            plain_plate or version != "7.3.1" or not independent_labels
+    if offline_material_fixture_count is not None and (
+            type(offline_material_fixture_count) is not int
+            or offline_material_fixture_count not in (4, 8, 16) or plain_plate
+            or version != "7.3.1" or not independent_labels
             or not require_verified_multicolor_purge or flush_settings is not None
-            or layer_ranges is not None)):
-        raise SlicerProfileError("Invalid offline four-material fixture options.")
-    expected_count = 1 if plain_plate else 4 if four_material_fixture else 2
+            or layer_ranges is not None):
+        raise SlicerProfileError("Invalid offline expanded-material fixture options.")
+    expected_count = 1 if plain_plate else offline_material_fixture_count or 2
     if not isinstance(filaments, (list, tuple)) or len(filaments) != expected_count:
         raise SlicerProfileError("Creality project candidate has an invalid filament count.")
     if not isinstance(version, str) or not version:
@@ -715,7 +718,8 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
             for keys in sources
         ]
     else:
-        _native_palette_settings(project, filament_settings)
+        _native_palette_settings(
+            project, filament_settings, palette_slots=offline_material_fixture_count or 4)
     # Creality's project loader restores a system print preset and otherwise
     # discards non-default support options from project_settings.config.
     # Mark only explicitly selected native support keys, not arbitrary user
@@ -745,7 +749,7 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
     # accept [1, 1] for two filaments / one nozzle.
     nozzles = project.get("nozzle_diameter")
     if not plain_plate and isinstance(nozzles, list) and len(nozzles) == 1:
-        project["filament_map"] = ["1", "1", "1", "1"]
+        project["filament_map"] = ["1"] * len(project["filament_settings_id"])
     project["print_settings_id"] = str(print_settings.get("name") or "MakerVault process")
     project["printer_settings_id"] = str(machine.get("name") or "MakerVault printer")
     if prime_tower is None and project.get("enable_prime_tower", "1") != "0":

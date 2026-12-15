@@ -1,4 +1,4 @@
-"""Offline four-material build-plate evidence for the exact Creality 7.3.1 Linux binary."""
+"""Offline 4-, 8- and 16-material build-plate evidence for the exact Creality 7.3.1 Linux binary."""
 import argparse
 import json
 import os
@@ -13,16 +13,18 @@ from core.slicer_creality_project import build_creality_project_candidate
 from core.slicer_plate_3mf import build_plate_3mf
 from core.slicer_profiles import SlicerProfileError
 from core.slicer_gcode_bounds import audit_extrusion_xy_bounds, GcodeExtrusionBoundsError
+from core.slicer_creality_release_gate import audit_creality_multicolor_gcode
 
 SIZE = 350
 COLOURS = ("#111111", "#DD2222", "#22AA22", "#2222DD")
 CENTRES = ((109, 109), (241, 109), (109, 241), (241, 241))
 
 
-def verify(raw):
-    audit_creality_plain_object_labels(raw, expected=4)
-    require(("; filament_colour = " + ";".join(COLOURS) + "\n").encode() in raw,
-            "Creality changed the four native colour bindings.")
+def verify(raw, centres=CENTRES, colours=COLOURS):
+    count = len(centres)
+    audit_creality_plain_object_labels(raw, expected=count)
+    require(("; filament_colour = " + ";".join(colours) + "\n").encode() in raw,
+            "Creality changed the native colour bindings.")
     seen = set()
     active = tool = None
     position = [None, None]
@@ -32,8 +34,8 @@ def verify(raw):
     for line in raw.decode().splitlines():
         if match := re.fullmatch(r"T([0-9]+)", line):
             tool = int(match[1])
-            require(tool in range(4), "Unexpected tool.")
-        elif match := re.match(r"EXCLUDE_OBJECT_START NAME=Model_([1-4])_", line):
+            require(tool in range(count), "Unexpected tool.")
+        elif match := re.match(r"EXCLUDE_OBJECT_START NAME=Model_([1-9][0-9]*)_", line):
             active = int(match[1]) - 1
         elif line.startswith("EXCLUDE_OBJECT_END "):
             active = None
@@ -53,15 +55,15 @@ def verify(raw):
                     e = axes["E"]
                 if (active is not None and positive and role == "outer wall"
                         and None not in [*position, *end] and end != position):
-                    cx, cy = CENTRES[active]
+                    cx, cy = centres[active]
                     require(tool == active and all(abs(x - cx) <= 8.1 and abs(y - cy) <= 8.1
                         for x, y in (position, end)), "Outer wall used the wrong tool or position.")
                     seen.add(active)
             position = end
-    require(seen == set(range(4)), "Missing positive outer-wall extrusion for a tool/model.")
+    require(seen == set(range(count)), "Missing positive outer-wall extrusion for a tool/model.")
 
 
-def candidate(binary, model, size, centres):
+def candidate(binary, model, size, centres, colours=COLOURS):
     machine, process, filament = load_profiles(
         binary.parent / "resources" / "profiles" / "Creality", model)
     for profile in (machine, process, filament):
@@ -70,12 +72,12 @@ def candidate(binary, model, size, centres):
     rows = [({"asset_id": str(i), "x_mm": x - size / 2, "y_mm": y - size / 2,
               "scale_percent": 100, "rotation_deg": 0}, box(16, 16))
             for i, (x, y) in enumerate(centres)]
-    plate = build_plate_3mf(rows, bed_width=size, bed_depth=size, native_tool_indices=list(range(4)))
+    plate = build_plate_3mf(rows, bed_width=size, bed_depth=size, native_tool_indices=list(range(len(colours))))
     return build_creality_project_candidate(
         plate, printer=json.dumps(machine).encode(), process=json.dumps(process).encode(),
-        filaments=[json.dumps(dict(filament, filament_colour=[colour])).encode() for colour in COLOURS],
-        tool_colours=COLOURS, bed_width=size, bed_depth=size, independent_labels=True,
-        require_verified_multicolor_purge=True, four_material_fixture=True)
+        filaments=[json.dumps(dict(filament, filament_colour=[colour])).encode() for colour in colours],
+        tool_colours=colours, bed_width=size, bed_depth=size, independent_labels=True,
+        require_verified_multicolor_purge=True, offline_material_fixture_count=len(colours))
 
 
 def check_stock_k2(binary):
@@ -91,9 +93,8 @@ def check_stock_k2(binary):
     print("Stock K2 four-material case correctly rejected: native CFS mode is not explicit.")
 
 
-def check(binary):
-    check_stock_k2(binary)
-    project = candidate(binary, "K2 Plus", SIZE, CENTRES)
+def check_layout(binary, model, size, centres, colours, *, expects_bounds_rejection):
+    project = candidate(binary, model, size, centres, colours)
     with TemporaryDirectory(prefix="creality-four-") as directory:
         root = Path(directory)
         (root / "input.3mf").write_bytes(project)
@@ -104,16 +105,32 @@ def check(binary):
                      capture_output=True, timeout=120)
         require(result.returncode == 0, result.stdout[-4000:].decode(errors="replace"))
         raw = (root / "output" / "plate_1.gcode").read_bytes()
-        verify(raw)
+        verify(raw, centres, colours)
+        purge = audit_creality_multicolor_gcode(raw)
+        require(purge["offline_native_purge_observed"], "Expected native purge was not observed.")
         try:
-            audit_extrusion_xy_bounds(raw.decode("utf-8"), width=SIZE, depth=SIZE)
+            audit_extrusion_xy_bounds(raw.decode("utf-8"), width=size, depth=size)
         except GcodeExtrusionBoundsError as exc:
             require(str(exc) == "Generated G-code extrudes outside the native printable rectangle.",
                     "Unexpected bounds audit result.")
-            print("Stock native startup priming is outside the printable rectangle; no production admission.")
+            require(expects_bounds_rejection, "Unexpected bounds rejection on stock " + model)
+            print("Bounds rejection retained; no production admission.")
         else:
-            raise RuntimeError("Bounds rejection changed; review with the production audit before promotion.")
-    print("Creality Print 7.3.1 K2 Plus: exact positions, routing and deposited walls for all four tools.")
+            require(not expects_bounds_rejection, "Bounds rejection changed; review before promotion.")
+    print(f"Creality Print 7.3.1 {model}: {len(colours)} separately routed and deposited parts.")
+
+
+def check(binary):
+    check_stock_k2(binary)
+    check_layout(binary, "K2 Plus", SIZE, CENTRES, COLOURS, expects_bounds_rejection=True)
+    check_layout(binary, "Ender-3 V3 Mega", 420,
+                 ((117, 117), (302, 117), (117, 302), (302, 302)),
+                 COLOURS, expects_bounds_rejection=False)
+    for count in (8, 16):
+        centres = tuple((85 + 60 * (i % 4), 60 + 57 * (i // 4)) for i in range(count))
+        colours = tuple("#%02X%02X%02X" % (i * 11 + 13, (i * 41 + 14) % 255,
+                                            (i * 75 + 29) % 255) for i in range(count))
+        check_layout(binary, "K2 Plus", SIZE, centres, colours, expects_bounds_rejection=True)
 
 
 if __name__ == "__main__":
