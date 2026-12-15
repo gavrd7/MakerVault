@@ -1627,9 +1627,14 @@ export default function SlicerPrepareWorkspace({
         ? "Prusa MMU/XL/INDX requires two to 200 tool-assigned models, or one qualified painted MMU/XL model with T0 base."
         : "Complete the Prusa native tool editor, assign all model tools and owned filament presets, and specify an MMU tower and purge matrix when required."
       : "";
+  const crealityImportedMaterialLimit = activeEngine === "crealityprint" &&
+    requiredMultiSlots.length > 1 && (objects.length > 2 || requiredMultiSlots.length > 2)
+    ? `This plate uses ${objects.length} models and ${requiredMultiSlots.length} assigned filaments. MakerVault’s Creality CFS slicing currently supports two models using two filaments, or one model painted with two filaments. Save the draft or choose a compatible engine to retain the full plate.`
+    : "";
   const sliceBlockReason = draftBlockReason ||
     bedBlockReason ||
     prusaNativeBlockReason ||
+    crealityImportedMaterialLimit ||
     paintingRoutingNotice ||
     crealityExperimentalPaintReason ||
     nativeEditReason ||
