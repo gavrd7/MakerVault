@@ -7,6 +7,7 @@ import {crealityExpandedPlainPlate} from "./slicerCrealityPlate.js";
 import {addVariableLayerBand} from "./slicerVariableLayers.js";
 import {anycubicIndependentLayerSchedules} from "./slicerAnycubicLayers.js";
 import SlicerUiIcon from "./SlicerUiIcon";
+import SlicerPatternChoice, {isSlicerPatternField} from "./SlicerPatternChoice";
 import {BedIllustration} from "./SlicerBedTypePicker";
 import {NATIVE_TOOL_FEATURES, FEATURE_NAMES, usedNativeFeatures} from "./slicerEngineCompatibility";
 import SlicerFlushVolumes from "./SlicerFlushVolumes";
@@ -2103,8 +2104,10 @@ export default function SlicerPrepareWorkspace({
               <div key={section} className="slicerNativeSettingSection">
                 <h5>{section}</h5>
                 {visibleNativeFields.filter(([, spec]) => (spec.section || "Other") === section)
-                  .map(([key, spec]) => (
-                  <label key={key} className="slicerNativeSettingField">
+                  .map(([key, spec]) => {
+                  const illustrated = !!spec.options && isSlicerPatternField(key);
+                  const Row = illustrated ? "div" : "label";
+                  return <Row key={key} className={"slicerNativeSettingField" + (illustrated ? " slicerPatternSettingField" : "")}>
                     <span>{spec.label} {spec.unit ? "(" + spec.unit + ")" : ""}
                       {settingsSearch.trim() && <small> · {spec.category}</small>}
                       {editingOverrides[key] !== undefined && <small className="slicerSettingModified">Modified</small>}
@@ -2114,6 +2117,11 @@ export default function SlicerPrepareWorkspace({
                         disabled={!canEdit || busy || (editingObject && !selectedObject) || (snapmakerIndependentLayers && key === "enable_prime_tower")}
                         checked={!(snapmakerIndependentLayers && key === "enable_prime_tower") && String(editingOverrides[key] ?? (editingObject ? inheritedValue(key, spec) : spec.current)) === "1"}
                         onChange={event => updateNativeChoice(key, event.target.checked ? "1" : "0")} />
+                    ) : illustrated ? (
+                      <SlicerPatternChoice label={spec.label} options={spec.options}
+                        disabled={!canEdit || busy || (editingObject && !selectedObject)}
+                        value={editingOverrides[key] ?? (editingObject ? inheritedValue(key, spec) : spec.current)}
+                        onChange={value => updateNativeChoice(key, value)} />
                     ) : spec.options ? (
                       <select aria-label={spec.label}
                         disabled={!canEdit || busy || (editingObject && !selectedObject)}
@@ -2135,8 +2143,8 @@ export default function SlicerPrepareWorkspace({
                         })}
                         aria-label={spec.label} />
                     )}
-                  </label>
-                ))}
+                  </Row>;
+                })}
               </div>
             ))}
             {visibleNativeFields.length === 0 &&

@@ -8889,3 +8889,33 @@ a:focus-visible,
   min-height:34px;
   padding:6px 11px;
 }
+
+/* Illustrated infill/surface selectors stay inside the scrollable settings rail,
+   rather than clipping a floating popup on narrow screens. */
+.slicerNativeSettingField.slicerPatternSettingField{grid-template-columns:minmax(0,1fr);gap:5px}
+.slicerPatternChoice{min-width:0;display:grid;gap:4px}
+.slicerPatternChoice>.slicerPatternTrigger,
+.slicerPatternOptions>[role="option"]{
+  display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:7px;
+  min-width:0;min-height:38px;padding:5px 8px;text-align:left;font:inherit;
+  color:var(--mv-ui-title,#e4edf7);background:var(--mv-ui-control,#111c29);
+}
+.slicerPatternChoice>.slicerPatternTrigger{
+  width:100%;border:1px solid var(--mv-ui-border,#43566d);border-radius:6px;
+}
+.slicerPatternChoice>.slicerPatternTrigger:focus-visible{
+  outline:2px solid var(--mv-ui-accent,#a78bfa);outline-offset:1px;
+}
+.slicerPatternTrigger>span,.slicerPatternOptions>[role="option"]>span{overflow-wrap:anywhere}
+.slicerPatternOptions{
+  max-height:min(16rem,40vh);overflow:auto;overscroll-behavior:contain;
+  border:1px solid var(--mv-ui-border,#43566d);border-radius:6px;background:var(--mv-ui-control,#111c29);
+}
+.slicerPatternOptions>[role="option"]{cursor:pointer}
+.slicerPatternOptions>[role="option"]:hover,.slicerPatternOptions>.slicerPatternOptionActive{
+  background:var(--mv-ui-hover,#273453);
+}
+.slicerPatternOptions>[aria-selected="true"]{box-shadow:inset 2px 0 var(--mv-ui-accent,#a78bfa)}
+.slicerPatternOptions>[aria-disabled="true"]{opacity:.6;cursor:default}
+.slicerPatternTile{display:block;width:24px;height:24px;color:inherit}
+.slicerPatternChevron{text-align:center}

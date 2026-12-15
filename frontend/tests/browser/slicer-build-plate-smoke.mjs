@@ -11,6 +11,7 @@ const stl = await readFile(new URL("../../../slicer_worker/fixtures/tetrahedron.
 const server = await createServer({ root, configFile: false, server: { host: "127.0.0.1", port: 0 }, logLevel: "error" });
 await server.listen();
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+const patternOnly = process.env.MAKERVAULT_PATTERN_ONLY === "1";
 const blockPreviewWorker = process.env.MAKERVAULT_BLOCK_PREVIEW_WORKER === "1";
 const browser = await chromium.launch({ headless: true, executablePath: process.env.MAKERVAULT_CHROMIUM,
   args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
@@ -19,6 +20,12 @@ const engine_version = "2.5.3";
 const otherEngine = "crealityprint";
 const otherVersion = "7.3.1";
 const profiles = ["printer", "filament", "process"].map(kind => ({ id: kind, name: kind + " fixture", kind, engine, engine_version }));
+const patternFields = {
+  top_surface_pattern: "Top surface pattern",
+  bottom_surface_pattern: "Bottom surface pattern",
+  sparse_infill_pattern: "Sparse infill pattern",
+  internal_solid_infill_pattern: "Internal solid infill pattern",
+};
 const job = {
   id: "draft", engine, engine_version, status: "draft", plate: "default", nozzle_mm: "0.4",
   input_asset: { id: "mesh", name: "fixture.stl", filename: "fixture.stl", url: "/fixture.stl" },
@@ -72,6 +79,11 @@ try {
           assert.equal(route.request().method(), "GET");
           return route.fulfill({ json: { jobs: [job] } });
         }
+        if (url.pathname === "/api/printing/slicer/profiles/process/settings/") {
+          return route.fulfill({json:{fields:Object.fromEntries(Object.entries(patternFields)
+            .map(([key,label]) => [key,{label,category:"Strength",section:"Pattern",current:"rectilinear",options:[
+              {value:"rectilinear",label:"Rectilinear"}, {value:"concentric",label:"Concentric"}]}]))}});
+        }
         if (url.pathname === "/api/printing/slicer/profiles/") return route.fulfill({ json: { profiles } });
         if (url.pathname === "/api/printing/slicer/meshes/temporary/") {
           assert.equal(route.request().method(), "POST");
@@ -110,6 +122,37 @@ try {
       await dialog.getByLabel("Nozzle diameter (mm)").fill("0.6");
       await dialog.getByRole("button", { name: "Done", exact: true }).click();
 
+      // The actual Workbench settings must expose selected thumbnails, a keyboard
+      // selection path and a touch/pointer choice, at both responsive widths.
+      if (width < 500) await page.getByRole("tab", {name:"Print Settings",exact:true}).tap();
+      await page.getByRole("button", {name:"Strength",exact:true}).click();
+      for (const label of Object.values(patternFields)) {
+        const choice = page.getByRole("combobox", {name:label,exact:true});
+        await choice.waitFor();
+        assert.equal(await choice.locator("svg").count(), 1);
+        await choice.click();
+        const list = page.getByRole("listbox", {name:label,exact:true});
+        await list.waitFor();
+        assert.equal(await list.locator('[role="option"] svg').count(), 2);
+        assert.equal(await list.getByRole("option", {name:"Rectilinear"}).getAttribute("aria-selected"), "true");
+        if (width < 500) await list.getByRole("option", {name:"Concentric"}).tap();
+        else {
+          await choice.press("ArrowDown");
+          await choice.press("Enter");
+        }
+        await page.waitForFunction(label => [...document.querySelectorAll('[role="combobox"]')]
+          .some(node => node.getAttribute("aria-label") === label && node.textContent.includes("Concentric")), label);
+        assert.equal(await choice.getAttribute("aria-expanded"), "false");
+        await choice.click();
+        await choice.press("Escape");
+        assert.equal(await choice.getAttribute("aria-expanded"), "false");
+      }
+
+      if (patternOnly) {
+        console.log(`${width}px: four illustrated pattern controls passed`);
+        continue;
+      }
+      if (width < 500) await page.getByRole("tab", {name:"Build",exact:true}).tap();
       const reset = page.getByRole("button", { name: "New project / Reset slicer", exact: true });
       const deletePlate = async () => {
         const confirmation = page.waitForEvent("dialog").then(prompt => prompt.accept());
