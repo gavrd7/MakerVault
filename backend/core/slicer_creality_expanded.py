@@ -28,7 +28,7 @@ def audit_expanded_creality_output(raw, machine, *, version, count, width, depth
     before the first layer are recognisable.
     """
     policy = expanded_creality_policy(machine, version=version, count=count, width=width, depth=depth)
-    purge = (audit_legacy_k2_purge(raw) if policy.purge_protocol == "legacy"
+    purge = (audit_legacy_k2_purge(raw, count=count) if policy.purge_protocol == "legacy"
              else audit_creality_multicolor_gcode(raw))
     try:
         gcode = raw.decode("utf-8")
@@ -53,7 +53,8 @@ def audit_creality_assigned_parts(raw, sources, tools, *, width, depth):
     from .slicer_creality_plate import audit_creality_plain_object_labels
     from .slicer_prusa_spatial_layers import _bounds
 
-    if len(sources) not in (4, 8, 16) or sorted(tools) != list(range(len(sources))):
+    from .slicer_creality_qualification import expanded_creality_tool_mapping
+    if not expanded_creality_tool_mapping(tools, model_count=len(sources)):
         raise CrealityCfsGateError("Expanded Creality output has no validated model-to-tool assignments.")
     audit_creality_plain_object_labels(raw, expected=len(sources))
     bounds = [_bounds(source, width, depth) for source in sources]

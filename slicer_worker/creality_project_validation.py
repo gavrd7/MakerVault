@@ -12,7 +12,7 @@ import zipfile
 from xml.etree import ElementTree as ET
 
 from backend.core.slicer_creality_qualification import (
-    EXPANDED_PALETTES, is_expanded_creality_version,
+    EXPANDED_MODEL_LIMIT, EXPANDED_PALETTES, is_expanded_creality_version,
 )
 
 from .runner import WorkerError
@@ -155,7 +155,7 @@ def validate_creality_project(data, *, native_tool_count=2, expected_version=Non
                 "./" + ns + "resources/" + ns + "object"))
             if plain or expanded:
                 build = model_root.findall("./" + ns + "build/" + ns + "item")
-                if (not 1 <= object_count <= 200 or (expanded and object_count != native_tool_count)
+                if (not 1 <= object_count <= 200 or (expanded and not native_tool_count <= object_count <= EXPANDED_MODEL_LIMIT)
                         or len(build) != object_count
                         or {item.get("objectid") for item in build} != {str(i + 1) for i in range(object_count)}
                         or any(item.get("transform") != IDENTITY for item in build)
@@ -235,8 +235,8 @@ def validate_creality_project(data, *, native_tool_count=2, expected_version=Non
                     raise WorkerError("Missing Creality object material assignment.")
                 selected = values[0].get("value")
                 if expanded:
-                    if selected not in {str(i + 1) for i in range(native_tool_count)} or selected in chosen:
-                        raise WorkerError("Expanded Creality requires each tool on one distinct model.")
+                    if selected not in {str(i + 1) for i in range(native_tool_count)}:
+                        raise WorkerError("Expanded Creality part uses a tool outside its palette.")
                     chosen.add(selected)
                 if (plain or expanded) and ((plain and selected != "1")
                         or [(row.tag, row.get("key"), row.get("value")) for row in record
@@ -257,6 +257,8 @@ def validate_creality_project(data, *, native_tool_count=2, expected_version=Non
                         {"key": "name", "value": "Model " + record.get("id", "")},
                         {"key": "matrix", "value": "1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"}]):
                     raise WorkerError("Creality plain plate cannot transform model parts.")
+            if expanded and chosen != {str(i + 1) for i in range(native_tool_count)}:
+                raise WorkerError("Expanded Creality palette contains an unused tool.")
             plate = plates[0]
             clean_plate = ET.SubElement(clean, "plate")
             for row in plate:

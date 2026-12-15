@@ -33,17 +33,17 @@ _K2_END = "2267b4fcd8d8bf42fa35b9f70a36cc4ca8f9c7d4b0769129f86034e7ecb23f9c"
 # must separately authenticate its printer and verify all selected loaded slots.
 _STOCK_73 = {
     "Creality K2": ExpandedCrealityPolicy(
-        260, (4,), "legacy", True,
+        260, (3, 4), "legacy", True,
         "1d30c61d6813335b850e815ef18d5287bab69b64928277903541753ee52d80b0",
         _K2_END,
         "8968463ed2d54b486c7e0d5a449839b2ed689bd5e5fa038a369a994cac64b2da"),
     "Creality K2 Plus": ExpandedCrealityPolicy(
-        350, (4, 8, 16), "m8200", True,
+        350, (3, 4, 8, 16), "m8200", True,
         "b9b619b4aae31c2392be087fd78664fc125a61bc6e0be6aed7c5b4b1f41b4ba0",
         _K2_END,
         "0cefd3665202683f79aef1d23df62c5aecc4cee38c2b2be02579c67df6ea14cd"),
     "Creality Ender-3 V3 Mega": ExpandedCrealityPolicy(
-        420, (4,), "m8200", False,
+        420, (3, 4), "m8200", False,
         "f7b3877c5cb4613d581dd7515ae88b9730f9e41b1d37b7f4da4c2f2fc125d7e9",
         "4cab01e7c7985c20f287871b3d18c5ba3515a05bd8a5468386f7e1ab6aa80ac3",
         "07f9b5b99eaa145cb2f15400446c76bcfb2569535041ed64c9bb01059bf40881"),
@@ -70,7 +70,18 @@ _REVIEWED_RELEASES = {
             _CRE_73_LAUNCHER, "390e556dc48befa91a6d31a3d19f62445a3169229e7d9572ac9cc64d27b55844"),
     )),
 }
-EXPANDED_PALETTES = frozenset({4, 8, 16})
+EXPANDED_PALETTES = frozenset({3, 4, 8, 16})
+EXPANDED_MODEL_LIMIT = 16
+
+
+def expanded_creality_tool_mapping(tools, *, model_count):
+    """Separate object count from supplied native tools; allow repeated tools."""
+    if not 3 <= model_count <= EXPANDED_MODEL_LIMIT or len(tools) != model_count:
+        return False
+    if any(type(tool) is not int for tool in tools):
+        return False
+    unique = set(tools)
+    return len(unique) in EXPANDED_PALETTES and unique == set(range(len(unique)))
 
 
 def is_expanded_creality_version(version):

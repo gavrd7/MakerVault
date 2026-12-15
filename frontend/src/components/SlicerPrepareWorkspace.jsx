@@ -3,6 +3,7 @@ import {CURA_COLOUR_SWATCHES, curaPaintedSwatches} from "./slicerCuraColour.js";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import SlicerPlateEditor from "./SlicerPlateEditor";
+import {crealityExpandedPlainPlate} from "./slicerCrealityPlate.js";
 import {addVariableLayerBand} from "./slicerVariableLayers.js";
 import {anycubicIndependentLayerSchedules} from "./slicerAnycubicLayers.js";
 import SlicerUiIcon from "./SlicerUiIcon";
@@ -1139,6 +1140,11 @@ export default function SlicerPrepareWorkspace({
       !(item.fuzzy_skin_paint?.regions || []).length &&
       !(item.variable_layer_profile?.bands || []).length &&
       !Object.keys(item.process_overrides || {}).length);
+  const crealityExpandedShape = activeEngine === "crealityprint" && crealityExpandedPlainPlate(objects);
+  const crealityExpandedSettingsBlocked = crealityExpandedShape &&
+    flushSettings != null;
+  const crealityExpandedReady = crealityExpandedShape && nativeMultiMaterialBaseReady &&
+    !crealityExpandedSettingsBlocked;
   const crealityPaintReady = activeEngine === "crealityprint" &&
     objects.length === 1 && requiredMultiSlots.length === 2 &&
     nativeMultiMaterialBaseReady &&
@@ -1331,7 +1337,7 @@ export default function SlicerPrepareWorkspace({
   // Only model/paint-assigned slots participate. A loaded but unused CFS
   // bay requires no native preset and must never disable Slice.
   const materialRoutingPending = requiredMultiSlots.length > 1
-    ? !(multiMaterialReadyForExport || crealityTwoStlReady || crealityPaintReady)
+    ? !(multiMaterialReadyForExport || crealityTwoStlReady || crealityPaintReady || crealityExpandedReady)
     : assignedSlots.length > 0 ? !(hasSingleSlot && singleSlotProfileMatches) : false;
   const prusaPaintedSlots=[...new Set(objects.flatMap(object=>
     object.colour_paint?.regions?.map(region=>region.slot)||[]))];
@@ -1640,8 +1646,8 @@ export default function SlicerPrepareWorkspace({
         : "Complete the Prusa native tool editor, assign all model tools and owned filament presets, and specify an MMU tower and purge matrix when required."
       : "";
   const crealityImportedMaterialLimit = activeEngine === "crealityprint" &&
-    requiredMultiSlots.length > 1 && (objects.length > 2 || requiredMultiSlots.length > 2)
-    ? `This plate uses ${objects.length} models and ${requiredMultiSlots.length} assigned filaments. MakerVault’s Creality CFS slicing currently supports two models using two filaments, or one model painted with two filaments. Save the draft or choose a compatible engine to retain the full plate.`
+    requiredMultiSlots.length > 1 && (objects.length > 2 || requiredMultiSlots.length > 2) && !crealityExpandedShape
+    ? `This plate uses ${objects.length} models and ${requiredMultiSlots.length} assigned filaments. Expanded Creality slicing needs plain parts with assignments to a qualified set of 3, 4, 8 or 16 loaded filaments. Parts can share a filament.`
     : "";
   const elegooRuntimeUnavailable = activeEngine === "elegooslicer" &&
     nativeToolTopology?.native_runtime_unavailable === true;
@@ -1650,6 +1656,7 @@ export default function SlicerPrepareWorkspace({
     bedBlockReason ||
     prusaNativeBlockReason ||
     crealityImportedMaterialLimit ||
+    (crealityExpandedSettingsBlocked ? "Expanded Creality preview uses native flushing. Reset custom flushing before slicing." : "") ||
     paintingRoutingNotice ||
     crealityExperimentalPaintReason ||
     nativeEditReason ||
@@ -3349,9 +3356,11 @@ export default function SlicerPrepareWorkspace({
             : <button type="button" onClick={onChangeProfiles}>Check profiles and engine</button>}
         </p>}
       </div>
-      {activeEngine === "crealityprint" && (crealityTwoStlReady || crealityPaintReady) &&
+      {activeEngine === "crealityprint" && (crealityTwoStlReady || crealityPaintReady || crealityExpandedReady) &&
         <p className="slicerActionStatus" role="status">
-          {crealityPaintReady
+          {crealityExpandedReady
+            ? `Creality Print will slice ${objects.length} positioned parts with ${requiredMultiSlots.length} filaments for preview only.`
+            : crealityPaintReady
             ? "Creality Print will test one colour-painted object with two assigned CFS filaments in a native 3MF project. Check both colours in the sliced G-code preview before attempting any print."
             : "Creality Print will slice both positioned models using the native 3MF project."}
         </p>}
@@ -3492,7 +3501,7 @@ export default function SlicerPrepareWorkspace({
           <button type="button" className="primary"
             aria-describedby={bedBlockReason && !draftBlockReason ? "slicer-workbench-slice-status" : undefined}
             disabled={curaProjectPending || (curaPreviewMode ? curaPreviewMode.nozzleBlocked || curaPreviewMode.objectOverridesBlocked || !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)
-              : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || !!bedBlockReason || elegooRuntimeUnavailable || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending)}
+              : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || !!bedBlockReason || elegooRuntimeUnavailable || !!crealityImportedMaterialLimit || crealityExpandedSettingsBlocked || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending)}
             onClick={onSlice}>Slice</button>
           {!curaProjectPending && (!curaPreviewMode || curaPreviewMode.batchAvailable) && <button type="button" aria-label="More slicing options"
             aria-haspopup="menu" aria-expanded={sliceMenuOpen}
@@ -3502,7 +3511,7 @@ export default function SlicerPrepareWorkspace({
             <button type="button" role="menuitem"
               disabled={curaPreviewMode
                 ? busy || !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady
-                : !!bedBlockReason || elegooRuntimeUnavailable || !activePlateReady || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending}
+                : !!bedBlockReason || elegooRuntimeUnavailable || !!crealityImportedMaterialLimit || crealityExpandedSettingsBlocked || !activePlateReady || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending}
               onClick={()=>{setSliceMenuOpen(false);onSlice?.();}}>Slice active plate</button>
             <button type="button" role="menuitem"
               disabled={curaPreviewMode ? busy || !projectHasModels : !!bedBlockReason || !projectHasModels || objectSettingsPending || projectRoutingPending}

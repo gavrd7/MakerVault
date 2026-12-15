@@ -31,9 +31,10 @@ def build_creality_positioned_plate(source_models, *, bed_width, bed_depth, tool
             or len(tool_ids) != len(source_models) or any(type(value) is not int for value in tool_ids)):
         raise SlicerProfileError("Creality positioned plate has invalid assignments.")
     if expanded:
-        if (len(source_models) not in (4, 8, 16) or colour_tool_maps is not None
-                or sorted(tool_ids) != list(range(len(source_models)))):
-            raise SlicerProfileError("Expanded Creality parts must use distinct native tools.")
+        from .slicer_creality_qualification import expanded_creality_tool_mapping
+        if colour_tool_maps is not None or not expanded_creality_tool_mapping(
+                tool_ids, model_count=len(source_models)):
+            raise SlicerProfileError("Expanded Creality parts need complete native tool assignments.")
     elif (not 1 <= len(source_models) <= 12 or any(value not in (0, 1) for value in tool_ids)
           or (len(source_models) > 1 and set(tool_ids) != {0, 1})
           or (len(source_models) == 1 and (colour_tool_maps is None or tool_ids[0] != 0))):
@@ -315,7 +316,7 @@ def _native_palette_settings(project, filaments, *, palette_slots=4):
     already-resolved and hash-checked native preset, not from any unknown
     CFS spool. They are not assigned to geometry and cannot start prints.
     """
-    if (palette_slots not in (4, 8, 16)
+    if (palette_slots not in (3, 4, 8, 16)
             or len(filaments) != palette_slots and (palette_slots, len(filaments)) != (4, 2)):
         raise SlicerProfileError("Unsupported Creality CFS palette size.")
     names = project.get("filament_settings_id")
@@ -443,7 +444,7 @@ def _mark_creality_support_overrides(project, keys):
     if not selected or not selected <= _CREALITY_SUPPORT_OVERRIDE_KEYS:
         raise SlicerProfileError("Invalid Creality support override keys.")
     palette = project.get("filament_settings_id")
-    if not isinstance(palette, list) or len(palette) not in (2, 4, 8, 16):
+    if not isinstance(palette, list) or len(palette) not in (2, 3, 4, 8, 16):
         raise SlicerProfileError("Creality support override requires a verified filament palette.")
     width = len(palette) + 2
     value = project.get("different_settings_to_system")
@@ -566,7 +567,7 @@ def _preserve_creality_machine_multicolor_capability(project, machine, *,
             "multicolour purge script; printer-ready slicing is blocked.")
     rows = project.get("different_settings_to_system")
     palette = project.get("filament_settings_id")
-    if (not isinstance(palette, list) or len(palette) not in (4, 8, 16)
+    if (not isinstance(palette, list) or len(palette) not in (3, 4, 8, 16)
             or not isinstance(rows, list) or len(rows) != len(palette) + 2
             or any(not isinstance(row, str) or len(row) > 8192 for row in rows)):
         raise SlicerProfileError("Invalid Creality native printer capability overrides.")
@@ -833,7 +834,10 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
     from xml.etree import ElementTree as ET
     objects = settings_root.findall("object")
     plate_nodes = settings_root.findall("plate")
-    if not 1 <= len(objects) <= (200 if plain_plate else len(filaments)) or len(plate_nodes) != 1:
+    from .slicer_creality_qualification import EXPANDED_MODEL_LIMIT
+    minimum = expanded_material_count if expanded_material_count is not None else 1
+    maximum = 200 if plain_plate else (EXPANDED_MODEL_LIMIT if expanded_material_count is not None else len(filaments))
+    if not minimum <= len(objects) <= maximum or len(plate_nodes) != 1:
         raise SlicerProfileError("Creality model settings do not match the prepared objects.")
     for index, object_node in enumerate(objects, 1):
         if object_node.get("id") != str(index):

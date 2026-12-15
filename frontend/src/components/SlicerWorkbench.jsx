@@ -10,6 +10,7 @@ import GcodeViewerModal from "./GcodeViewerModal";
 import SlicerPlateEditor from "./SlicerPlateEditor";
 import SlicerExternalProjectReview from "./SlicerExternalProjectReview";
 import SlicerPrepareWorkspace from "./SlicerPrepareWorkspace";
+import {crealityExpandedPlainPlate} from "./slicerCrealityPlate.js";
 import {curaCataloguePrinterImage} from "./slicerPrinterCatalogueImage.js";
 import {movePrintablesPreservingVolumes} from "./slicerPlateVolumeTransfers.js";
 import {canonicalPlate, hydratePlateObjects, updateCanonicalPlate} from "./slicerPlateVolumes.js";
@@ -2074,15 +2075,9 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         plateObjects[0].colour_paint?.regions?.length > 0;
       const plain = plateObjects.every(item => !(item.colour_paint?.regions || []).length &&
         !Object.keys(item.colour_paint?.faces || {}).length);
-      const distinctSlots = new Set(plateObjects.map(item => item.material_slot?.slot_id).filter(Boolean));
-      // The server is authoritative for which engine and printer combinations are qualified.
-      const expanded = [4, 8, 16].includes(plateObjects.length) && plain && distinctSlots.size === plateObjects.length &&
-        plateObjects.every(item => !item.modifier_volumes?.length && !item.negative_volumes?.length &&
-          !item.variable_layer_profile?.bands?.length && !Object.keys(item.process_overrides || {}).length &&
-          ["support_paint", "seam_paint", "fuzzy_skin_paint"].every(key =>
-            !item[key]?.regions?.length && !Object.keys(item[key]?.faces || {}).length));
+      const expanded = crealityExpandedPlainPlate(plateObjects);
       if (!singlePainted && !(plateObjects.length === 2 && plain) && !expanded) {
-        setError("Use two assigned parts, one colour-painted model, or a qualified Creality Print plate with 4, 8 or 16 plain parts on distinct loaded CFS slots.");
+        setError("Use two assigned parts, one colour-painted model, or a qualified plain plate using 3, 4, 8 or 16 loaded CFS filaments.");
         return;
       }
       if (expanded && flushSettings) {

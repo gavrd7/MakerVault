@@ -38,21 +38,27 @@ class CrealityExpandedAdmissionTests(TestCase):
         self.assertTrue(_expanded_creality_plate(self.job, self.settings))
         self.slots[0].is_loaded = False
         self.slots[0].save(update_fields=["is_loaded"])
-        with self.assertRaisesRegex(MaterialRoutingError, "distinct loaded CFS"):
+        with self.assertRaisesRegex(MaterialRoutingError, "loaded CFS"):
             _expanded_creality_plate(self.job, self.settings)
 
     def test_foreign_rows_cannot_be_pretended_to_belong_to_selected_printer(self):
         slot = PrinterFilamentSlot.objects.create(
             printer=self.foreign, system="creality_cfs", is_loaded=True)
         self.settings["plate_objects"][0]["material_slot"]["slot_id"] = str(slot.pk)
-        with self.assertRaisesRegex(MaterialRoutingError, "distinct loaded CFS"):
+        with self.assertRaisesRegex(MaterialRoutingError, "loaded CFS"):
             _expanded_creality_plate(self.job, self.settings)
 
-    def test_duplicate_slot_and_custom_flushing_are_rejected(self):
+    def test_four_parts_share_three_owned_slots_without_requiring_the_unused_slot(self):
         slot = self.settings["plate_objects"][0]["material_slot"]
+        self.settings["plate_objects"][3]["material_slot"] = slot
+        self.slots[3].is_loaded = False
+        self.slots[3].save(update_fields=["is_loaded"])
+        self.assertTrue(_expanded_creality_plate(self.job, self.settings))
         self.settings["plate_objects"][1]["material_slot"] = slot
-        with self.assertRaisesRegex(MaterialRoutingError, "distinct loaded CFS"):
+        with self.assertRaisesRegex(MaterialRoutingError, "qualified number"):
             _expanded_creality_plate(self.job, self.settings)
+
+    def test_custom_flushing_is_rejected(self):
         self.settings["flush_settings"] = {"multiplier": 1.5}
         with self.assertRaisesRegex(MaterialRoutingError, "native flushing"):
             _expanded_creality_plate(self.job, self.settings)

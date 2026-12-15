@@ -64,14 +64,16 @@ def audit_creality_multicolor_gcode(data):
     }
 
 
-def audit_legacy_k2_purge(raw):
-    """Verify the legacy four-tool *output* of a separately trusted stock K2 preset.
+def audit_legacy_k2_purge(raw, *, count=4):
+    """Verify the legacy multi-tool *output* of a separately trusted stock K2 preset.
 
     This is not proof of machine profile provenance, firmware behaviour,
     physical slot ownership, model placement, or XY bounds.
     """
     if not isinstance(raw, bytes) or not 0 < len(raw) <= 64 * 1024 * 1024:
         raise CrealityCfsGateError("Native Creality G-code is not bounded.")
+    if type(count) is not int or count not in (3, 4):
+        raise CrealityCfsGateError("Unqualified stock K2 legacy palette.")
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -137,7 +139,7 @@ def audit_legacy_k2_purge(raw):
             stage = "parked"
         elif match := re.fullmatch(r"T([0-9]+)", command):
             tool = int(match[1])
-            require(tool in range(4) and not final_marker, "Unexpected stock K2 fixture tool.")
+            require(tool in range(count) and not final_marker, "Unexpected stock K2 fixture tool.")
             if stage is None:
                 require(active is None, "Tool changed outside a legacy transition.")
             else:
@@ -158,8 +160,8 @@ def audit_legacy_k2_purge(raw):
                         and (nx, ny) != (x, y)):
                     deposited = True
             x, y = nx, ny
-    require(ending and stage is None and targets == set(range(4)),
-            "Stock K2 legacy purge did not reach all four loaded slots.")
+    require(ending and stage is None and targets == set(range(count)),
+            "Stock K2 legacy purge did not reach every assigned tool.")
     return {"offline_native_purge_observed": True,
             "balanced_legacy_sections": sections,
             "printer_submission_approved": False}

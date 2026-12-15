@@ -15,8 +15,7 @@ from slicer_worker.creality_runner import run_creality
 from slicer_worker.material_gcode_audit import expected_native_tools, verify_multi_material_output
 from slicer_worker.runner import WorkerError
 from slicer_worker.service import _decode_payload
-from core.slicer_creality_project import build_creality_project_candidate
-from core.slicer_plate_3mf import build_plate_3mf
+from core.slicer_creality_project import build_creality_positioned_plate, build_creality_project_candidate
 from core.slicer_profiles import SlicerProfileError
 from core.slicer_gcode_bounds import audit_extrusion_xy_bounds, GcodeExtrusionBoundsError
 from core.slicer_creality_release_gate import (
@@ -31,7 +30,7 @@ COLOURS = ("#111111", "#DD2222", "#22AA22", "#2222DD")
 CENTRES = ((109, 109), (241, 109), (109, 241), (241, 241))
 
 
-def verify(raw, centres=CENTRES, colours=COLOURS):
+def verify(raw, centres, colours, tools):
     count = len(centres)
     audit_creality_plain_object_labels(raw, expected=count)
     require(("; filament_colour = " + ";".join(colours) + "\n").encode() in raw,
@@ -45,7 +44,7 @@ def verify(raw, centres=CENTRES, colours=COLOURS):
     for line in raw.decode().splitlines():
         if match := re.fullmatch(r"T([0-9]+)", line):
             tool = int(match[1])
-            require(tool in range(count), "Unexpected tool.")
+            require(tool in range(len(colours)), "Unexpected tool.")
         elif match := re.match(r"EXCLUDE_OBJECT_START NAME=Model_([1-9][0-9]*)_", line):
             active = int(match[1]) - 1
         elif line.startswith("EXCLUDE_OBJECT_END "):
@@ -67,7 +66,7 @@ def verify(raw, centres=CENTRES, colours=COLOURS):
                 if (active is not None and positive and role == "outer wall"
                         and None not in [*position, *end] and end != position):
                     cx, cy = centres[active]
-                    require(tool == active and all(abs(x - cx) <= 8.1 and abs(y - cy) <= 8.1
+                    require(tool == tools[active] and all(abs(x - cx) <= 8.1 and abs(y - cy) <= 8.1
                         for x, y in (position, end)), "Outer wall used the wrong tool or position.")
                     seen.add(active)
             position = end
@@ -81,14 +80,17 @@ def fixture_sources(size, centres):
     return rows
 
 
-def candidate(binary, model, size, centres, colours=COLOURS, *, version, tower=None, legacy_fixture=False):
+def candidate(binary, model, size, centres, colours=COLOURS, *, version, tower=None, legacy_fixture=False, tools=None):
     machine, process, filament = load_profiles(
         binary.parent / "resources" / "profiles" / "Creality", model)
     for profile in (machine, process, filament):
         profile.pop("different_settings_to_system", None)
     process["enable_prime_tower"] = "1"
     rows = fixture_sources(size, centres)
-    plate = build_plate_3mf(rows, bed_width=size, bed_depth=size, native_tool_indices=list(range(len(colours))))
+    if tools is None:
+        tools = tuple(range(len(colours)))
+    plate = build_creality_positioned_plate(rows, bed_width=size, bed_depth=size, tool_ids=tools,
+                                             expanded=True)
     return build_creality_project_candidate(
         plate, printer=json.dumps(machine).encode(), process=json.dumps(process).encode(),
         filaments=[json.dumps(dict(filament, filament_colour=[colour])).encode() for colour in colours],
@@ -111,17 +113,19 @@ def check_stock_k2(binary, version):
 
 
 def check_layout(binary, model, size, centres, colours, *, version, expects_bounds_rejection,
-                 tower=None, expects_tower_overflow=False, legacy_fixture=False):
+                 tower=None, expects_tower_overflow=False, legacy_fixture=False, tools=None):
+    if tools is None:
+        tools = tuple(range(len(colours)))
     machine, _, _ = load_profiles(binary.parent / "resources/profiles/Creality", model)
     machine_params = dict(version=version, count=len(colours), width=size, depth=size)
     policy = expanded_creality_policy(machine, **machine_params)
     require((policy.purge_protocol == "legacy") == legacy_fixture,
             "Unexpected stock Creality purge policy.")
     if legacy_fixture:
-        require(model == "K2" and colours == COLOURS and tower is None,
+        require(model == "K2" and colours in (COLOURS, COLOURS[:3]) and tower is None,
                 "Stock legacy K2 fixture identity changed.")
     project = candidate(binary, model, size, centres, colours,
-                        version=version, tower=tower, legacy_fixture=legacy_fixture)
+                        version=version, tower=tower, legacy_fixture=legacy_fixture, tools=tools)
     checked_machine, process, filament = load_profiles(
         binary.parent / "resources" / "profiles" / "Creality", model)
 
@@ -146,7 +150,7 @@ def check_layout(binary, model, size, centres, colours, *, version, expects_boun
             ("Metadata/project_settings.config",
              lambda blob: json.dumps(dict(json.loads(blob), before_layer_change_gcode="G28")).encode()),
             ("Metadata/model_settings.config",
-             lambda blob: blob.replace(b'key="extruder" value="2"', b'key="extruder" value="1"')),
+             lambda blob: blob.replace(b'key="extruder" value="2"', b'key="extruder" value="17"')),
         ):
             changed = io.BytesIO()
             with zipfile.ZipFile(io.BytesIO(project)) as original, zipfile.ZipFile(
@@ -156,6 +160,16 @@ def check_layout(binary, model, size, centres, colours, *, version, expects_boun
                     if name == member:
                         data = update(data)
                         require(data != original.read(name), "Expanded negative control changed no bytes.")
+                    output.writestr(name, data)
+            variants.append(dict(request, model=encoded(changed.getvalue())))
+        if len(colours) == len(centres):
+            changed = io.BytesIO()
+            with zipfile.ZipFile(io.BytesIO(project)) as original, zipfile.ZipFile(
+                    changed, "w", compression=zipfile.ZIP_DEFLATED) as output:
+                for name in original.namelist():
+                    data = original.read(name)
+                    if name == "Metadata/model_settings.config":
+                        data = data.replace(b'key="extruder" value="2"', b'key="extruder" value="1"')
                     output.writestr(name, data)
             variants.append(dict(request, model=encoded(changed.getvalue())))
         for variant in variants:
@@ -186,9 +200,9 @@ def check_layout(binary, model, size, centres, colours, *, version, expects_boun
             raise
         raw = Path(result["gcode_path"]).read_bytes()
         verify_multi_material_output(raw, expected_native_tools(project))
-        verify(raw, centres, colours)
+        verify(raw, centres, colours, tools)
         if legacy_fixture:
-            sections = audit_legacy_k2_purge(raw)["balanced_legacy_sections"]
+            sections = audit_legacy_k2_purge(raw, count=len(colours))["balanced_legacy_sections"]
             for changed in (
                 raw.replace(b"G1 X0 Y140 F30000", b"G1 X1 Y140 F30000"),
                 raw.replace(b"; CP TOOLCHANGE WIPE", b"; absent native wipe"),
@@ -196,7 +210,7 @@ def check_layout(binary, model, size, centres, colours, *, version, expects_boun
             ):
                 require(changed != raw, "Legacy fixture negative control did not modify output.")
                 try:
-                    audit_legacy_k2_purge(changed)
+                    audit_legacy_k2_purge(changed, count=len(colours))
                 except CrealityCfsGateError:
                     pass
                 else:
@@ -216,7 +230,6 @@ def check_layout(binary, model, size, centres, colours, *, version, expects_boun
             _, bounds = audit_expanded_creality_output(raw, machine, **machine_params)
             require(bounds["toolpath_outside"] == 0, "Unexpected outside toolpath extrusion.")
             sources = fixture_sources(size, centres)
-            tools = tuple(range(len(colours)))
             audit_creality_assigned_parts(raw, sources, tools, width=size, depth=size)
             try:
                 audit_creality_assigned_parts(
@@ -249,7 +262,7 @@ def check_layout(binary, model, size, centres, colours, *, version, expects_boun
             print("Strict bounds: six stock startup strokes and no outside toolpath extrusion.")
         else:
             verify_original_bounds(raw, size, model, expects_bounds_rejection)
-    print(f"Creality Print {version} {model}: {len(colours)} separately routed and deposited parts.")
+    print(f"Creality Print {version} {model}: {len(centres)} separately deposited parts with {len(colours)} tools.")
 
 
 def verify_original_bounds(raw, size, model, expects_bounds_rejection):
@@ -268,6 +281,14 @@ def check(binary, version):
     check_stock_k2(binary, version)
     check_layout(binary, "K2", 260, ((70, 70), (180, 70), (70, 165), (145, 165)), COLOURS,
                  version=version, expects_bounds_rejection=True, legacy_fixture=True)
+    # Staging report: four imported parts, with two sharing one of three slots.
+    for model, size, centres, legacy in (
+            ("K2", 260, ((70, 70), (180, 70), (70, 165), (145, 165)), True),
+            ("K2 Plus", SIZE, CENTRES, False),
+            ("Ender-3 V3 Mega", 420, ((117, 117), (302, 117), (117, 302), (302, 302)), False)):
+        check_layout(binary, model, size, centres, COLOURS[:3], version=version,
+                     expects_bounds_rejection=model != "Ender-3 V3 Mega",
+                     legacy_fixture=legacy, tools=(0, 1, 2, 1))
     check_layout(binary, "K2 Plus", SIZE, CENTRES, COLOURS, version=version, expects_bounds_rejection=True)
     check_layout(binary, "Ender-3 V3 Mega", 420,
                  ((117, 117), (302, 117), (117, 302), (302, 302)),

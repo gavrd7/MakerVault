@@ -26,7 +26,8 @@ from .slicer_independent_plate import (
     audit_independent_objects, plain_multifilament_models,
 )
 from .slicer_material_routing import single_material_slice_assignment, MaterialRoutingError
-from .slicer_multimaterial_execution import (CREALITY_EXPANDED_COUNTS, plan_native_multimaterial, prepare_job_multimaterial,
+from .slicer_creality_qualification import EXPANDED_MODEL_LIMIT
+from .slicer_multimaterial_execution import (plan_native_multimaterial, prepare_job_multimaterial,
                                              prepare_creality_multistl, prepare_creality_positioned_project)
 from .slicer_material_gcode_audit import audit_native_tool_usage, MaterialGcodeAuditError
 from .slicer_gcode_bounds import audit_extrusion_xy_bounds, GcodeExtrusionBoundsError
@@ -936,7 +937,7 @@ def _validate_plate_execution(job):
         if job.engine == "crealityprint":
             single_painted = (len(objects) == 1 and isinstance(objects[0], dict)
                               and bool((objects[0].get("colour_paint") or {}).get("regions")))
-            if not (len(objects) in {2, *CREALITY_EXPANDED_COUNTS} or single_painted):
+            if not (2 <= len(objects) <= EXPANDED_MODEL_LIMIT or single_painted):
                 raise SlicerExecutionError(
                     "Creality CFS slicing needs two assigned parts, a qualified expanded plate, or one painted model.")
             if any(item.get("process_overrides") for item in objects):
@@ -2281,7 +2282,7 @@ def process_queued_job(job_id):
                 width, depth = trusted_plate_dimensions(job.printer_profile)
                 audit_expanded_creality_output(
                     output, json.loads(profiles[0]), version=job.engine_version,
-                    count=len(source_models), width=width, depth=depth)
+                    count=len(material_result["filament_profiles"]), width=width, depth=depth)
                 audit_creality_assigned_parts(
                     output, source_models, tuple(
                         material_result["tool_bindings"][item["material_slot"]["slot_id"]]
