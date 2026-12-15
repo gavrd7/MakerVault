@@ -1,14 +1,20 @@
 """Offline 4-, 8- and 16-material build-plate evidence for the exact Creality 7.3.1 Linux binary."""
 import argparse
+import base64
+import io
 import json
-import os
 from pathlib import Path
 import re
-from subprocess import run
 from tempfile import TemporaryDirectory
+import uuid
+import zipfile
 
 from check_creality_plain_plate import box, load_profiles, require
 from core.slicer_creality_plate import audit_creality_plain_object_labels
+from slicer_worker.creality_runner import run_creality
+from slicer_worker.material_gcode_audit import expected_native_tools, verify_multi_material_output
+from slicer_worker.runner import WorkerError
+from slicer_worker.service import _decode_payload
 from core.slicer_creality_project import build_creality_project_candidate
 from core.slicer_plate_3mf import build_plate_3mf
 from core.slicer_profiles import SlicerProfileError
@@ -111,16 +117,60 @@ def check_layout(binary, model, size, centres, colours, *, expects_bounds_reject
                 "Stock legacy K2 fixture identity changed.")
     project = candidate(binary, model, size, centres, colours,
                         tower=tower, legacy_fixture=legacy_fixture)
+    checked_machine, process, filament = load_profiles(
+        binary.parent / "resources" / "profiles" / "Creality", model)
+
+    def encoded(value):
+        return base64.b64encode(value).decode("ascii")
+
+    palette = [encoded(json.dumps(dict(filament, filament_colour=[colour])).encode())
+               for colour in colours]
+    request = dict(job_id=str(uuid.uuid4()), engine="crealityprint", engine_version="7.3.1",
+                   model_format="3mf", model=encoded(project), creality_native_project="expanded-v1",
+                   printer_profile=encoded(json.dumps(checked_machine).encode()),
+                   process_profile=encoded(json.dumps(process).encode()),
+                   filament_profile=palette[0], filament_profiles=palette)
+    decoded = _decode_payload(request)
+    if legacy_fixture:
+        variants = [dict(request, creality_native_project=True),
+                    dict(request, engine_version="7.3.2")]
+        for member, update in (
+            ("Metadata/project_settings.config",
+             lambda blob: json.dumps(dict(json.loads(blob), machine_start_gcode="G28")).encode()),
+            ("Metadata/project_settings.config",
+             lambda blob: json.dumps(dict(json.loads(blob), before_layer_change_gcode="G28")).encode()),
+            ("Metadata/model_settings.config",
+             lambda blob: blob.replace(b'key="extruder" value="2"', b'key="extruder" value="1"')),
+        ):
+            changed = io.BytesIO()
+            with zipfile.ZipFile(io.BytesIO(project)) as original, zipfile.ZipFile(
+                    changed, "w", compression=zipfile.ZIP_DEFLATED) as output:
+                for name in original.namelist():
+                    data = original.read(name)
+                    if name == member:
+                        data = update(data)
+                        require(data != original.read(name), "Expanded negative control changed no bytes.")
+                    output.writestr(name, data)
+            variants.append(dict(request, model=encoded(changed.getvalue())))
+        for variant in variants:
+            try:
+                _decode_payload(variant)
+            except WorkerError:
+                pass
+            else:
+                raise RuntimeError("Worker admitted a mismatched Creality expanded project.")
     with TemporaryDirectory(prefix="creality-four-") as directory:
         root = Path(directory)
-        (root / "input.3mf").write_bytes(project)
-        (root / "output").mkdir()
-        result = run([str(binary), "--cli", "--slice", "0", "--outputdir", str(root / "output"),
-                      "--need-gcode-file", str(root / "input.3mf")],
-                     cwd=root, env={**os.environ, "HOME": directory, "XDG_CONFIG_HOME": directory},
-                     capture_output=True, timeout=120)
-        require(result.returncode == 0, result.stdout[-4000:].decode(errors="replace"))
-        raw = (root / "output" / "plate_1.gcode").read_bytes()
+        for field, name in (("model", "input.3mf"), ("printer_profile", "printer.json"),
+                            ("filament_profile", "filament.json"), ("process_profile", "process.json")):
+            (root / name).write_bytes(decoded[field])
+        for index, preset in enumerate(decoded["filament_profiles"]):
+            (root / f"filament-{index}.json").write_bytes(preset)
+        (root / "creality-native-project.marker").write_text(
+            decoded["creality_native_project"], encoding="ascii")
+        result = run_creality(binary, root, timeout_seconds=120)
+        raw = Path(result["gcode_path"]).read_bytes()
+        verify_multi_material_output(raw, expected_native_tools(project))
         verify(raw, centres, colours)
         if legacy_fixture:
             sections = audit_legacy_k2_purge(raw)["balanced_legacy_sections"]

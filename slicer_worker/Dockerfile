@@ -8,6 +8,7 @@ ARG SLICER_ENGINE_IMAGE
 FROM ${SLICER_ENGINE_IMAGE}
 WORKDIR /opt/makervault-slicer
 COPY slicer_worker /opt/makervault-slicer/slicer_worker
+COPY backend/core/slicer_creality_qualification.py /opt/makervault-slicer/backend/core/
 USER 10001:10001
 ENV PYTHONPATH=/opt/makervault-slicer PYTHONDONTWRITEBYTECODE=1
 CMD ["python3", "-m", "slicer_worker.service"]

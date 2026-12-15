@@ -23,7 +23,9 @@ from .three_mf_validation import validate_worker_3mf
 from .headless_env import slicing_environment
 from .orca_runner import NETWORK_KEYS, SCRIPT_KEYS
 from .creality_material_cli import (CrealityMaterialRouteError, native_stl_material_arguments)
-from .creality_project_validation import validate_creality_project
+from .creality_project_validation import (
+    EXPANDED_CONTRACT, EXPANDED_PALETTES, EXPANDED_VERSION, validate_creality_project,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -145,7 +147,10 @@ def creality_command(binary: Path, workdir: Path):
     if project_marker.is_symlink() or (native_project and not project_marker.is_file()):
         raise WorkerError("Invalid Creality native project marker.")
     project_mode = project_marker.read_text() if native_project else None
-    if project_mode not in (None, "v1", "plain-v1") or (native_project and not is_project):
+    expanded_modes = {f"{EXPANDED_CONTRACT}:{count}": count for count in EXPANDED_PALETTES}
+    expanded = expanded_modes.get(project_mode)
+    if (project_mode not in (None, "v1", "plain-v1") and not expanded
+            or native_project and not is_project):
         raise WorkerError("Invalid Creality native project marker.")
     native_modifiers = (workdir / "native-modifier-project.marker").exists()
     if placed.is_symlink() or (placed.exists() and
@@ -160,8 +165,9 @@ def creality_command(binary: Path, workdir: Path):
         from .creality_modifier_validation import validate_creality_modifier_project
         validate_creality_modifier_project(model.read_bytes())
     elif is_project and native_project:
-        validate_creality_project(model.read_bytes(),
-                                  native_tool_count=1 if project_mode == "plain-v1" else 2)
+        validate_creality_project(
+            model.read_bytes(), native_tool_count=expanded or (1 if project_mode == "plain-v1" else 2),
+            expected_version=EXPANDED_VERSION if expanded else None, expanded=bool(expanded))
     elif is_project:
         validate_worker_3mf(model.read_bytes())
     else:
