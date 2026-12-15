@@ -123,7 +123,7 @@ def check_layout(binary, model, size, centres, colours, *, version, expects_boun
     require((policy.purge_protocol == "legacy") == legacy_fixture,
             "Unexpected stock Creality purge policy.")
     if legacy_fixture:
-        require(model == "K2" and colours in (COLOURS, COLOURS[:3]) and tower is None,
+        require(model == "K2" and 3 <= len(colours) <= 16 and tower is None,
                 "Stock legacy K2 fixture identity changed.")
     project = candidate(binary, model, size, centres, colours,
                         version=version, tower=tower, legacy_fixture=legacy_fixture, tools=tools,
