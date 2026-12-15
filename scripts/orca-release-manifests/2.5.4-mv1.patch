@@ -1,0 +1,14 @@
+diff --git a/src/libslic3r/PrintConfig.cpp b/src/libslic3r/PrintConfig.cpp
+--- a/src/libslic3r/PrintConfig.cpp
++++ b/src/libslic3r/PrintConfig.cpp
+@@ -6182,9 +6182,9 @@
+     def = this->add("retraction_distances_when_cut",coFloats);
+     def->label = L("Retraction distance when cut");
+     def->tooltip = L("Experimental feature: Retraction length before cutting off during filament change.");
+     def->mode = comDevelop;
+     def->min = 10;
+-    def->max = 18;
++    def->max = 30;
+     def->set_default_value(new ConfigOptionFloats {18});
+ 
+     def = this->add("long_retractions_when_ec", coBools);
