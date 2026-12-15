@@ -136,6 +136,36 @@ class SliceJobApiTests(TestCase):
         self.client.force_login(self.other)
         self.assertEqual(self.client.get(url).status_code, 404)
 
+    def test_elegoo_canvas_advertises_only_qualified_native_printer(self):
+        from unittest.mock import patch
+
+        self.client.force_login(self.owner)
+        cases = [
+            ("Elegoo Centauri Carbon 2 0.4 nozzle", "1.5.3.5", "1", "18", True),
+            ("Elegoo Centauri Carbon 2 0.4 nozzle", "1.5.3.5", "0", "18", False),
+            ("Elegoo Centauri Carbon 2 0.4 nozzle", "1.5.3.4", "1", "18", False),
+            ("Creality K2 0.4 nozzle", "1.5.3.5", "1", "30", False),
+            ("Creality K2 0.4 nozzle", "1.5.3.5", "1", "18", False),
+        ]
+        for name, version, mms, cut, ready in cases:
+            with self.subTest(name=name, version=version, mms=mms, cut=cut):
+                profile, _ = SlicerProfile.objects.get_or_create(
+                    owner=self.owner, file_asset=self.input_asset,
+                    engine="elegooslicer", engine_version=version, kind="printer",
+                    name=name, content_sha256="0" * 64,
+                )
+                with patch("core.slicer_api.resolved_native_profile", return_value=json.dumps(
+                        {"name": name, "nozzle_diameter": ["0.4"], "support_mms": mms,
+                         "retraction_distances_when_cut": [cut]}).encode()), patch(
+                        "core.slicer_api.inspect_orca_plate", return_value={}):
+                    result = self.client.get(f"/api/printing/slicer/profiles/{profile.pk}/plate/")
+                self.assertEqual(result.status_code, 200, result.content)
+                topology = result.json()["plate"]["native_tool_topology"]
+                self.assertEqual(topology.get("qualified_plain_canvas_plate", False), ready)
+                self.assertEqual(topology.get("native_runtime_unavailable", False), cut == "30")
+                if cut == "30":
+                    self.assertIn("30 mm cut retraction", topology["reason"])
+
     def test_private_slicer_input_does_not_appear_in_files_and_can_be_drafted(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
         import struct

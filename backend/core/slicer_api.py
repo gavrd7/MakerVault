@@ -2643,6 +2643,29 @@ def profile_plate(request, profile_id):
             )
         except (SnapmakerMappingError, SlicerProfileError, ValueError, OSError):
             geometry["native_tool_topology"] = {"status": "unavailable"}
+    if profile.engine == "elegooslicer":
+        from .slicer_elegoo_adapter import native_canvas_topology
+        from .slicer_elegoo_official_profiles import unavailable_elegoo_machine_reason
+        geometry["native_tool_topology"] = {
+            "status": "unavailable",
+            "reason": "The selected Elegoo printer preset has no verified CANVAS material route.",
+        }
+        if profile.engine_version == "1.5.3.5":
+            try:
+                native = resolved_native_profile(profile)
+                machine = json.loads(native)
+                name = machine.get("name")
+                reason = unavailable_elegoo_machine_reason(name, profile.engine_version)
+                if reason and machine.get("retraction_distances_when_cut") in ("30", ["30"]):
+                    geometry["native_tool_topology"].update(
+                        reason=reason, native_runtime_unavailable=True)
+                elif name == "Elegoo Centauri Carbon 2 0.4 nozzle":
+                    geometry["native_tool_topology"] = {
+                        "topology": native_canvas_topology(native),
+                        "qualified_plain_canvas_plate": True,
+                    }
+            except (SlicerProfileError, ValueError, OSError, TypeError, AttributeError):
+                pass
     if official_artwork_source(profile):
         geometry["artwork_url"] = reverse(
             "api-slicer-profile-artwork", kwargs={"profile_id": profile.pk}
