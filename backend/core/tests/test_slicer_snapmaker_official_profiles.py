@@ -4,7 +4,7 @@ from django.test import SimpleTestCase
 
 from core.slicer_snapmaker_official_profiles import (
     _manifest, _entries, official_catalogue_models,
-    search_snapmaker_profiles, fetch_snapmaker_profile,
+    search_snapmaker_profiles, fetch_snapmaker_profile, known_incompatible_filament,
 )
 from core.slicer_official_profiles import OfficialProfileError
 
@@ -38,3 +38,17 @@ class SnapmakerOfficialProfilesTests(SimpleTestCase):
             fetch_snapmaker_profile("printer", "User Invented", "machine/User Invented.json")
         with self.assertRaises(OfficialProfileError):
             search_snapmaker_profiles("U1", "unknown")
+
+    @patch("core.slicer_snapmaker_official_profiles._entries")
+    def test_k1_search_excludes_known_incompatible_generic_pla_only(self, entries):
+        generic = "Creality Generic PLA @K1-all"
+        matte = "Creality Generic PLA Matte @K1-all"
+        entries.return_value = [(name, "filament/" + name + ".json") for name in (generic, matte)]
+        result = search_snapmaker_profiles("Generic PLA", "filament", "Creality", "Creality K1")
+        self.assertEqual([row["name"] for row in result["profiles"]], [matte])
+        self.assertEqual(result["total_matches"], 1)
+        for machine in ("Creality K1C 0.4 nozzle", "Creality K1 SE", None):
+            self.assertFalse(known_incompatible_filament(
+                "Creality", "2.4.1", machine, generic, "filament/" + generic + ".json"))
+        unfiltered = search_snapmaker_profiles("Generic PLA", "filament", "Creality")
+        self.assertEqual(unfiltered["total_matches"], 2)

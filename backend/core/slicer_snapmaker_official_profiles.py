@@ -1,6 +1,7 @@
 """Pinned official Snapmaker Orca native-profile search and candidate import."""
 from functools import lru_cache
 from pathlib import PurePosixPath
+import re
 
 from .slicer_official_filter import narrow_catalogue, models_from_machines, fuzzy_name_match
 from .slicer_official_filter import is_internal_official_preset
@@ -79,6 +80,20 @@ def official_catalogue_models(vendor="Snapmaker", version=ENGINE_VERSION):
     return models_from_machines(_entries("printer", vendor, version))
 
 
+def known_incompatible_filament(vendor, version, printer_model, name, path):
+    """Pinned v2.4.1 catalogue exception; don't infer compatibility from @K1-all."""
+    if (vendor, version, name, path) != (
+        "Creality", "2.4.1", "Creality Generic PLA @K1-all",
+        "filament/Creality Generic PLA @K1-all.json",
+    ):
+        return False
+    # This exact upstream child lists only K1C and K1 SE. Leave those
+    # variants and unfiltered discovery untouched; do not edit its JSON.
+    machine = re.sub(r"\s*\(?\s*\d+(?:\.\d+)?\s*(?:mm\s*)?nozzle\)?\s*$",
+                     "", str(printer_model or ""), flags=re.I)
+    return " ".join(machine.casefold().split()).removeprefix("creality ") in {"k1", "k1 max"}
+
+
 def search_snapmaker_profiles(query, kind, vendor="Snapmaker", printer_model=None, *, offset=0, version=ENGINE_VERSION):
     available_snapmaker_vendors(version)
     if not isinstance(query, str) or len(query.strip()) > 80:
@@ -87,6 +102,9 @@ def search_snapmaker_profiles(query, kind, vendor="Snapmaker", printer_model=Non
                   if not is_internal_official_preset(name, path) and (not query.strip() or fuzzy_name_match(name, query.strip().casefold()))]
     if printer_model:
         candidates = narrow_catalogue(candidates, kind, printer_model)
+        if kind == "filament":
+            candidates = [(name, path) for name, path in candidates
+                          if not known_incompatible_filament(vendor, version, printer_model, name, path)]
     return {
         "engine": ENGINE, "engine_version": version, "vendor": vendor,
         "kind": kind, "source": SOURCE, "ref": resolve_official_release(ENGINE, version).ref,
