@@ -205,6 +205,26 @@ class SnapmakerMappingTests(SimpleTestCase):
                         with self.assertRaisesRegex(SnapmakerMappingError, "not compatible"):
                             prepare_job_profiles(**kwargs)
 
+    def test_queue_admission_rejects_incompatible_snapmaker_filament_before_slice(self):
+        from core.slicer_execution import validate_scheduling, SlicerExecutionError
+        profile = SimpleNamespace(engine="snapmakerorca")
+        job = SimpleNamespace(engine="snapmakerorca", engine_version="2.4.1",
+                              status="draft", output_asset_id=None, owner_id=1,
+                              printer=SimpleNamespace(is_active=True, owner_id=1),
+                              input_asset=SimpleNamespace(owner_id=1, category="mesh"),
+                              printer_profile=profile)
+        machine = b'{"name":"Creality K1 0.4 nozzle"}'
+        process = b'{"compatible_printers":["Creality K1 0.4 nozzle"]}'
+        incompatible = b'{"compatible_printers":["Snapmaker U1 0.4 nozzle"]}'
+        compatible = b'{"compatible_printers":["Creality K1 0.4 nozzle"]}'
+        with patch("core.slicer_execution._validate_plate_execution"), patch(
+                "core.slicer_execution.validate_engine_selection", return_value={}), patch(
+                "core.slicer_execution._check_profile_integrity",
+                side_effect=[machine, incompatible, process, machine, compatible, process]):
+            with self.assertRaisesRegex(SlicerExecutionError, "Choose a matching filament preset"):
+                validate_scheduling(job, {"snapmakerorca": {}})
+            self.assertTrue(validate_scheduling(job, {"snapmakerorca": {}}))
+
     @patch("core.slicer_snapmaker_adapter.apply_process_overrides",
            side_effect=lambda raw, overrides: raw)
     @patch("core.slicer_snapmaker_adapter.apply_orca_job_overrides",
