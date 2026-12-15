@@ -10,7 +10,7 @@ from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 
-from core.models import FileAsset, SliceJob
+from core.models import FileAsset, Printer, SliceJob
 
 ROOT = "Projects/scene.model"
 CORE = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
@@ -127,6 +127,66 @@ class ExternalProjectImportTests(TestCase):
         self.assertNotEqual(plate["objects"][0]["assembly_id"], plate["objects"][2]["assembly_id"])
         self.assertEqual(FileAsset.objects.get().owner_id, self.owner.pk)
         self.assertFalse(SliceJob.objects.exists())
+
+    def test_assembly_parts_with_shared_bounds_pass_draft_and_queue_preflight(self):
+        from core.slicer_execution import SlicerExecutionError, validate_queue_plate_geometry
+        from core.slicer_plate_3mf import NS, build_plate_3mf
+        from defusedxml import ElementTree as SafeET
+
+        # Two tetrahedra touch along the diagonal x+y=10 of their bases.
+        # The second is rotated 180 degrees on the same XY box, so their
+        # bounding boxes and projected envelopes coincide, but their interiors don't.
+        resources = (OBJECT + '<object id="1" type="model"><components>'
+                     '<component objectid="2"/>'
+                     '<component objectid="2" transform="-1 0 0 0 -1 0 0 0 1 10 10 0"/>'
+                     '</components></object>')
+        data = archive(model(resources, item(object_id=1), "OrcaSlicer-2.5.3"))
+        reviewed = self.upload(data)
+        self.assertEqual(reviewed.status_code, 200, reviewed.content)
+        imported = self.upload(data, reviewed.json()["external_import_token"])
+        self.assertEqual(imported.status_code, 201, imported.content)
+        first, second = imported.json()["plates"][0]["objects"]
+        self.assertTrue(first["assembly_id"])
+        self.assertEqual(first["assembly_id"], second["assembly_id"])
+        self.assertNotEqual(first["instance_id"], second["instance_id"])
+        self.assertNotEqual(first["asset_id"], second["asset_id"])
+        self.assertEqual([first[k] for k in ("x_mm", "y_mm", "z_mm")],
+                         [second[k] for k in ("x_mm", "y_mm", "z_mm")])
+
+        printer = Printer.objects.create(owner=self.owner, name="Fixture", model="Test FDM")
+
+        def save(rows):
+            result = self.client.post("/api/printing/slicer/jobs/", data=json.dumps({
+                "input_asset_id": first["asset_id"], "printer_id": str(printer.pk),
+                "engine": "prusaslicer", "engine_version": "2.9.4", "nozzle_mm": "0.4",
+                "printer_preset": "Generic FDM", "filament_preset": "Generic PLA",
+                "process_preset": "0.20mm Quality", "settings": {"plate_objects": rows},
+            }), content_type="application/json")
+            self.assertEqual(result.status_code, 201, result.content)
+            return SliceJob.objects.get(pk=result.json()["job"]["id"])
+
+        job = save([first, second])
+        self.assertFalse(job.settings.get("plate_conflicts"))
+        rows = validate_queue_plate_geometry(job)
+        self.assertEqual([r["instance_id"] for r in rows], [first["instance_id"], second["instance_id"]])
+        parts = []
+        for row in rows:
+            asset = FileAsset.objects.get(pk=row["asset_id"], owner=self.owner)
+            with asset.file.storage.open(asset.file.name, "rb") as stream:
+                parts.append((row, stream.read()))
+        with zipfile.ZipFile(io.BytesIO(build_plate_3mf(
+                parts, bed_width=200, bed_depth=200, native_tool_indices=[0, 1]))) as package:
+            root = SafeET.fromstring(package.read("3D/3dmodel.model"))
+            records = SafeET.fromstring(package.read("Metadata/model_settings.config")).findall("object")
+        self.assertEqual(len(root.findall(f"./{{{NS}}}resources/{{{NS}}}object")), 2)
+        self.assertEqual([record.find("metadata").get("value") for record in records], ["1", "2"])
+
+        for target in (None, "assembly:other-group"):
+            with self.subTest(other_assembly=target):
+                job = save([first, {**second, "assembly_id": target}])
+                self.assertIs(job.settings.get("plate_conflicts"), True)
+                with self.assertRaisesRegex(SlicerExecutionError, "Model-envelope overlap check"):
+                    validate_queue_plate_geometry(job)
 
     def test_native_3mf_profile_adapters(self):
         prusa_meta = '<config><object id="2"><volume firstid="0" lastid="3">' \

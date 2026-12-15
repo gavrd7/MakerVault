@@ -15,7 +15,7 @@ import { printFileAccept } from "./printFilePicker";
 import { apiFetch } from "../api";
 import { plateExtentWarning, plateEnvelope, plateFootprintsOverlap, autoArrangePlate, plateModelMeasurement,
   measurementDistance, measurementCircle, measurementFormat,
-  findFreeDuplicatePosition } from "./slicerPlateGeometry";
+  findFreeDuplicatePosition, sharesPlateAssembly } from "./slicerPlateGeometry";
 import { plateExclusionOverlays } from "./slicerPlateExclusions.js";
 import { nativeBedArtwork } from "./slicerNativePlateArt";
 import { loadPreferredBedArtwork } from "./slicerNativePlateMatcher.js";
@@ -497,6 +497,10 @@ export default function SlicerPlateEditor({
   })).filter(row => row.message);
   const overlapWarnings = objects.flatMap((item, index) => objects.slice(index + 1)
     .filter(other => {
+      // Mating parts can share their XY projections and bounding boxes.
+      // Keep the parts editable, but only warn between separate assemblies
+      // or standalone models. Bed extent and tower checks still use every part.
+      if (sharesPlateAssembly(item, other)) return false;
       const first = Number(item.z_mm || 0), second = Number(other.z_mm || 0);
       const h1 = plateModelMeasurement(item, dimensions[item.instance_id])?.height;
       const h2 = plateModelMeasurement(other, dimensions[other.instance_id])?.height;
