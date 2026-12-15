@@ -11,6 +11,7 @@ from check_creality_plain_plate import box, load_profiles, require
 from core.slicer_creality_plate import audit_creality_plain_object_labels
 from core.slicer_creality_project import build_creality_project_candidate
 from core.slicer_plate_3mf import build_plate_3mf
+from core.slicer_profiles import SlicerProfileError
 from core.slicer_gcode_bounds import audit_extrusion_xy_bounds, GcodeExtrusionBoundsError
 
 SIZE = 350
@@ -60,21 +61,39 @@ def verify(raw):
     require(seen == set(range(4)), "Missing positive outer-wall extrusion for a tool/model.")
 
 
-def check(binary):
+def candidate(binary, model, size, centres):
     machine, process, filament = load_profiles(
-        binary.parent / "resources" / "profiles" / "Creality", "K2 Plus")
+        binary.parent / "resources" / "profiles" / "Creality", model)
     for profile in (machine, process, filament):
         profile.pop("different_settings_to_system", None)
     process["enable_prime_tower"] = "1"
-    rows = [({"asset_id": str(i), "x_mm": x - SIZE / 2, "y_mm": y - SIZE / 2,
+    rows = [({"asset_id": str(i), "x_mm": x - size / 2, "y_mm": y - size / 2,
               "scale_percent": 100, "rotation_deg": 0}, box(16, 16))
-            for i, (x, y) in enumerate(CENTRES)]
-    plate = build_plate_3mf(rows, bed_width=SIZE, bed_depth=SIZE, native_tool_indices=list(range(4)))
-    project = build_creality_project_candidate(
+            for i, (x, y) in enumerate(centres)]
+    plate = build_plate_3mf(rows, bed_width=size, bed_depth=size, native_tool_indices=list(range(4)))
+    return build_creality_project_candidate(
         plate, printer=json.dumps(machine).encode(), process=json.dumps(process).encode(),
         filaments=[json.dumps(dict(filament, filament_colour=[colour])).encode() for colour in COLOURS],
-        tool_colours=COLOURS, bed_width=SIZE, bed_depth=SIZE, independent_labels=True,
+        tool_colours=COLOURS, bed_width=size, bed_depth=size, independent_labels=True,
         require_verified_multicolor_purge=True, four_material_fixture=True)
+
+
+def check_stock_k2(binary):
+    # The stock non-Plus preset must not inherit the K2 Plus qualification.
+    # Verify this on the actual bundled profile, before any CLI is started.
+    try:
+        candidate(binary, "K2", 260, ((66, 66), (194, 66), (66, 194), (194, 194)))
+    except SlicerProfileError as exc:
+        require("explicitly enabled multicolor_method" in str(exc),
+                f"Unexpected stock K2 profile rejection: {exc}")
+    else:
+        raise RuntimeError("Stock K2 admission changed; qualify it separately before proceeding.")
+    print("Stock K2 four-material case correctly rejected: native CFS mode is not explicit.")
+
+
+def check(binary):
+    check_stock_k2(binary)
+    project = candidate(binary, "K2 Plus", SIZE, CENTRES)
     with TemporaryDirectory(prefix="creality-four-") as directory:
         root = Path(directory)
         (root / "input.3mf").write_bytes(project)

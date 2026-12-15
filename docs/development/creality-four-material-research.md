@@ -3,6 +3,8 @@ The official Linux AppImage v7.3.1.6378 (checksum pinned in the native Creality 
 
 This does not qualify production slicing or physical CFS. The stock K2 Plus G-code fails the unchanged rectangle bounds audit. The audit's tokeniser can omit adjacent axis words, creating a spurious stale Y=378 reading; separately, the stock startup macro really emits six positive XY extrusion moves at Y=-1 for the prime line. Neither issue is a reason to widen the trusted model rectangle. The stock K2 (non-Plus) profile does not explicitly enable the multicolour method and fails the existing native preset gate; the proof is not transferable to it. No printer was contacted.
 
+The same checksum-pinned binary also passed the seven-position single-material checks on stock K1 and K2. The four-material fixture separately asserts that the original bundled non-Plus K2 is rejected for missing explicit CFS mode before the CLI starts. No machine capability is inferred or inserted.
+
 The fixture is isolated from request admission. Do not use its option to advertise ordinary four-material slicing until production bounds, native purge, explicit owned CFS tool binding, and worker validation are independently qualified.
 
 ## Native provenance and next qualification gate
