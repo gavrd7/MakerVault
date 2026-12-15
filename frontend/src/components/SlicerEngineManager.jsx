@@ -258,6 +258,11 @@ export default function SlicerEngineManager({engines = [], onChanged}) {
                 : installed
                 ? "Installed · "+(pickerEngine.installed_version||versions.find(row=>row.active)?.version||(cura ? "Choose a version" : "Current"))
                 : !state?.host_updater_connected || engine.status === "unknown" ? "Installation status unavailable" : "Not installed"}</small>
+              {!refreshError && installed && engine.key === "anycubicslicernext" &&
+                typeof engine.native_3mf_reviewed === "boolean" &&
+                <small>{engine.native_3mf_reviewed
+                  ? "Native 3MF slicing verified for the active installation."
+                  : "Native 3MF slicing not verified for the active installation."}</small>}
             </div>
           </div>
           {matching && <div role="status" className="slicerEngineManagerRelease">

@@ -1263,7 +1263,7 @@ export default function SlicerPrepareWorkspace({
         row.from_slot_id === from && row.to_slot_id === to &&
         row.volume_mm3 * flushSettings.multiplier >= 80 && row.volume_mm3 * flushSettings.multiplier <= 260)));
   const anycubicMultiReady = activeEngine === "anycubicslicernext" &&
-    (activeEngineVersion === "2.0.0.7" || anycubicNative3mfQualified) &&
+    anycubicNative3mfQualified &&
     nativeMultiMaterialBaseReady && (requiredMultiSlots.length <= 4 ||
       (anycubicExpandedMaterialsQualified && requiredMultiSlots.length <= (anycubicFullMaterialsQualified ? 16 : 8) &&
         objects.every(item => !item.modifier_volumes?.length &&
@@ -1282,7 +1282,7 @@ export default function SlicerPrepareWorkspace({
     (objects.length === 1 || anycubicIndependentSupportReady || !objects.some(item =>
       item.support_paint?.regions?.length || item.seam_paint?.regions?.length ||
       item.fuzzy_skin_paint?.regions?.length || item.variable_layer_profile?.bands?.length) ||
-      ((activeEngineVersion === "2.0.0.7" || anycubicNative3mfQualified) &&
+      (anycubicNative3mfQualified &&
         objects.length === 2 && objects.every(item =>
         item.colour_paint?.regions?.length && !item.support_paint?.regions?.length &&
         (!Object.keys(item.process_overrides || {}).length || anycubicObjectInfillReady)) &&
@@ -1653,6 +1653,9 @@ export default function SlicerPrepareWorkspace({
     nativeEditReason ||
     (!activePlateReady ? "Select a plate containing models to slice." : "") ||
     (conflictsBlockSlice ? "Resolve build-plate conflicts or wait for models to finish loading before slicing." : "") ||
+    (activeEngine === "anycubicslicernext" && requiredMultiSlots.length > 1 && !anycubicNative3mfQualified
+      ? "The active Anycubic installation has no verified native 3MF qualification. Check the installed version in Engine Manager before changing profiles."
+      : "") ||
     (activeEngine === "anycubicslicernext" && flushSettings != null && !anycubicTowerFlushReady ? "Anycubic manual purge needs an exact reviewed runtime, two plain assigned models, a 60 mm tower, an explicit multiplier and both effective directional volumes of 80–260 mm³." : "") ||
     (activeEngine === "snapmakerorca" && flushSettings != null ? "Clear the shared-nozzle flushing settings for Snapmaker independent toolheads." : "") ||
     (flushSettings != null && !(multiMaterialReadyForExport || crealityTwoStlReady || crealityPaintReady) ? "Custom flushing requires at least two assigned filaments with matching native profiles. Configure the loaded slot profiles before slicing." : "") ||

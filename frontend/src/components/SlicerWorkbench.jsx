@@ -3901,6 +3901,9 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
                 ) : (
                   <p><strong>Why no setting is shown:</strong> This saved failure contains only the error category, not OrcaSlicer's rejected setting names. Updating MakerVault cannot recover details that were never saved with the job. Open this configuration and start a new slice using the updated worker to capture any setting names OrcaSlicer reports. Do not change retraction values by guesswork.</p>
                 )}
+              </> : job.engine === "anycubicslicernext" && /has not passed native qualification/.test(job.message || "") ? <>
+                <p><strong>Confirmed:</strong> MakerVault stopped this job before running Anycubic. The active executable or a requested project feature does not have matching native 3MF test evidence.</p>
+                <p><strong>Next step:</strong> Check the active installation and its native 3MF qualification in Engine Manager. Re-importing the Kobra X presets won’t fix a missing engine qualification.</p>
               </> : /239|compatib|native machine identity/i.test(job.message || "") ? <>
                 <p>The native printer and process identities may not match. The exit code alone cannot establish the exact cause.</p>
                 <p><strong>Next steps:</strong> Select the matching official printer and process profiles, or a compatible self-contained custom printer profile with unchanged machine geometry and nozzle.</p>
