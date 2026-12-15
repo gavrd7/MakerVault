@@ -21,6 +21,11 @@ import { matchLoadedSlotProfiles, slotProfileSearchTerm, resolveSlotLibrarySpool
  * none are represented as supported until their model transformation and
  * native format round-trip have been implemented and tested.
  */
+const curaPatternOptions = (options, available) => [
+  {value:"", label:"Profile default"},
+  ...Object.entries(options).map(([value, label]) => ({value, label, disabled:!available})),
+];
+
 const TOOLS = [
   { name: "Add model", target: "import", icon: "add", group: "create" },
   { name: "Add plate", target: "add_plate", icon: "add-plate", group: "create" },
@@ -1846,26 +1851,21 @@ export default function SlicerPrepareWorkspace({
           </label>;
         })}
         {group === "Quality" && Object.entries(CURA_EXTERIOR_SURFACES).map(([surface, {label, options}]) =>
-          (curaPreviewMode.adaptiveAvailable || curaPreviewMode.exterior?.[surface]) && <label key={surface}>
-            {label}
-            <select aria-label={label} value={curaPreviewMode.exterior?.[surface] || ""} disabled={busy || !canEdit}
-              onChange={event => onCuraExterior?.(surface, event.target.value)}>
-              <option value="">Profile default</option>
-              {Object.entries(options).map(([value, name]) =>
-                <option key={value} value={value} disabled={!curaPreviewMode.adaptiveAvailable}>{name}</option>)}
-            </select>
+          (curaPreviewMode.adaptiveAvailable || curaPreviewMode.exterior?.[surface]) && <div key={surface} className="slicerNativeSettingField slicerPatternSettingField">
+            <span>{label}</span>
+            <SlicerPatternChoice label={label} value={curaPreviewMode.exterior?.[surface] || ""} disabled={busy || !canEdit}
+              options={curaPatternOptions(options, curaPreviewMode.adaptiveAvailable)}
+              onChange={value => onCuraExterior?.(surface, value)} />
             {!curaPreviewMode.adaptiveAvailable && <small>Choose Profile default to use this Cura configuration.</small>}
-          </label>)}
-        {group === "Strength" && (curaPreviewMode.adaptiveAvailable || curaPreviewMode.sparseInfillPatternBlocked) && <label>
-          Sparse infill pattern
-          <select aria-label="Sparse infill pattern" value={curaPreviewMode.sparseInfillPattern} disabled={busy || !canEdit}
-            onChange={event => onCuraSparseInfillPattern?.(event.target.value)}>
-            <option value="">Profile default</option>
-            {Object.entries(CURA_SPARSE_INFILL_PATTERNS).map(([value, label]) =>
-              <option key={value} value={value} disabled={!curaPreviewMode.adaptiveAvailable}>{label}</option>)}
-          </select>
-          {curaPreviewMode.sparseInfillPatternBlocked && <small>Choose Profile default to use this Cura configuration.</small>}
-        </label>}
+          </div>)}
+        {group === "Strength" && (curaPreviewMode.adaptiveAvailable || curaPreviewMode.sparseInfillPatternBlocked) &&
+          <div className="slicerNativeSettingField slicerPatternSettingField">
+            <span>Sparse infill pattern</span>
+            <SlicerPatternChoice label="Sparse infill pattern" value={curaPreviewMode.sparseInfillPattern || ""} disabled={busy || !canEdit}
+              options={curaPatternOptions(CURA_SPARSE_INFILL_PATTERNS, curaPreviewMode.adaptiveAvailable)}
+              onChange={value => onCuraSparseInfillPattern?.(value)} />
+            {curaPreviewMode.sparseInfillPatternBlocked && <small>Choose Profile default to use this Cura configuration.</small>}
+          </div>}
         {group === "Quality" && (curaPreviewMode.adaptiveAvailable || curaPreviewMode.seamPositionBlocked) && <label>
           Seam position
           <select aria-label="Seam position" value={curaPreviewMode.seamPosition} disabled={busy || !canEdit}

@@ -37,11 +37,14 @@ const art = {
   default: "M8 8h13M8 13h16M8 18h16M8 23h11",
 };
 
+const patternAliases = {trihexagon:"tri-hexagon", quarter_cubic:"quartercubic"};
+
 function PatternTile({value}) {
+  const key = Object.hasOwn(patternAliases, value) ? patternAliases[value] : value;
   return <svg className="slicerPatternTile" viewBox="0 0 32 32" aria-hidden="true" focusable="false"
     fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round">
     <rect x="1" y="1" width="30" height="30" rx="3" opacity=".45" />
-    <path d={Object.hasOwn(art, value) ? art[value] : art.default} />
+    <path d={Object.hasOwn(art, key) ? art[key] : art.default} />
   </svg>;
 }
 
@@ -113,7 +116,7 @@ export default function SlicerPatternChoice({label, value, options, disabled, on
   }}>
     <button ref={trigger} type="button" role="combobox" className="slicerPatternTrigger"
       aria-label={label} aria-describedby={id + "-value"} aria-controls={id + "-list"}
-      aria-expanded={open} aria-haspopup="listbox"
+      aria-expanded={open} aria-haspopup="listbox" data-pattern-value={value ?? ""}
       aria-activedescendant={open ? id + "-" + active : undefined}
       disabled={disabled || enabled.length === 0}
       onClick={() => setActive(open ? -1 : enabled.includes(selected) ? selected : (enabled[0] ?? -1))}
@@ -123,7 +126,7 @@ export default function SlicerPatternChoice({label, value, options, disabled, on
     </button>
     <div ref={list} role="listbox" id={id + "-list"} aria-label={label} hidden={!open} className="slicerPatternOptions">
       {options.map((option, index) => <div key={option.value} role="option" id={id + "-" + index}
-        aria-selected={index === selected} aria-disabled={option.disabled || undefined}
+        aria-selected={index === selected} aria-disabled={option.disabled || undefined} data-pattern-value={option.value}
         className={index === active ? "slicerPatternOptionActive" : ""}
         onMouseDown={event => event.preventDefault()} onClick={() => pick(index)}>
         <PatternTile value={option.value} /><span>{option.label}</span>
