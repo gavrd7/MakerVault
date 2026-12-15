@@ -68,15 +68,49 @@ def creality_cfs_audit_objects(objects, *, printer_id):
     }]
 
 
-def audit_creality_cfs_assignments(objects, slot_records, cfs_context, *, printer_id):
+def expanded_creality_cfs_audit_objects(job, receipt):
+    """Recover native logical tool order from the worker-verified slice receipt."""
+    from .slicer_creality_qualification import is_expanded_creality_version
+    if (not isinstance(receipt, dict) or set(receipt) != {"schema", "machine", "engine_version", "slots", "colours"}
+            or receipt["schema"] != 1 or receipt["machine"] not in ("Creality K2", "Creality K2 Plus")
+            or receipt["engine_version"] != job.engine_version
+            or not is_expanded_creality_version(job.engine_version)):
+        raise CrealityCfsAuditError("Slice again using a reviewed stock K2 preset for supervised submission.")
+    slots = receipt["slots"]
+    counts = range(3, 17)
+    colours = receipt["colours"]
+    if (not isinstance(slots, list) or len(slots) not in counts
+            or not isinstance(colours, list) or len(colours) != len(slots)
+            or any(not isinstance(colour, str) or not _COLOUR.fullmatch(colour) for colour in colours)
+            or any(not isinstance(slot, str) or not slot for slot in slots)
+            or len(slots) != len(set(slots))):
+        raise CrealityCfsAuditError("Invalid audited K2 tool-to-bay receipt.")
+    objects = (job.settings or {}).get("plate_objects")
+    if not isinstance(objects, list) or not 3 <= len(objects) <= 16:
+        raise CrealityCfsAuditError("The saved K2 plate does not match the audited receipt.")
+    by_slot = {}
+    for obj in objects:
+        selected = obj.get("material_slot") if isinstance(obj, dict) else None
+        if not isinstance(selected, dict) or not isinstance(selected.get("slot_id"), str):
+            raise CrealityCfsAuditError("Saved K2 object lacks a physical bay assignment.")
+        slot = selected["slot_id"]
+        if slot in by_slot and selected != by_slot[slot]["material_slot"]:
+            raise CrealityCfsAuditError("Objects sharing a K2 bay disagree about that bay.")
+        by_slot[slot] = obj
+    if set(by_slot) != set(slots):
+        raise CrealityCfsAuditError("Saved K2 bays differ from the audited tool-to-bay receipt.")
+    return [{**by_slot[slot], "color": colour} for slot, colour in zip(slots, colours)]
+
+
+def audit_creality_cfs_assignments(objects, slot_records, cfs_context, *, printer_id, expanded=False):
     """Verify saved logical-tool order against live CFS bay coordinates.
 
     slot_records must be the owned printer's PrinterFilamentSlot rows resolved
     by primary key, NOT a colour/name-based lookup. Creality's 1-based box ID
     and 0-based material ID come exclusively from fresh native telemetry.
     """
-    if not isinstance(objects, list) or len(objects) != 2:
-        raise CrealityCfsAuditError("This audit requires exactly two Creality models.")
+    if not isinstance(objects, list) or len(objects) not in (range(3, 17) if expanded else (2,)):
+        raise CrealityCfsAuditError("Unexpected Creality CFS palette size for this submission.")
     if not isinstance(cfs_context, dict) or cfs_context.get("verified") is not True or cfs_context.get("connected") is not True:
         raise CrealityCfsAuditError("Fresh native K2 CFS telemetry is required.")
     rows = {}
@@ -117,7 +151,7 @@ def audit_creality_cfs_assignments(objects, slot_records, cfs_context, *, printe
         seen_slots.add(ident)
         key = (row.unit_index + 1, row.slot_index)
         if key in seen_bays:
-            raise CrealityCfsAuditError("Two model assignments resolve to the same CFS bay.")
+            raise CrealityCfsAuditError("Two logical tools resolve to the same CFS bay.")
         seen_bays.add(key)
         live = telemetry.get(key)
         if live is None:
@@ -200,7 +234,7 @@ def audit_painted_object_toolpaths(gcode):
     return count
 
 
-def audit_creality_gcode_for_cfs(job, mapping_report, raw):
+def audit_creality_gcode_for_cfs(job, mapping_report, raw, *, expanded=False):
     """Tie a completed offline Creality G-code file to the selected live bays.
 
     This cross-checks the actual generated toolpath and filament headers. It
@@ -229,12 +263,16 @@ def audit_creality_gcode_for_cfs(job, mapping_report, raw):
         gcode = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise CrealityCfsAuditError("Creality G-code must be plain UTF-8 text.") from exc
+    slots = mapping_report.get("mapping") or []
+    if len(slots) not in (range(3, 17) if expanded else (2,)):
+        raise CrealityCfsAuditError("G-code does not have the required number of mapped tools.")
+    expected_tools = set(range(len(slots)))
     try:
-        tools = audit_native_tool_usage(gcode, expected_tools={0, 1})
+        tools = audit_native_tool_usage(gcode, expected_tools=expected_tools)
     except MaterialGcodeAuditError as exc:
         raise CrealityCfsAuditError("G-code tool/extrusion audit failed: " + str(exc)) from exc
     # Reject unexpected depositing tools, even if both expected ones appear.
-    if set(tools["extruding_moves"]) != {0, 1}:
+    if set(tools["extruding_moves"]) != expected_tools:
         raise CrealityCfsAuditError("G-code extrudes on unexpected logical tools.")
     painted_objects = (getattr(job, "settings", None) or {}).get("plate_objects") or []
     painted_one_object = (len(painted_objects) == 1
@@ -245,9 +283,11 @@ def audit_creality_gcode_for_cfs(job, mapping_report, raw):
     filaments = report.get("filaments") or {}
     declared = filaments.get("requirements") or []
     by_tool = {row.get("tool_index"): row for row in declared if isinstance(row, dict)}
-    slots = mapping_report.get("mapping") or []
-    if (len(slots) != 2 or {row["tool_index"] for row in slots} != {0, 1}
-            or any(tool not in by_tool for tool in (0, 1))):
+    if ({row["tool_index"] for row in slots} != expected_tools
+            or any(tool not in by_tool for tool in expected_tools)
+            or (expanded and (set(by_tool) != expected_tools
+                             or filaments.get("usage_confident") is not True
+                             or set(filaments.get("used_tool_indices", [])) != expected_tools))):
         raise CrealityCfsAuditError("Saved tools and G-code filament declarations disagree.")
     for row in slots:
         requirement = by_tool[row["tool_index"]]

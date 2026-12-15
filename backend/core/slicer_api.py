@@ -203,6 +203,8 @@ def serialise(job, installed=None, temp_assets=None, *, list_view=False, cura_av
             "filename": (job.output_asset.metadata or {}).get("original_name") or job.output_asset.name,
             # Only the slice owner sees these test eligibility facts. Merely
             # receiving them does not authorise a print-start operation.
+            "creality_expanded_supervised": bool(
+                isinstance((job.output_asset.metadata or {}).get("creality_cfs_dispatch"), dict)),
             "creality_test_sha256": job.output_asset.sha256
                 if (job.engine == "crealityprint"
                     and (job.output_asset.metadata or {}).get("multi_material_test") is True

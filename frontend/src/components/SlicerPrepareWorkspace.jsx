@@ -1654,7 +1654,7 @@ export default function SlicerPrepareWorkspace({
       : "";
   const crealityImportedMaterialLimit = activeEngine === "crealityprint" &&
     requiredMultiSlots.length > 1 && (objects.length > 2 || requiredMultiSlots.length > 2) && !crealityExpandedShape
-    ? `This plate uses ${objects.length} models and ${requiredMultiSlots.length} assigned filaments. Expanded Creality slicing needs plain parts with assignments to a qualified set of 3, 4, 8 or 16 loaded filaments. Parts can share a filament.`
+    ? `This plate uses ${objects.length} models and ${requiredMultiSlots.length} assigned filaments. Expanded Creality slicing needs plain parts with assignments to a qualified set of 3–16 loaded filaments. Parts can share a filament.`
     : "";
   const elegooRuntimeUnavailable = activeEngine === "elegooslicer" &&
     nativeToolTopology?.native_runtime_unavailable === true;

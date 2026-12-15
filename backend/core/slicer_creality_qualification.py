@@ -33,12 +33,12 @@ _K2_END = "2267b4fcd8d8bf42fa35b9f70a36cc4ca8f9c7d4b0769129f86034e7ecb23f9c"
 # must separately authenticate its printer and verify all selected loaded slots.
 _STOCK_73 = {
     "Creality K2": ExpandedCrealityPolicy(
-        260, (3, 4), "legacy", True,
+        260, tuple(range(3, 17)), "legacy", True,
         "1d30c61d6813335b850e815ef18d5287bab69b64928277903541753ee52d80b0",
         _K2_END,
         "8968463ed2d54b486c7e0d5a449839b2ed689bd5e5fa038a369a994cac64b2da"),
     "Creality K2 Plus": ExpandedCrealityPolicy(
-        350, (3, 4, 8, 16), "m8200", True,
+        350, tuple(range(3, 17)), "m8200", True,
         "b9b619b4aae31c2392be087fd78664fc125a61bc6e0be6aed7c5b4b1f41b4ba0",
         _K2_END,
         "0cefd3665202683f79aef1d23df62c5aecc4cee38c2b2be02579c67df6ea14cd"),
@@ -70,7 +70,7 @@ _REVIEWED_RELEASES = {
             _CRE_73_LAUNCHER, "390e556dc48befa91a6d31a3d19f62445a3169229e7d9572ac9cc64d27b55844"),
     )),
 }
-EXPANDED_PALETTES = frozenset({3, 4, 8, 16})
+EXPANDED_PALETTES = frozenset(range(3, 17))
 EXPANDED_MODEL_LIMIT = 16
 
 

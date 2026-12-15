@@ -302,7 +302,7 @@ def check(binary, version):
     check_layout(binary, "Ender-3 V3 Mega", 420,
                  ((117, 117), (302, 117), (117, 302), (302, 302)),
                  COLOURS, version=version, expects_bounds_rejection=False)
-    for count in (8, 16):
+    for count in range(5, 17):
         centres = tuple((85 + 60 * (i % 4), 60 + 57 * (i // 4)) for i in range(count))
         colours = tuple("#%02X%02X%02X" % (i * 11 + 13, (i * 41 + 14) % 255,
                                             (i * 75 + 29) % 255) for i in range(count))
@@ -314,6 +314,9 @@ def check(binary, version):
                          version=version, expects_bounds_rejection=True, tower={"x": 293, "y": 293},
                          expects_tower_overflow=True)
         check_layout(binary, "K2 Plus", SIZE, centres, colours, version=version, expects_bounds_rejection=True)
+        k2_centres = tuple((50 + 45 * (i % 4), 45 + 44 * (i // 4)) for i in range(count))
+        check_layout(binary, "K2", 260, k2_centres, colours, version=version,
+                     expects_bounds_rejection=True, legacy_fixture=True)
 
 
 if __name__ == "__main__":

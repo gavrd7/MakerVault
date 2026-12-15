@@ -147,8 +147,10 @@ test("iOS ranges preserve endpoint travel while aligning thumb centres", () => {
   assert.match(preview, /id="slice-layer-slider"/);
 });
 
-test("expanded Creality previews do not offer printer commands", () => {
+test("expanded Creality previews only allow eligible supervised submission", () => {
   assert.match(workbench, /isExpandedCrealityOffline = job => job\.engine === "crealityprint" &&\s*job\.settings\?\.multi_material_test === true && job\.settings\?\.plate_objects\?\.length > 2/);
   assert.match(workbench, /isSlicerSubmissionBlocked = job => isCuraSubmissionBlocked\(job\) \|\| isExpandedCrealityOffline\(job\)/);
-  assert.match(workbench, /Expanded Creality G-code is available for offline preview only/);
+  assert.match(workbench, /creality_expanded_supervised === true/);
+  assert.match(workbench, /!expandedCrealityTest\(job\)/);
+  assert.match(workbench, /A small, freshly sliced stock K2 job is needed for supervised submission/);
 });

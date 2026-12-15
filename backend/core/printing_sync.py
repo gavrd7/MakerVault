@@ -1322,6 +1322,8 @@ def _sync_cfs_printer(printer: Printer, boxs_info: dict) -> dict:
             box_id = int(box.get("id"))
         except (TypeError, ValueError):
             continue
+        if not 1 <= box_id <= 4:
+            continue
         materials = box.get("materials") or []
         if not isinstance(materials, list):
             continue
@@ -1337,10 +1339,10 @@ def _sync_cfs_printer(printer: Printer, boxs_info: dict) -> dict:
                 state = int(raw.get("state") or 0)
             except (TypeError, ValueError):
                 state = 0
-            if state <= 0:
+            if state <= 0 or not 0 <= slot_index <= 3:
                 continue
 
-            unit_index = max(box_id - 1, 0)
+            unit_index = box_id - 1
             seen.add((unit_index, slot_index))
             fingerprint = _cfs_material_fingerprint(raw)
             existing_slot = PrinterFilamentSlot.objects.select_related(

@@ -88,7 +88,8 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                           cura_visualisation=None, cura_nozzle=None, cura_plate_controls=None, cura_model_adhesion=None,
                           cura_tool_standby=None, cura_material_estimates=None,
                           cura_object_walls=None, cura_object_infill=None, cura_object_support=None, cura_object_fuzzy=None, cura_object_shells=None,
-                          cura_machine_name=None, cura_machine_manufacturer=None):
+                          cura_machine_name=None, cura_machine_manufacturer=None,
+                          creality_dispatch=None):
     """Called by the approved worker dispatcher after a verified slice result.
 
     Idempotence: only an owned, running job with no existing output is accepted.
@@ -242,6 +243,7 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                     **({"creality_expanded_offline": True}
                        if job.engine == "crealityprint" and (job.settings or {}).get("multi_material_test") is True
                        and len((job.settings or {}).get("plate_objects") or []) > 2 else {}),
+                    **({"creality_cfs_dispatch": creality_dispatch} if creality_dispatch is not None else {}),
                     **({"multi_material_test": True, "printer_submission_verified": False}
                        if (job.settings or {}).get("multi_material_test") is True else {}),
                     **({"variable_layer_test": True, "printer_submission_verified": False}

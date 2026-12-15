@@ -316,7 +316,7 @@ def _native_palette_settings(project, filaments, *, palette_slots=4):
     already-resolved and hash-checked native preset, not from any unknown
     CFS spool. They are not assigned to geometry and cannot start prints.
     """
-    if (palette_slots not in (3, 4, 8, 16)
+    if (not 3 <= palette_slots <= 16
             or len(filaments) != palette_slots and (palette_slots, len(filaments)) != (4, 2)):
         raise SlicerProfileError("Unsupported Creality CFS palette size.")
     names = project.get("filament_settings_id")
@@ -444,7 +444,7 @@ def _mark_creality_support_overrides(project, keys):
     if not selected or not selected <= _CREALITY_SUPPORT_OVERRIDE_KEYS:
         raise SlicerProfileError("Invalid Creality support override keys.")
     palette = project.get("filament_settings_id")
-    if not isinstance(palette, list) or len(palette) not in (2, 3, 4, 8, 16):
+    if not isinstance(palette, list) or not 2 <= len(palette) <= 16:
         raise SlicerProfileError("Creality support override requires a verified filament palette.")
     width = len(palette) + 2
     value = project.get("different_settings_to_system")
@@ -567,7 +567,7 @@ def _preserve_creality_machine_multicolor_capability(project, machine, *,
             "multicolour purge script; printer-ready slicing is blocked.")
     rows = project.get("different_settings_to_system")
     palette = project.get("filament_settings_id")
-    if (not isinstance(palette, list) or len(palette) not in (3, 4, 8, 16)
+    if (not isinstance(palette, list) or not 3 <= len(palette) <= 16
             or not isinstance(rows, list) or len(rows) != len(palette) + 2
             or any(not isinstance(row, str) or len(row) > 8192 for row in rows)):
         raise SlicerProfileError("Invalid Creality native printer capability overrides.")

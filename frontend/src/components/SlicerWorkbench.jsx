@@ -38,8 +38,13 @@ import {curaToolStandby} from "./slicerCuraStandby.js";
 const isOfflineCuraJob = job => job.engine === "cura" || !!job.settings?.cura_offline;
 const isCuraSubmissionBlocked = job => isOfflineCuraJob(job) && !job.output_asset?.cura_submission_available;
 
+const expandedCrealityTest = job => job.engine === "crealityprint" &&
+  job.settings?.multi_material_test === true && job.settings?.plate_objects?.length > 2 &&
+  job.output_asset?.creality_expanded_supervised === true &&
+  Number(job.output_asset.size_bytes) > 0 && Number(job.output_asset.size_bytes) <= 8 * 1024 * 1024;
 const isExpandedCrealityOffline = job => job.engine === "crealityprint" &&
-  job.settings?.multi_material_test === true && job.settings?.plate_objects?.length > 2;
+  job.settings?.multi_material_test === true && job.settings?.plate_objects?.length > 2 &&
+  !expandedCrealityTest(job);
 const isSlicerSubmissionBlocked = job => isCuraSubmissionBlocked(job) || isExpandedCrealityOffline(job);
 
 function SlicerJobThumbnail({ job }) {
@@ -1498,7 +1503,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     if (job.status !== "completed" || !job.output_asset?.id) return;
     if (isSlicerSubmissionBlocked(job)) {
       setError(isExpandedCrealityOffline(job)
-        ? "Expanded Creality G-code is available for offline preview only."
+        ? "This expanded Creality output is preview-only. A small, freshly sliced stock K2 job is needed for supervised submission."
         : "This Cura slice does not match a verified submission target.");
       return;
     }
@@ -2093,7 +2098,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         !Object.keys(item.colour_paint?.faces || {}).length);
       const expanded = crealityExpandedPlainPlate(plateObjects);
       if (!singlePainted && !(plateObjects.length === 2 && plain) && !expanded) {
-        setError("Use two assigned parts, one colour-painted model, or a qualified plain plate using 3, 4, 8 or 16 loaded CFS filaments.");
+        setError("Use two assigned parts, one colour-painted model, or a qualified plain plate using 3–16 loaded CFS filaments.");
         return;
       }
       if (expanded && flushSettings) {
@@ -3892,7 +3897,8 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
             </small>}
             <small>{job.spool?.name ? "Spool " + job.spool.name + " · " : ""}
               {job.status === "completed" ? (isExpandedCrealityOffline(job)
-                ? "G-code saved privately for offline preview; printer submission is disabled."
+                ? "G-code saved privately for offline preview; this output is not eligible for supervised submission."
+                : expandedCrealityTest(job) ? "G-code ready for supervised K2 CFS testing."
                 : isCuraSubmissionBlocked(job) ? "G-code saved privately. Printer submission requires a matching single-tool profile."
                 : "G-code saved privately; inspect before printing") :
                 job.status === "draft" ? "Configuration saved; not sliced" :

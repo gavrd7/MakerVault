@@ -8,5 +8,6 @@ export function crealityExpandedPlainPlate(objects) {
       !Object.keys(item.process_overrides || {}).length &&
       ["colour_paint", "support_paint", "seam_paint", "fuzzy_skin_paint"].every(key =>
         !item[key]?.regions?.length && !Object.keys(item[key]?.faces || {}).length))) return false;
-  return [3, 4, 8, 16].includes(new Set(objects.map(item => String(item.material_slot.slot_id))).size);
+  const used = new Set(objects.map(item => String(item.material_slot.slot_id))).size;
+  return used >= 3 && used <= 16;
 }

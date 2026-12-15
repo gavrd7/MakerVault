@@ -36,7 +36,7 @@ jobs:
   native-plate:
     needs: reviewed-assets
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.reviewed-assets.outputs.matrix) }}
@@ -78,7 +78,7 @@ jobs:
         run: |
           "$RUNNER_TEMP/creality-venv/bin/python" scripts/check_creality_plain_plate.py \
             --version "$CREALITY_VERSION" --binary "$RUNNER_TEMP/squashfs-root/AppRun"
-      - name: Verify 4-, 8- and 16-material offline geometry and purge (not printer qualification)
+      - name: Verify each qualified 3–16 material count for native geometry and purge
         env:
           CREALITY_VERSION: ${{ matrix.version }}
           PYTHONPATH: backend:.

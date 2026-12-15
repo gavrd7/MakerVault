@@ -2273,6 +2273,7 @@ def process_queued_job(job_id):
             except (ValueError,MaterialGcodeAuditError) as exc:
                 raise SlicerExecutionError(
                     "Snapmaker 2.4.1 did not deposit every painted material on the source model.") from exc
+        creality_dispatch = None
         if expanded_creality:
             stage = "auditing expanded Creality purge, extrusion and assigned model walls"
             from .slicer_creality_expanded import (
@@ -2287,6 +2288,18 @@ def process_queued_job(job_id):
                     output, source_models, tuple(
                         material_result["tool_bindings"][item["material_slot"]["slot_id"]]
                         for item, _raw in source_models), width=width, depth=depth)
+                # This is an audited tool-to-saved-bay receipt, not physical
+                # printer qualification. Only reviewed K2-family profiles
+                # with an existing native CFS transport are considered.
+                machine = json.loads(profiles[0])
+                bindings = material_result["tool_bindings"]
+                if machine.get("printer_model") in {"Creality K2", "Creality K2 Plus"}:
+                    creality_dispatch = {
+                        "schema": 1, "machine": machine["printer_model"],
+                        "engine_version": job.engine_version,
+                        "slots": [slot for slot, _ in sorted(bindings.items(), key=lambda pair: pair[1])],
+                        "colours": list(material_result["tool_colours"]),
+                    }
             except (CrealityCfsGateError, SlicerProfileError, ValueError) as exc:
                 # This audit has server-authored messages; do not display values
                 # from arbitrary parsing exceptions.
@@ -2468,7 +2481,8 @@ def process_queued_job(job_id):
             logger.warning("Solid thumbnail rendering unavailable for job %s", job.pk, exc_info=True)
         asset = store_generated_gcode(
             job.pk, output, mesh_pngs=mesh_pngs,
-            allow_path_fallback=not bool(plate))
+            allow_path_fallback=not bool(plate),
+            **({"creality_dispatch": creality_dispatch} if creality_dispatch is not None else {}))
         # Prepare GPU-friendly overviews outside the HTTP request and outside
         # the slicing transaction. The task is advisory: queue outages must
         # never turn a successfully stored slice into a failed job.
