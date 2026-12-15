@@ -26,7 +26,7 @@ from .slicer_independent_plate import (
     audit_independent_objects, plain_multifilament_models,
 )
 from .slicer_material_routing import single_material_slice_assignment, MaterialRoutingError
-from .slicer_multimaterial_execution import (plan_native_multimaterial, prepare_job_multimaterial,
+from .slicer_multimaterial_execution import (CREALITY_EXPANDED_COUNTS, plan_native_multimaterial, prepare_job_multimaterial,
                                              prepare_creality_multistl, prepare_creality_positioned_project)
 from .slicer_material_gcode_audit import audit_native_tool_usage, MaterialGcodeAuditError
 from .slicer_gcode_bounds import audit_extrusion_xy_bounds, GcodeExtrusionBoundsError
@@ -927,9 +927,9 @@ def _validate_plate_execution(job):
         if job.engine == "crealityprint":
             single_painted = (len(objects) == 1 and isinstance(objects[0], dict)
                               and bool((objects[0].get("colour_paint") or {}).get("regions")))
-            if not (len(objects) == 2 or single_painted):
+            if not (len(objects) in {2, *CREALITY_EXPANDED_COUNTS} or single_painted):
                 raise SlicerExecutionError(
-                    "Creality CFS slicing requires two assigned models, or one colour-painted model.")
+                    "Creality CFS slicing needs two assigned parts, a qualified expanded plate, or one painted model.")
             if any(item.get("process_overrides") for item in objects):
                 raise SlicerExecutionError(
                     "Creality colour test cannot combine unverified per-object overrides.")
@@ -941,7 +941,7 @@ def _validate_plate_execution(job):
                     for item in objects):
                 raise SlicerExecutionError(
                     "Creality native facet painting and variable-layer tests require one colour-painted model.")
-            if len(objects) == 2 and any(
+            if len(objects) > 1 and any(
                     (item.get("colour_paint") or {}).get("regions") or
                     (item.get("colour_paint") or {}).get("faces")
                     for item in objects):
@@ -1897,6 +1897,7 @@ def process_queued_job(job_id):
                 process=profiles[2], version=job.engine_version,
                 bed_width=width, bed_depth=depth, label=job.pk)
         selected_creality_multicolor = False
+        expanded_creality = bool(material_result is not None and material_result.get("creality_expanded"))
         if material_result is not None and job.engine == "crealityprint":
             stage = "building self-contained Creality native 3MF project"
             from .slicer_creality_project import build_creality_project_candidate
@@ -1904,6 +1905,13 @@ def process_queued_job(job_id):
             selected_creality_multicolor = selected_creality_multicolor_capability(
                 profiles[0])
             width, depth = trusted_plate_dimensions(job.printer_profile)
+            if expanded_creality:
+                process_native = json.loads(profiles[2])
+                if str(process_native.get("enable_prime_tower", "1")) != "1":
+                    raise SlicerExecutionError(
+                        "Expanded Creality slicing requires the native prime tower.")
+                process_native["enable_prime_tower"] = "1"
+                profiles[2] = json.dumps(process_native, separators=(",", ":")).encode()
             model = build_creality_project_candidate(
                 material_result["project_geometry"],
                 printer=profiles[0], process=profiles[2],
@@ -1916,6 +1924,8 @@ def process_queued_job(job_id):
                 layer_ranges=material_result.get("layer_ranges"),
                 bed_width=width, bed_depth=depth,
                 require_verified_multicolor_purge=selected_creality_multicolor,
+                expanded_material_count=(len(material_result["filament_profiles"])
+                                         if expanded_creality else None),
                 independent_labels=(labelled_multifilament and
                                     json.loads(profiles[0]).get("gcode_flavor") == "klipper"))
             model_format = "3mf"
@@ -2027,6 +2037,7 @@ def process_queued_job(job_id):
             filament_profiles=(material_result["filament_profiles"]
                                if material_result is not None else None),
             creality_native_project=("plain-v1" if creality_plain_plate else
+                                     "expanded-v1" if expanded_creality else
                                      material_result is not None and job.engine == "crealityprint"),
             native_modifier_project=has_native_modifiers and not snapmaker_painted and job.engine != "prusaslicer",
             anycubic_native_project=(job.engine == "anycubicslicernext" and model_format == "3mf"),
@@ -2241,7 +2252,24 @@ def process_queued_job(job_id):
             except (ValueError,MaterialGcodeAuditError) as exc:
                 raise SlicerExecutionError(
                     "Snapmaker 2.4.1 did not deposit every painted material on the source model.") from exc
-        if material_result is not None and job.engine == "crealityprint" and selected_creality_multicolor:
+        if expanded_creality:
+            stage = "auditing expanded Creality purge, extrusion and assigned model walls"
+            from .slicer_creality_expanded import (
+                audit_expanded_creality_output, audit_creality_assigned_parts)
+            from .slicer_creality_release_gate import CrealityCfsGateError
+            try:
+                width, depth = trusted_plate_dimensions(job.printer_profile)
+                audit_expanded_creality_output(
+                    output, json.loads(profiles[0]), version=job.engine_version,
+                    count=len(source_models), width=width, depth=depth)
+                audit_creality_assigned_parts(
+                    output, source_models, tuple(
+                        material_result["tool_bindings"][item["material_slot"]["slot_id"]]
+                        for item, _raw in source_models), width=width, depth=depth)
+            except (CrealityCfsGateError, SlicerProfileError, ValueError) as exc:
+                raise SlicerExecutionError(str(exc)) from exc
+        if (material_result is not None and job.engine == "crealityprint"
+                and selected_creality_multicolor and not expanded_creality):
             # An operator-selected native machine gate may be accepted only
             # when the real offline worker output contains balanced vendor
             # flushing. A failing candidate must never be stored as a
@@ -2253,7 +2281,7 @@ def process_queued_job(job_id):
                 audit_creality_multicolor_gcode(output)
             except CrealityCfsGateError as exc:
                 raise SlicerExecutionError(str(exc)) from exc
-        if material_result is not None and job.engine == "crealityprint":
+        if material_result is not None and job.engine == "crealityprint" and not expanded_creality:
             # Multi-STL auto-arrangement is native and cannot be inferred from
             # MakerVault's original plate coordinates. At minimum, prevent
             # extruding off-bed prime towers or auto-arranged parts from being

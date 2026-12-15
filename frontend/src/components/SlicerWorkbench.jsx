@@ -37,6 +37,10 @@ import {curaToolStandby} from "./slicerCuraStandby.js";
 const isOfflineCuraJob = job => job.engine === "cura" || !!job.settings?.cura_offline;
 const isCuraSubmissionBlocked = job => isOfflineCuraJob(job) && !job.output_asset?.cura_submission_available;
 
+const isExpandedCrealityOffline = job => job.engine === "crealityprint" &&
+  job.settings?.multi_material_test === true && job.settings?.plate_objects?.length > 2;
+const isSlicerSubmissionBlocked = job => isCuraSubmissionBlocked(job) || isExpandedCrealityOffline(job);
+
 function SlicerJobThumbnail({ job }) {
   const [unavailable, setUnavailable] = useState(false);
   const objects = job.settings?.plate_objects;
@@ -1388,8 +1392,10 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
 
   function requestPrint(job, action = "print") {
     if (job.status !== "completed" || !job.output_asset?.id) return;
-    if (isCuraSubmissionBlocked(job)) {
-      setError("This Cura slice does not match a verified submission target.");
+    if (isSlicerSubmissionBlocked(job)) {
+      setError(isExpandedCrealityOffline(job)
+        ? "Expanded Creality G-code is available for offline preview only."
+        : "This Cura slice does not match a verified submission target.");
       return;
     }
     const printer = printers.find(item => String(item.id) === String(job.printer?.id));
@@ -1979,11 +1985,21 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     if (crealityMaterialTest) {
       const singlePainted = plateObjects.length === 1 &&
         plateObjects[0].colour_paint?.regions?.length > 0;
-      const twoPlain = plateObjects.length === 2 &&
-        plateObjects.every(item => !(item.colour_paint?.regions || []).length &&
-          !Object.keys(item.colour_paint?.faces || {}).length);
-      if (!singlePainted && !twoPlain) {
-        setError("Creality CFS slicing supports two unpainted models or one colour-painted model.");
+      const plain = plateObjects.every(item => !(item.colour_paint?.regions || []).length &&
+        !Object.keys(item.colour_paint?.faces || {}).length);
+      const distinctSlots = new Set(plateObjects.map(item => item.material_slot?.slot_id).filter(Boolean));
+      const expanded = form.engine_version === "7.3.1" &&
+        [4, 8, 16].includes(plateObjects.length) && plain && distinctSlots.size === plateObjects.length &&
+        plateObjects.every(item => !item.modifier_volumes?.length && !item.negative_volumes?.length &&
+          !item.variable_layer_profile?.bands?.length && !Object.keys(item.process_overrides || {}).length &&
+          ["support_paint", "seam_paint", "fuzzy_skin_paint"].every(key =>
+            !item[key]?.regions?.length && !Object.keys(item[key]?.faces || {}).length));
+      if (!singlePainted && !(plateObjects.length === 2 && plain) && !expanded) {
+        setError("Use two assigned parts, one colour-painted model, or a qualified Creality Print 7.3.1 plate with 4, 8 or 16 plain parts on distinct loaded CFS slots.");
+        return;
+      }
+      if (expanded && flushSettings) {
+        setError("Expanded Creality slicing uses the native prime tower and flushing. Reset custom flushing before slicing.");
         return;
       }
     }
@@ -3684,7 +3700,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         <div className="slicerMobileJobActions">
           <button type="button" className="slicerMobileActionsToggle" aria-expanded={mobileActionsOpen}
             onClick={() => setMobileActionsOpen(value => !value)}>
-              {isCuraSubmissionBlocked(previewJob) ? "File actions" : <>File &amp; printer actions</>}
+              {isSlicerSubmissionBlocked(previewJob) ? "File actions" : <>File &amp; printer actions</>}
             </button>
         <div className={"formActions slicerMobileActionContents" + (mobileActionsOpen ? " mobileOpen" : "")}
           style={{ justifyContent: "flex-start" }}>
@@ -3693,7 +3709,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
           {previewJob.settings?.workflow !== "quick" && !previewJob.gcode_in_library && <button type="button" disabled={busy}
             onClick={() => saveOutputToLibrary(previewJob)}>Add G-code to library</button>}
           {previewJob.settings?.workflow !== "quick" && previewJob.gcode_in_library && <button type="button" onClick={onOpenGcode}>Open G-code library</button>}
-          {canPrint && !isCuraSubmissionBlocked(previewJob) && previewJob.settings?.workflow !== "quick" && <>
+          {canPrint && !isSlicerSubmissionBlocked(previewJob) && previewJob.settings?.workflow !== "quick" && <>
             <button type="button"
               onClick={() => requestPrint(previewJob, "upload")}>Upload to printer</button>
             <button type="button" className="primary"
@@ -3770,8 +3786,9 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
               {job.settings.plate_label || "Plate 1"}: {job.settings.plate_objects.length} model instance{job.settings.plate_objects.length === 1 ? "" : "s"} · preparation-only
             </small>}
             <small>{job.spool?.name ? "Spool " + job.spool.name + " · " : ""}
-              {job.status === "completed" ? (isCuraSubmissionBlocked(job)
-                ? "G-code saved privately. Printer submission requires a matching single-tool profile."
+              {job.status === "completed" ? (isExpandedCrealityOffline(job)
+                ? "G-code saved privately for offline preview; printer submission is disabled."
+                : isCuraSubmissionBlocked(job) ? "G-code saved privately. Printer submission requires a matching single-tool profile."
                 : "G-code saved privately; inspect before printing") :
                 job.status === "draft" ? "Configuration saved; not sliced" :
                 (sliceJobProgressLabel(job) || job.message || "Waiting for job update")}</small>
@@ -3779,7 +3796,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
               <summary>Understand this slicing failure and how to fix it</summary>
               {job.engine === "crealityprint" && (/\[creality-cli-validation-error\]|CLI_VALIDATE_ERROR\s*\(-51\)|exit code 205|exit 205/i.test(job.message || "")) ? <>
                 <p><strong>Confirmed:</strong> Creality Print returned native CLI_VALIDATE_ERROR (-51, Linux exit 205) while validating MakerVault's generated 3MF.</p>
-                <p><strong>Next step:</strong> Investigate the embedded project settings and Creality's validation output. This code does not identify which parameter failed. Your two model positions and CFS assignments are saved; do not reimport the official presets or reposition the models to troubleshoot this adapter failure.</p>
+                <p><strong>Next step:</strong> Investigate the embedded project settings and Creality's validation output. This code does not identify which parameter failed. Your model positions and CFS assignments are saved; do not reimport the official presets or reposition the models to troubleshoot this adapter failure.</p>
               </> : job.engine === "crealityprint" && (job.message || "").includes("[creality-project-version-unsupported]") ? <>
                 <p><strong>Confirmed:</strong> Creality Print rejected the native project's generator/file version (-24, Linux exit 232).</p>
                 <p><strong>Next step:</strong> The MakerVault 3MF adapter must emit a generator version accepted by the installed engine. Reimporting filament profiles will not correct it.</p>
@@ -3838,7 +3855,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
             {mayCancel && (job.status === "draft" || job.status === "queued") && <button type="button" disabled={busy} onClick={() => cancelPending(job)}>Cancel {job.status === "queued" ? "queued slice" : "draft"}</button>}
             {job.status === "completed" && job.output_asset?.id &&
               <button type="button" onClick={() => setPreviewJobId(job.id)}>Preview G-code</button>}
-            {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset?.id && canPrint && !isCuraSubmissionBlocked(job) && <button type="button" className="primary" disabled={busy} onClick={() => requestPrint(job)}>Print from slicer</button>}
+            {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset?.id && canPrint && !isSlicerSubmissionBlocked(job) && <button type="button" className="primary" disabled={busy} onClick={() => requestPrint(job)}>Print from slicer</button>}
             {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset_id && !job.gcode_in_library &&
               <button type="button" disabled={busy} onClick={() => saveOutputToLibrary(job)}>Add G-code to library</button>}
             {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset_id && job.gcode_in_library &&

@@ -42,3 +42,63 @@ def audit_expanded_creality_output(raw, machine, *, version, count, width, depth
                 gcode, bounds, machine, version=version, width=width, depth=depth)):
         raise CrealityCfsGateError("Expanded Creality startup extrusion did not match the stock prime routine.")
     return purge, bounds
+
+
+def audit_creality_assigned_parts(raw, sources, tools, *, width, depth):
+    """Require actual positive outer-wall extrusion in each labelled source part."""
+    import io
+    import re
+
+    from .slicer_creality_bounds import _axes, _COMMAND
+    from .slicer_creality_plate import audit_creality_plain_object_labels
+    from .slicer_prusa_spatial_layers import _bounds
+
+    if len(sources) not in (4, 8, 16) or sorted(tools) != list(range(len(sources))):
+        raise CrealityCfsGateError("Expanded Creality output has no validated model-to-tool assignments.")
+    audit_creality_plain_object_labels(raw, expected=len(sources))
+    bounds = [_bounds(source, width, depth) for source in sources]
+    seen = set()
+    obj = tool = None
+    x = y = z = e = 0.0
+    abs_xyz = abs_e = True
+    outer = False
+    for raw_line in io.BytesIO(raw):
+        line = raw_line.decode("utf-8").strip()
+        if line.startswith("EXCLUDE_OBJECT_START NAME=Model_"):
+            obj = int(line.split("NAME=Model_", 1)[1].split("_", 1)[0]) - 1
+            outer = False
+        elif line.startswith("EXCLUDE_OBJECT_END "):
+            obj = None
+        if line.startswith((";TYPE:", ";FEATURE:")):
+            outer = line.split(":", 1)[1].strip().lower() == "outer wall"
+        code = line.partition(";")[0].strip().upper()
+        if match := re.fullmatch(r"T([0-9]{1,2})", code):
+            tool = int(match[1])
+        if not (match := _COMMAND.match(code)):
+            continue
+        prefix, number = match.groups()
+        command = prefix + str(int(number))
+        if command in {"G90", "G91"}:
+            abs_xyz = command == "G90"
+        elif command in {"M82", "M83"}:
+            abs_e = command == "M82"
+        elif command == "G92":
+            e = _axes(code[match.end():]).get("E", e)
+        elif command in {"G0", "G1", "G2", "G3"}:
+            axes = _axes(code[match.end():])
+            def next_axis(axis, old, absolute):
+                return old if axis not in axes else axes[axis] + (0 if absolute else old)
+            nx, ny, nz = (next_axis(axis, old, abs_xyz)
+                          for axis, old in zip("XYZ", (x, y, z)))
+            ne = next_axis("E", e, abs_e)
+            if obj is not None and outer and ne > e + 1e-6 and (nx, ny) != (x, y):
+                x1, x2, y1, y2, z1, z2 = bounds[obj]
+                if tool != tools[obj] or not all(
+                        x1 - .4 <= px <= x2 + .4 and y1 - .4 <= py <= y2 + .4
+                        and z1 - .3 <= pz <= z2 + .3 for px, py, pz in ((x, y, z), (nx, ny, nz))):
+                    raise CrealityCfsGateError(
+                        "Creality deposited an assigned wall with the wrong tool or outside its source part.")
+                seen.add(obj)
+            x, y, z, e = nx, ny, nz, ne
+    if len(seen) != len(sources):
+        raise CrealityCfsGateError("Creality did not verify deposition on every assigned model.")

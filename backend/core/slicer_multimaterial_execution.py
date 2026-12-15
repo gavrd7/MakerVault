@@ -6,7 +6,7 @@ printer transfer. Preview/painted facets require an independent integration.
 """
 import re
 
-from .models import PrinterConnection, SlicerProfile
+from .models import PrinterConnection, PrinterFilamentSlot, SlicerProfile
 from .slicer_colour_painting import validate_colour_paint
 from .slicer_material_routing import (
     MaterialRoutingError, offline_material_system, derive_native_tool_order,
@@ -16,13 +16,55 @@ from .slicer_native_material_palette import (
 )
 
 
+CREALITY_EXPANDED_COUNTS = frozenset({4, 8, 16})
+
+
+def _expanded_creality_plate(job, settings):
+    """Recognise the route, then revalidate the exact machine and loaded slots."""
+    objects = settings.get("plate_objects") or []
+    if len(objects) <= 2:
+        return False
+    import json
+    from uuid import UUID
+    from .slicer_bed_dimensions import trusted_plate_dimensions
+    from .slicer_creality_expanded import expanded_creality_policy
+    from .slicer_creality_release_gate import CrealityCfsGateError
+    from .slicer_independent_plate import plain_multifilament_models
+    from .slicer_native_resolution import resolved_native_profile
+
+    if (len(objects) not in CREALITY_EXPANDED_COUNTS or not plain_multifilament_models(objects)
+            or any(item.get("negative_volumes") for item in objects)
+            or settings.get("flush_settings") is not None
+            or settings.get("process_overrides") or settings.get("creality_auto_arrange_offline")):
+        raise MaterialRoutingError(
+            "Expanded Creality slicing needs plain independently assigned parts and native flushing.")
+    try:
+        width, depth = trusted_plate_dimensions(job.printer_profile)
+        machine = json.loads(resolved_native_profile(job.printer_profile))
+        expanded_creality_policy(
+            machine, version=job.engine_version, count=len(objects), width=width, depth=depth)
+    except (AttributeError, CrealityCfsGateError, OSError, ValueError, TypeError) as exc:
+        raise MaterialRoutingError(str(exc)) from exc
+    try:
+        slot_ids = {UUID(str(item["material_slot"]["slot_id"])) for item in objects}
+    except (KeyError, TypeError, ValueError) as exc:
+        raise MaterialRoutingError("Assign a loaded Creality CFS slot to each model.") from exc
+    if len(slot_ids) != len(objects) or PrinterFilamentSlot.objects.filter(
+            pk__in=slot_ids, printer_id=job.printer_id, printer__owner_id=job.owner_id,
+            system="creality_cfs", is_loaded=True).count() != len(slot_ids):
+        raise MaterialRoutingError(
+            "Each expanded Creality part needs a distinct loaded CFS slot on the selected printer.")
+    return True
+
+
 def plan_native_multimaterial(job, *, settings=None):
     settings = (job.settings or {}) if settings is None else settings
     objects = settings.get("plate_objects") or []
-    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"} or not 1 <= len(objects) <= (200 if job.engine == "snapmakerorca" else 16 if job.engine == "anycubicslicernext" else 12):
+    if job.engine not in {"orcaslicer", "crealityprint", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"} or not 1 <= len(objects) <= (200 if job.engine == "snapmakerorca" else 16 if job.engine in {"anycubicslicernext", "crealityprint"} else 12):
         raise MaterialRoutingError("Multi-colour slicing requires a compatible native 3MF engine.")
     if any(not isinstance(item, dict) for item in objects):
         raise MaterialRoutingError("Multi-colour models are invalid.")
+    expanded_creality = job.engine == "crealityprint" and _expanded_creality_plate(job, settings)
     # Colour painting is now converted to Orca's native per-triangle
     # paint_color states by prepare_multimaterial_plate. This remains an
     # offline test; no G-code may be submitted to a printer.
@@ -98,6 +140,11 @@ def plan_native_multimaterial(job, *, settings=None):
             raise MaterialRoutingError(
                 "The selected Snapmaker native printer has no verifiable logical tool topology."
             ) from exc
+    elif expanded_creality:
+        # The exact stock profile and distinct owner-scoped loaded CFS rows
+        # already establish the offline logical topology. No LAN availability
+        # or approval for firmware addressing is implied.
+        topology = "single_nozzle_changer"
     else:
         topology = offline_material_system(connections, printer=getattr(job, "printer", None))
     profile_rows = settings.get("slot_filament_profiles") or []
@@ -294,8 +341,9 @@ def creality_selected_tool_colours(source_models, tools, *, slot_colours=None):
     """
     from .slicer_display_colours import selected_slot_colour
 
-    if (len(source_models) != len(tools) or set(tools) != {0, 1}):
-        raise MaterialRoutingError("Creality colour palette needs two logical tools.")
+    if (len(source_models) != len(tools) or len(set(tools)) not in {2, *CREALITY_EXPANDED_COUNTS}
+            or set(tools) != set(range(len(set(tools))))):
+        raise MaterialRoutingError("Creality colour palette needs two logical tools or a qualified contiguous expanded palette.")
     tool_colours = {}
     for (item, _raw), tool in zip(source_models, tools):
         slot = item.get("material_slot") or {}
@@ -309,7 +357,7 @@ def creality_selected_tool_colours(source_models, tools, *, slot_colours=None):
         if previous != colour:
             raise MaterialRoutingError(
                 "Models assigned to one Creality filament slot have conflicting colours.")
-    return tuple(tool_colours[i] for i in (0, 1))
+    return tuple(tool_colours[i] for i in range(len(tool_colours)))
 
 
 def _require_creality_two_material_single_nozzle(job, topology):
@@ -358,7 +406,7 @@ def prepare_creality_positioned_project(job, source_models, *, bed_width, bed_de
     settings = job.settings or {}
     objects = settings.get("plate_objects") or []
     if (job.engine != "crealityprint" or
-            not isinstance(source_models, list) or not 1 <= len(source_models) <= 2 or
+            not isinstance(source_models, list) or len(source_models) not in {1, 2, *CREALITY_EXPANDED_COUNTS} or
             len(objects) != len(source_models) or
             any(item != objects[i] or not isinstance(raw, bytes)
                 for i, (item, raw) in enumerate(source_models))):
@@ -380,15 +428,16 @@ def prepare_creality_positioned_project(job, source_models, *, bed_width, bed_de
                     "currently require one colour-painted two-filament model.")
     if len(objects) == 1 and not painted[0]:
         raise MaterialRoutingError("One Creality CFS model must include colour-painted regions.")
-    if len(objects) == 2 and any(painted):
+    if len(objects) > 1 and any(painted):
         raise MaterialRoutingError("Creality test painting currently requires one model only.")
     topology, bindings, profiles = plan_native_multimaterial(job)
     _require_creality_two_material_single_nozzle(job, topology)
     tools = tuple(bindings[item["material_slot"]["slot_id"]] for item, _ in source_models)
     colour_maps = native_colour_tool_maps(objects, printer_id=job.printer_id,
                                           tool_bindings=bindings)
-    if set(tools) | {tool for mapping in colour_maps for tool in mapping.values()} != {0, 1}:
-        raise MaterialRoutingError("Creality plate requires two distinct native materials.")
+    wanted = set(range(len(objects))) if len(objects) > 2 else {0, 1}
+    if set(tools) | {tool for mapping in colour_maps for tool in mapping.values()} != wanted:
+        raise MaterialRoutingError("Creality plate lost one or more distinct native materials.")
 
     if len(objects) == 1:
         from .slicer_colour_painting import validate_colour_paint
@@ -418,14 +467,16 @@ def prepare_creality_positioned_project(job, source_models, *, bed_width, bed_de
         tool_colours = creality_selected_tool_colours(source_models, tools, slot_colours=slot_colours)
     project_geometry = build_creality_positioned_plate(
         source_models, bed_width=bed_width, bed_depth=bed_depth, tool_ids=tools,
-        colour_tool_maps=colour_maps if len(objects) == 1 else None)
+        colour_tool_maps=colour_maps if len(objects) == 1 else None,
+        expanded=len(objects) > 2)
     return {
         "project_geometry": project_geometry,
         "tool_colours": tool_colours,
         "filament_profiles": tuple(resolved_native_profile(p) for p in profiles),
         "tool_bindings": bindings,
         "topology": topology,
-        "expected_tools": {0, 1},
+        "expected_tools": wanted,
+        "creality_expanded": len(objects) > 2,
         "native_colour_paint_test": len(objects) == 1,
         "layer_ranges": (
             orca_layer_config_ranges(source_models)

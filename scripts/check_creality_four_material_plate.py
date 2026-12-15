@@ -24,7 +24,7 @@ from core.slicer_creality_release_gate import (
 from core.slicer_creality_bounds import (
     inspect_creality_extrusion_bounds, matches_reviewed_creality_startup)
 from core.slicer_creality_expanded import (
-    audit_expanded_creality_output, expanded_creality_policy)
+    audit_creality_assigned_parts, audit_expanded_creality_output, expanded_creality_policy)
 
 SIZE = 350
 COLOURS = ("#111111", "#DD2222", "#22AA22", "#2222DD")
@@ -74,15 +74,20 @@ def verify(raw, centres=CENTRES, colours=COLOURS):
     require(seen == set(range(count)), "Missing positive outer-wall extrusion for a tool/model.")
 
 
+def fixture_sources(size, centres):
+    rows = [({"asset_id": str(i), "x_mm": x - size / 2, "y_mm": y - size / 2,
+              "scale_percent": 100, "rotation_deg": 0}, box(16, 16))
+            for i, (x, y) in enumerate(centres)]
+    return rows
+
+
 def candidate(binary, model, size, centres, colours=COLOURS, *, tower=None, legacy_fixture=False):
     machine, process, filament = load_profiles(
         binary.parent / "resources" / "profiles" / "Creality", model)
     for profile in (machine, process, filament):
         profile.pop("different_settings_to_system", None)
     process["enable_prime_tower"] = "1"
-    rows = [({"asset_id": str(i), "x_mm": x - size / 2, "y_mm": y - size / 2,
-              "scale_percent": 100, "rotation_deg": 0}, box(16, 16))
-            for i, (x, y) in enumerate(centres)]
+    rows = fixture_sources(size, centres)
     plate = build_plate_3mf(rows, bed_width=size, bed_depth=size, native_tool_indices=list(range(len(colours))))
     return build_creality_project_candidate(
         plate, printer=json.dumps(machine).encode(), process=json.dumps(process).encode(),
@@ -200,6 +205,16 @@ def check_layout(binary, model, size, centres, colours, *, expects_bounds_reject
         else:
             _, bounds = audit_expanded_creality_output(raw, machine, **machine_params)
             require(bounds["toolpath_outside"] == 0, "Unexpected outside toolpath extrusion.")
+            sources = fixture_sources(size, centres)
+            tools = tuple(range(len(colours)))
+            audit_creality_assigned_parts(raw, sources, tools, width=size, depth=size)
+            try:
+                audit_creality_assigned_parts(
+                    raw, sources, (tools[1], tools[0], *tools[2:]), width=size, depth=size)
+            except CrealityCfsGateError:
+                pass
+            else:
+                raise RuntimeError("A swapped model-to-tool assignment passed.")
             for unqualified in (dict(machine, machine_start_gcode="G28"), dict(machine, bed_exclude_area="1x1")):
                 try:
                     expanded_creality_policy(unqualified, **machine_params)

@@ -638,6 +638,9 @@ def _supervised_creality_test_preflight(connection, user, asset, payload):
         raise GcodeSubmissionError(
             "This Creality two-colour test requires explicit K2 supervised confirmation.", 409)
     metadata = asset.metadata or {}
+    if metadata.get("creality_expanded_offline") is True:
+        raise GcodeSubmissionError(
+            "Expanded Creality G-code is for offline inspection only; printer upload and start are disabled.", 409)
     if (metadata.get("multi_material_test") is not True
             or metadata.get("engine") != "crealityprint"
             or metadata.get("printer_submission_verified") is not False

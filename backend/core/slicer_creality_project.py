@@ -20,20 +20,23 @@ from .slicer_resource_budget import project_archive_budget
 _MAX_PROJECT = 32 * 1024 * 1024  # legacy compatibility only
 
 
-def build_creality_positioned_plate(source_models, *, bed_width, bed_depth, tool_ids, colour_tool_maps=None):
+def build_creality_positioned_plate(source_models, *, bed_width, bed_depth, tool_ids, colour_tool_maps=None, expanded=False):
     """Return core 3MF with baked positions and per-object logical filament IDs.
 
     Input tools are zero-based, checked against the assigned palette. This is
     an intermediate geometry package, NOT a self-contained Creality project.
     Never send it to Creality's CLI before embedding verified native presets.
     """
-    if (not isinstance(source_models, (list, tuple)) or
-            not 1 <= len(source_models) <= 12 or
-            not isinstance(tool_ids, (list, tuple)) or
-            len(tool_ids) != len(source_models) or
-            any(type(v) is not int or v not in (0, 1) for v in tool_ids) or
-            (len(source_models) > 1 and set(tool_ids) != {0, 1}) or
-            (len(source_models) == 1 and (colour_tool_maps is None or tool_ids[0] != 0))):
+    if (not isinstance(source_models, (list, tuple)) or not isinstance(tool_ids, (list, tuple))
+            or len(tool_ids) != len(source_models) or any(type(value) is not int for value in tool_ids)):
+        raise SlicerProfileError("Creality positioned plate has invalid assignments.")
+    if expanded:
+        if (len(source_models) not in (4, 8, 16) or colour_tool_maps is not None
+                or sorted(tool_ids) != list(range(len(source_models)))):
+            raise SlicerProfileError("Expanded Creality parts must use distinct native tools.")
+    elif (not 1 <= len(source_models) <= 12 or any(value not in (0, 1) for value in tool_ids)
+          or (len(source_models) > 1 and set(tool_ids) != {0, 1})
+          or (len(source_models) == 1 and (colour_tool_maps is None or tool_ids[0] != 0))):
         raise SlicerProfileError("Creality positioned two-material plate has invalid assignments.")
     data = build_plate_3mf(
         list(source_models), bed_width=bed_width, bed_depth=bed_depth,

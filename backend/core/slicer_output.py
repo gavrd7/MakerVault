@@ -239,6 +239,9 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                     "embedded_thumbnail_sizes": [
                         f"{size}x{size}" for size in thumbnail_sizes
                     ],
+                    **({"creality_expanded_offline": True}
+                       if job.engine == "crealityprint" and (job.settings or {}).get("multi_material_test") is True
+                       and len((job.settings or {}).get("plate_objects") or []) > 2 else {}),
                     **({"multi_material_test": True, "printer_submission_verified": False}
                        if (job.settings or {}).get("multi_material_test") is True else {}),
                     **({"variable_layer_test": True, "printer_submission_verified": False}
