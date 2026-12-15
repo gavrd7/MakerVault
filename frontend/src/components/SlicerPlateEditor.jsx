@@ -4113,7 +4113,7 @@ export default function SlicerPlateEditor({
     </div>}
 
     {objects.length > 0 && <p role="status" className="slicerPlateHint">{objects.length} model{objects.length === 1 ? "" : "s"} on the plate
-      {plateIssues.length ? " · Draft can be saved; slicing blocked until conflicts are fixed." : " · Plate ready to save as a draft or slice."}</p>}
+      {plateIssues.length ? " · Draft can be saved; slicing blocked until conflicts are fixed." : " · No model placement conflicts detected."}</p>}
 
       </div>
       <aside className="slicerPlateControls" aria-label="Build plate controls">

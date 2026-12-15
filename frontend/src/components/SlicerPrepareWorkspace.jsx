@@ -1288,10 +1288,11 @@ export default function SlicerPrepareWorkspace({
         (!Object.keys(item.process_overrides || {}).length || anycubicObjectInfillReady)) &&
         (!anycubicIndependentLayers ||
          String(processOverrides.enable_prime_tower ?? "") === "0")));
+  const elegooCanvasSlotCountSupported = [2, 4].includes(requiredMultiSlots.length) &&
+    objects.length === requiredMultiSlots.length;
   const elegooPlainCanvasReady = activeEngine === "elegooslicer" &&
     activeEngineVersion === "1.5.3.5" && nativeToolTopology?.qualified_plain_canvas_plate === true &&
-    nativeMultiMaterialBaseReady && [2, 4].includes(requiredMultiSlots.length) &&
-    objects.length === requiredMultiSlots.length &&
+    nativeMultiMaterialBaseReady && elegooCanvasSlotCountSupported &&
     flushSettings == null && primeTower == null && objects.every(item =>
       !item.modifier_volumes?.length && !item.negative_volumes?.length &&
       !item.variable_layer_profile?.bands?.length &&
@@ -1661,6 +1662,10 @@ export default function SlicerPrepareWorkspace({
     (flushSettings != null && !(multiMaterialReadyForExport || crealityTwoStlReady || crealityPaintReady) ? "Custom flushing requires at least two assigned filaments with matching native profiles. Configure the loaded slot profiles before slicing." : "") ||
     (activeEngine === "elegooslicer" && requiredMultiSlots.length > 1 && !elegooPlainCanvasReady &&
       nativeToolTopology?.status === "unavailable" ? nativeToolTopology.reason : "") ||
+    (activeEngine === "elegooslicer" && nativeToolTopology?.qualified_plain_canvas_plate === true &&
+      requiredMultiSlots.length > 1 && !elegooCanvasSlotCountSupported
+      ? `This plate has ${objects.length} parts and uses ${requiredMultiSlots.length} distinct filament slots. MakerVault’s Elegoo CANVAS slicing supports two or four plain parts, each assigned to a different slot.`
+      : "") ||
     (prusaMaterialRoutingPending ? (missingToolProfile
       ? "An assigned model uses a CFS slot without a matching native filament preset. Set its Profile before slicing."
       : "This plate has multiple assigned materials but its selected engine or model edits are not supported for native slicing.")
