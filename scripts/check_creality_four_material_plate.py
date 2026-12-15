@@ -314,7 +314,8 @@ def check(binary, version):
                          version=version, expects_bounds_rejection=True, tower={"x": 293, "y": 293},
                          expects_tower_overflow=True)
         check_layout(binary, "K2 Plus", SIZE, centres, colours, version=version, expects_bounds_rejection=True)
-        k2_centres = tuple((50 + 45 * (i % 4), 45 + 44 * (i // 4)) for i in range(count))
+        # Keep the rear clear for the larger native purge tower on the 260 mm bed.
+        k2_centres = tuple((64 + 37 * (i % 4), 38 + 36 * (i // 4)) for i in range(count))
         check_layout(binary, "K2", 260, k2_centres, colours, version=version,
                      expects_bounds_rejection=True, legacy_fixture=True)
 
