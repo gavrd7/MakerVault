@@ -21,8 +21,8 @@ LAYOUT = (
 )
 
 
-def box(w, d):
-    points = [(x, y, z) for z in (0, 2) for x, y in ((0, 0), (w, 0), (w, d), (0, d))]
+def box(w, d, h=2):
+    points = [(x, y, z) for z in (0, h) for x, y in ((0, 0), (w, 0), (w, d), (0, d))]
     faces = ((0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4),
              (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7))
     return bytes(80) + struct.pack("<I", len(faces)) + b"".join(

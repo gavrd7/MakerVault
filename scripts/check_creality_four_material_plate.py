@@ -73,20 +73,20 @@ def verify(raw, centres, colours, tools):
     require(seen == set(range(count)), "Missing positive outer-wall extrusion for a tool/model.")
 
 
-def fixture_sources(size, centres):
+def fixture_sources(size, centres, heights=None):
     rows = [({"asset_id": str(i), "x_mm": x - size / 2, "y_mm": y - size / 2,
-              "scale_percent": 100, "rotation_deg": 0}, box(16, 16))
+              "scale_percent": 100, "rotation_deg": 0}, box(16, 16, heights[i] if heights else 2))
             for i, (x, y) in enumerate(centres)]
     return rows
 
 
-def candidate(binary, model, size, centres, colours=COLOURS, *, version, tower=None, legacy_fixture=False, tools=None):
+def candidate(binary, model, size, centres, colours=COLOURS, *, version, tower=None, legacy_fixture=False, tools=None, heights=None):
     machine, process, filament = load_profiles(
         binary.parent / "resources" / "profiles" / "Creality", model)
     for profile in (machine, process, filament):
         profile.pop("different_settings_to_system", None)
     process["enable_prime_tower"] = "1"
-    rows = fixture_sources(size, centres)
+    rows = fixture_sources(size, centres, heights)
     if tools is None:
         tools = tuple(range(len(colours)))
     plate = build_creality_positioned_plate(rows, bed_width=size, bed_depth=size, tool_ids=tools,
@@ -113,7 +113,8 @@ def check_stock_k2(binary, version):
 
 
 def check_layout(binary, model, size, centres, colours, *, version, expects_bounds_rejection,
-                 tower=None, expects_tower_overflow=False, legacy_fixture=False, tools=None):
+                 tower=None, expects_tower_overflow=False, legacy_fixture=False, tools=None,
+                 heights=None, expect_interlayer_wipe=False):
     if tools is None:
         tools = tuple(range(len(colours)))
     machine, _, _ = load_profiles(binary.parent / "resources/profiles/Creality", model)
@@ -125,7 +126,8 @@ def check_layout(binary, model, size, centres, colours, *, version, expects_boun
         require(model == "K2" and colours in (COLOURS, COLOURS[:3]) and tower is None,
                 "Stock legacy K2 fixture identity changed.")
     project = candidate(binary, model, size, centres, colours,
-                        version=version, tower=tower, legacy_fixture=legacy_fixture, tools=tools)
+                        version=version, tower=tower, legacy_fixture=legacy_fixture, tools=tools,
+                        heights=heights)
     checked_machine, process, filament = load_profiles(
         binary.parent / "resources" / "profiles" / "Creality", model)
 
@@ -202,7 +204,11 @@ def check_layout(binary, model, size, centres, colours, *, version, expects_boun
         verify_multi_material_output(raw, expected_native_tools(project))
         verify(raw, centres, colours, tools)
         if legacy_fixture:
-            sections = audit_legacy_k2_purge(raw, count=len(colours))["balanced_legacy_sections"]
+            report = audit_legacy_k2_purge(raw, count=len(colours))
+            sections = report["balanced_legacy_sections"]
+            if expect_interlayer_wipe:
+                require(report["interlayer_wipe_sections"] > 0,
+                        "The uneven-height K2 fixture did not exercise the native interlayer wipe.")
             for changed in (
                 raw.replace(b"G1 X0 Y140 F30000", b"G1 X1 Y140 F30000"),
                 raw.replace(b"; CP TOOLCHANGE WIPE", b"; absent native wipe"),
@@ -215,7 +221,8 @@ def check_layout(binary, model, size, centres, colours, *, version, expects_boun
                     pass
                 else:
                     raise RuntimeError("Corrupted legacy transition passed verification.")
-            print(f"Stock K2: {sections} balanced legacy transitions with native tower extrusion.")
+            print(f"Stock K2: {sections} balanced legacy transitions; "
+                  f"{report['interlayer_wipe_sections']} same-tool interlayer tower wipes.")
         else:
             purge = audit_creality_multicolor_gcode(raw)
             require(purge["offline_native_purge_observed"], "Expected native purge was not observed.")
@@ -229,7 +236,7 @@ def check_layout(binary, model, size, centres, colours, *, version, expects_boun
         else:
             _, bounds = audit_expanded_creality_output(raw, machine, **machine_params)
             require(bounds["toolpath_outside"] == 0, "Unexpected outside toolpath extrusion.")
-            sources = fixture_sources(size, centres)
+            sources = fixture_sources(size, centres, heights)
             audit_creality_assigned_parts(raw, sources, tools, width=size, depth=size)
             try:
                 audit_creality_assigned_parts(
@@ -288,7 +295,9 @@ def check(binary, version):
             ("Ender-3 V3 Mega", 420, ((117, 117), (302, 117), (117, 302), (302, 302)), False)):
         check_layout(binary, model, size, centres, COLOURS[:3], version=version,
                      expects_bounds_rejection=model != "Ender-3 V3 Mega",
-                     legacy_fixture=legacy, tools=(0, 1, 2, 1))
+                     legacy_fixture=legacy, tools=(0, 1, 2, 1),
+                     heights=(8.0, 2.0, 5.2, .8) if legacy else None,
+                     expect_interlayer_wipe=legacy and version == "7.3.2")
     check_layout(binary, "K2 Plus", SIZE, CENTRES, COLOURS, version=version, expects_bounds_rejection=True)
     check_layout(binary, "Ender-3 V3 Mega", 420,
                  ((117, 117), (302, 117), (117, 302), (302, 302)),

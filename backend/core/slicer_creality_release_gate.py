@@ -90,8 +90,14 @@ def audit_legacy_k2_purge(raw, *, count=4):
     executable = section
     require(not re.search(r"(?m)^\s*M8200(?=[A-Z\s;]|$)", executable, re.I),
             "Unexpected modern purge command in the stock K2 fixture.")
+    from .slicer_creality_bounds import _axes
+    from .slicer_gcode_bounds import GcodeExtrusionBoundsError
+
     active = stage = None
     sections, targets = 0, set()
+    interlayer_wipes = 0
+    previous = ""
+    prime_tower_role = False
     relative = False
     deposited = False
     ending = False
@@ -103,7 +109,30 @@ def audit_legacy_k2_purge(raw, *, count=4):
     axis = re.compile(r"(?:^| )([XYE])([+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))(?= |$)")
     for line in executable.splitlines():
         line = line.strip()
+        prior, previous = previous, line
         command = " ".join(line.partition(";")[0].split())
+        if stage == "interlayer-pending":
+            require(line == "; CP TOOLCHANGE WIPE", "Incomplete native interlayer wipe header.")
+        if stage == "interlayer-wipe" and line != "; WIPE_TOWER_END":
+            # The reviewed wipe contains width comments and linear XY
+            # travel/deposition. 7.3.1 can interleave an M73 progress update.
+            # It cannot select a tool, park, change modes or nest a tower.
+            if re.fullmatch(r"M73 P(?:100|[0-9]{1,2}) R[0-9]{1,6}", command):
+                continue
+            if command:
+                require(command.startswith("G1 "), "Unexpected command in native interlayer wipe.")
+                try:
+                    words = _axes(command[3:])
+                except GcodeExtrusionBoundsError as exc:
+                    raise CrealityCfsGateError("Invalid native interlayer wipe move.") from exc
+                require(words.keys() <= {"X", "Y", "E", "F"} and
+                        ("X" in words or "Y" in words) and ("E" not in words or words["E"] > 0),
+                        "Invalid native interlayer wipe move.")
+            else:
+                require(not line or re.fullmatch(r";WIDTH:[0-9]+(?:[.][0-9]+)?", line),
+                        "Unexpected marker in native interlayer wipe.")
+        if line.startswith((";TYPE:", ";FEATURE:")):
+            prime_tower_role = line.split(":", 1)[1].strip().lower() == "prime tower"
         if command in ("G90", "G91"):
             absolute_xy = command == "G90"
         if command in ("M82", "M83"):
@@ -113,12 +142,25 @@ def audit_legacy_k2_purge(raw, *, count=4):
         if line == "; CP TOOLCHANGE START":
             require(stage is None and not final_marker, "Nested or additional native toolchange.")
             stage, deposited, park_commands = "park", False, []
+        elif line == "; CP EXTRA INTERLAYER WIPE":
+            require(stage is None and not final_marker and active is not None
+                    and prime_tower_role and prior == "; WIPE_TOWER_START"
+                    and relative and absolute_xy, "Invalid native interlayer wipe header.")
+            stage, deposited = "interlayer-pending", False
         elif line == "; CP TOOLCHANGE WIPE":
-            require(stage == "chosen" and relative and absolute_xy, "Native wipe did not follow a tool selection.")
-            stage = "wipe"
-        elif line == "; WIPE_TOWER_END" and stage == "wipe":
+            if stage == "interlayer-pending":
+                stage = "interlayer-wipe"
+            else:
+                require(stage == "chosen" and relative and absolute_xy,
+                        "Native wipe did not follow a tool selection.")
+                stage = "wipe"
+        elif line == "; WIPE_TOWER_END" and stage in ("wipe", "interlayer-wipe"):
             require(deposited, "Native wipe has no positive coordinated extrusion.")
-            stage = "wiped"
+            if stage == "interlayer-wipe":
+                interlayer_wipes += 1
+                stage = None
+            else:
+                stage = "wiped"
         elif line == "; CP TOOLCHANGE END":
             if stage == "park":
                 # The engine emits one final, tool-free tower motion before END_PRINT.
@@ -154,7 +196,7 @@ def audit_legacy_k2_purge(raw, *, count=4):
             else:
                 nx = None if x is None else x + axes.get("X", 0)
                 ny = None if y is None else y + axes.get("Y", 0)
-            if stage == "wipe" and axes.get("E", 0) > 0:
+            if stage in ("wipe", "interlayer-wipe") and axes.get("E", 0) > 0:
                 require(relative and absolute_xy, "Unsupported native purge position mode.")
                 if (None not in (x, y, nx, ny) and all(map(math.isfinite, (x, y, nx, ny)))
                         and (nx, ny) != (x, y)):
@@ -164,6 +206,7 @@ def audit_legacy_k2_purge(raw, *, count=4):
             "Stock K2 legacy purge did not reach every assigned tool.")
     return {"offline_native_purge_observed": True,
             "balanced_legacy_sections": sections,
+            "interlayer_wipe_sections": interlayer_wipes,
             "printer_submission_approved": False}
 
 

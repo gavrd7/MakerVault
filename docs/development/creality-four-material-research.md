@@ -18,3 +18,5 @@ The fixture exercises the real worker request decoder and Creality CLI. The same
 
 
 For a future release, add its publisher AppImage SHA-256 and both extracted runtime SHA-256 values to the shared `slicer_creality_qualification.py` matrix. CI uses that same list for its real-binary checks. Review the full positive and negative runs before merging an entry; version labels alone never grant admission. Update the stock policy only when the new fixture shows a real incompatibility.
+
+An uneven-height, four-part/three-slot K2 fixture covers the native same-tool interlayer tower wipe observed in staging. Creality marks it separately from an actual tool change. It must contain coordinated extrusion inside its own tower markers and cannot change tools, change coordinate modes or satisfy a missing true transition. The stock startup checks, per-part deposition checks, strict bounds and preview-only submission policy still apply.
