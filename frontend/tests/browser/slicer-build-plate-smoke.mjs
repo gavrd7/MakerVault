@@ -12,6 +12,7 @@ const server = await createServer({ root, configFile: false, server: { host: "12
 await server.listen();
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
 const patternOnly = process.env.MAKERVAULT_PATTERN_ONLY === "1";
+const topSliceOnly = process.env.MAKERVAULT_TOP_SLICE_ONLY === "1";
 const blockPreviewWorker = process.env.MAKERVAULT_BLOCK_PREVIEW_WORKER === "1";
 const browser = await chromium.launch({ headless: true, executablePath: process.env.MAKERVAULT_CHROMIUM,
   args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
@@ -39,12 +40,13 @@ const job = {
   }] },
 };
 try {
-  for (const width of [1440, 390]) {
+  for (const width of topSliceOnly ? [1440, 390, 320] : [1440, 390]) {
     const page = await browser.newPage({ viewport: { width, height: 850 }, hasTouch: width < 500 });
     let release;
     const waitForMetadata = new Promise(resolve => { release = resolve; });
     let releaseUpload;
     let blockedWorkers = 0;
+    let sliceRequests = 0;
     const waitForApproval = new Promise(resolve => { releaseUpload = resolve; });
     try {
       await page.addInitScript(() => {
@@ -76,8 +78,17 @@ try {
               { key: otherEngine, label: "Creality Print", available: true, installed_version: otherVersion }] } });
         }
         if (url.pathname === "/api/printing/slicer/jobs/") {
+          if (topSliceOnly && route.request().method() === "POST") {
+            sliceRequests++;
+            return route.fulfill({ status: 201, json: {job:{...job,id:"new-slice"}} });
+          }
           assert.equal(route.request().method(), "GET");
           return route.fulfill({ json: { jobs: [job] } });
+        }
+        if (topSliceOnly && url.pathname === "/api/printing/slicer/jobs/new-slice/start/") {
+          assert.equal(route.request().method(), "POST");
+          sliceRequests++;
+          return route.fulfill({ json: {job:{...job,id:"new-slice",status:"queued"}} });
         }
         if (url.pathname === "/api/printing/slicer/profiles/process/settings/") {
           return route.fulfill({json:{fields:Object.fromEntries(Object.entries(patternFields)
@@ -103,8 +114,10 @@ try {
       });
       await page.goto(origin + "/tests/browser/cura-workbench.html", { waitUntil: "domcontentloaded" });
       const slice = page.getByRole("button", { name: "Slice", exact: true });
+      const topSlice = page.getByRole("button", {name:"Slice from top",exact:true});
       await page.getByText(/Checking the printer profile for a default build plate/).first().waitFor();
       assert.equal(await slice.isDisabled(), true);
+      assert.equal(await topSlice.isDisabled(), true);
       release();
 
       await page.getByText(/No default build plate is declared/).first().waitFor();
@@ -118,7 +131,29 @@ try {
       await page.waitForFunction(() => [...document.querySelectorAll("button")].some(
         button => button.textContent.trim() === "Slice" && !button.disabled));
       assert.equal(await page.getByText(/No default build plate is declared/).count(), 0);
-      await page.getByRole("button", { name: "Change profiles", exact: true }).click();
+      assert.equal(await topSlice.isEnabled(), true);
+      const profileButton = page.getByRole("button", {name:"Change profiles",exact:true});
+      const header = await topSlice.boundingBox();
+      const profilesButton = await profileButton.boundingBox();
+      assert.ok(Math.abs(header.y - profilesButton.y) < 3, "header actions share a row");
+      assert.ok(header.x >= 0 && header.x + header.width <= width, "top Slice remains inside the viewport");
+      const topOptions = page.getByRole("button", {name:"Top slice options",exact:true});
+      await topOptions.click();
+      const menu = page.getByRole("menu").filter({has:page.getByRole("menuitem",{name:"Slice active plate"})});
+      await menu.waitFor();
+      const menuBounds = await menu.boundingBox();
+      assert.ok(menuBounds.y > header.y && menuBounds.x >= 0 && menuBounds.x + menuBounds.width <= width,
+        "header options open downwards within the viewport");
+      await topOptions.press("Escape");
+      assert.equal(await topOptions.getAttribute("aria-expanded"), "false");
+      if (topSliceOnly) {
+        await topSlice.click();
+        await page.getByText(/Slicing queued\./i).first().waitFor();
+        assert.equal(sliceRequests, 2, "top action saves the draft and queues exactly one job");
+        console.log(`${width}px: top Slice layout, guards, menu and queue passed`);
+        continue;
+      }
+      await profileButton.click();
       await dialog.getByLabel("Nozzle diameter (mm)").fill("0.6");
       await dialog.getByRole("button", { name: "Done", exact: true }).click();
 

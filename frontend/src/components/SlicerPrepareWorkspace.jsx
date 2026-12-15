@@ -1,6 +1,6 @@
 import {curaPlateProcess, CURA_PLATE_PROCESS, CURA_EXTERIOR_SURFACES, CURA_SPARSE_INFILL_PATTERNS} from "./slicerCuraNozzle.js";
 import {CURA_COLOUR_SWATCHES, curaPaintedSwatches} from "./slicerCuraColour.js";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import SlicerPlateEditor from "./SlicerPlateEditor";
 import {crealityExpandedPlainPlate} from "./slicerCrealityPlate.js";
@@ -113,7 +113,8 @@ export default function SlicerPrepareWorkspace({
   const [assemblySelectionOpen, setAssemblySelectionOpen] = useState(false);
   const [bulkFilamentOpen, setBulkFilamentOpen] = useState(false);
   const [movePlateTarget,setMovePlateTarget]=useState("");
-  const [sliceMenuOpen,setSliceMenuOpen]=useState(false);
+  const [openSliceMenu, setOpenSliceMenu] = useState(null);
+  const sliceMenuId = useId();
   const [showAllPlates,setShowAllPlates]=useState(false);
   const selectSingle = id => { setSelectedId(id); setSelectedIds(id ? [id] : []); setSelectedModifierId(null); };
   const finishPainting = () => {
@@ -2655,6 +2656,50 @@ export default function SlicerPrepareWorkspace({
       <div className="slicerToolbarDescriptor" role="status" aria-live="off">{toolDescriptor || "\u00a0"}</div>
     </div>
   );
+  const sliceDisabled = busy || !!curaProjectPending || (curaPreviewMode
+    ? curaPreviewMode.nozzleBlocked || curaPreviewMode.objectOverridesBlocked || !activePlateReady ||
+      conflictsBlockSlice || objects.length > 12 || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)
+    : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending ||
+      !!bedBlockReason || elegooRuntimeUnavailable || !!crealityImportedMaterialLimit || crealityExpandedSettingsBlocked ||
+      (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending);
+  const hasSliceMenu = !curaProjectPending && (!curaPreviewMode || curaPreviewMode.batchAvailable);
+  const sliceMenuDisabled = busy || (curaPreviewMode ? !projectHasModels
+    : !!bedBlockReason || !plateReady || !profilesReady || !workerConfigured);
+  const batchSliceDisabled = busy || (curaPreviewMode ? !projectHasModels
+    : !!bedBlockReason || !projectHasModels || objectSettingsPending || projectRoutingPending);
+  const sliceAction = position => {
+    const top = position === "top";
+    const open = hasSliceMenu && !sliceMenuDisabled && openSliceMenu === position;
+    const menuId = sliceMenuId + "-" + position;
+    return <div className={"slicerSliceSplit" + (hasSliceMenu ? "" : " slicerSliceSplitSingle")}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget))
+          setOpenSliceMenu(value => value === position ? null : value);
+      }}
+      onKeyDown={event => {
+        if (event.key !== "Escape" || !open) return;
+        event.stopPropagation();
+        setOpenSliceMenu(null);
+        event.currentTarget.querySelector("[aria-haspopup=menu]")?.focus();
+      }}>
+      <button type="button" className="primary" aria-label={top ? "Slice from top" : undefined}
+        aria-describedby={bedBlockReason && !draftBlockReason ? "slicer-workbench-slice-status" : undefined}
+        disabled={sliceDisabled}
+        onClick={() => { setOpenSliceMenu(null); onSlice?.(); }}>Slice</button>
+      {hasSliceMenu && <button type="button" aria-label={top ? "Top slice options" : "More slicing options"}
+        aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
+        disabled={sliceMenuDisabled}
+        onClick={() => setOpenSliceMenu(value => value === position ? null : position)}>▾</button>}
+      {open && <div id={menuId} className="slicerSliceMenu" role="menu">
+        <button type="button" role="menuitem" disabled={sliceDisabled}
+          onClick={() => { setOpenSliceMenu(null); onSlice?.(); }}>Slice active plate</button>
+        <button type="button" role="menuitem" disabled={batchSliceDisabled}
+          onClick={() => { setOpenSliceMenu(null); onSliceAll?.(); }}>
+          Slice all plates ({plates.filter(plate => plate.objects.length).length})
+        </button>
+      </div>}
+    </div>;
+  };
   return <section className="panel printingSection slicerPrepareWorkspace"
     aria-label="Interactive slicer Prepare workspace">
     <div className="slicerPrepareHeader">
@@ -2664,9 +2709,12 @@ export default function SlicerPrepareWorkspace({
         <p>Engine: {engine || "Not selected"} · Printer: {printer || "Not selected"} ·
           Native profiles remain engine-specific.</p>
       </div>
-      <button type="button" className="slicerChangeProfiles" onClick={onChangeProfiles}>
-        <SlicerUiIcon name="others" /> Change profiles
-      </button>
+      <div className="slicerPrepareHeaderActions">
+        <button type="button" className="slicerChangeProfiles" onClick={onChangeProfiles}>
+          <SlicerUiIcon name="others" /> Change profiles
+        </button>
+        {sliceAction("top")}
+      </div>
     </div>
     <nav className="slicerMobilePaneTabs" role="tablist" aria-label="Mobile slicer workspace">
       {[
@@ -3505,29 +3553,7 @@ export default function SlicerPrepareWorkspace({
           <button type="button" disabled={busy} onClick={onSaveCuraPlates}
             title="Save separate drafts, one per plate. This does not export a project.">Save all plates as drafts</button>
         )}
-        <div className="slicerSliceSplit">
-          <button type="button" className="primary"
-            aria-describedby={bedBlockReason && !draftBlockReason ? "slicer-workbench-slice-status" : undefined}
-            disabled={curaProjectPending || (curaPreviewMode ? curaPreviewMode.nozzleBlocked || curaPreviewMode.objectOverridesBlocked || !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)
-              : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || !!bedBlockReason || elegooRuntimeUnavailable || !!crealityImportedMaterialLimit || crealityExpandedSettingsBlocked || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending)}
-            onClick={onSlice}>Slice</button>
-          {!curaProjectPending && (!curaPreviewMode || curaPreviewMode.batchAvailable) && <button type="button" aria-label="More slicing options"
-            aria-haspopup="menu" aria-expanded={sliceMenuOpen}
-            disabled={curaPreviewMode ? busy || !projectHasModels : !!bedBlockReason || !plateReady || !profilesReady || !workerConfigured}
-            onClick={()=>setSliceMenuOpen(value=>!value)}>▾</button>}
-          {!curaProjectPending && (!curaPreviewMode || curaPreviewMode.batchAvailable) && sliceMenuOpen && <div className="slicerSliceMenu" role="menu">
-            <button type="button" role="menuitem"
-              disabled={curaPreviewMode
-                ? busy || !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady
-                : !!bedBlockReason || elegooRuntimeUnavailable || !!crealityImportedMaterialLimit || crealityExpandedSettingsBlocked || !activePlateReady || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending}
-              onClick={()=>{setSliceMenuOpen(false);onSlice?.();}}>Slice active plate</button>
-            <button type="button" role="menuitem"
-              disabled={curaPreviewMode ? busy || !projectHasModels : !!bedBlockReason || !projectHasModels || objectSettingsPending || projectRoutingPending}
-              onClick={()=>{setSliceMenuOpen(false);onSliceAll?.();}}>
-              Slice all plates ({plates.filter(plate=>plate.objects.length).length})
-            </button>
-          </div>}
-        </div>
+        {sliceAction("bottom")}
       </div>
     </div>
   </section>;
