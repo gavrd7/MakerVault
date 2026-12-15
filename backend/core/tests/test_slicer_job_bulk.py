@@ -72,6 +72,54 @@ class BulkSlicerCleanupTests(TestCase):
         self.assertTrue(SliceJob.objects.filter(pk=draft.pk).exists())
         self.assertTrue(FileAsset.objects.filter(pk__in=[private.pk, library.pk]).count() == 2)
 
+    def test_bulk_cleanup_includes_jobs_older_than_the_list_window(self):
+        old_failed = self.job("failed")
+        old_completed = self.job("completed")
+        old_draft = self.job("draft")
+        old_library = self.output(old_completed, category="gcode")
+        old_private = self.output(old_failed)
+        other_failed = self.job("failed", owner=self.other)
+        retained = [self.job(status) for status in ("queued", "running", "cancelled", "stale")]
+        # Guaranteed outside the most recent 100, even if created_at
+        # timestamp precision differs between databases.
+        from datetime import timedelta
+        from django.utils import timezone
+        SliceJob.objects.filter(pk__in=[old_failed.pk, old_completed.pk, old_draft.pk]).update(
+            created_at=timezone.now() - timedelta(days=2))
+        for _ in range(100):
+            self.job("completed")
+        recent_failed = self.job("failed")
+        newest = self.client.get("/api/printing/slicer/jobs/").json()["jobs"]
+        self.assertNotIn(str(old_failed.pk), {row["id"] for row in newest})
+        self.assertNotIn(str(old_completed.pk), {row["id"] for row in newest})
+        self.assertNotIn(str(old_draft.pk), {row["id"] for row in newest})
+
+        failed = self.send(self.bulk, {"mode": "failed", "ids": None})
+        self.assertEqual(failed.status_code, 200, failed.content)
+        self.assertCountEqual(failed.json()["deleted_ids"], [str(old_failed.pk), str(recent_failed.pk)])
+        self.assertTrue(failed.json()["files_preserved"])
+        self.assertTrue(SliceJob.objects.filter(pk=old_completed.pk).exists())
+        self.assertTrue(SliceJob.objects.filter(pk=old_draft.pk).exists())
+        self.assertTrue(SliceJob.objects.filter(pk=other_failed.pk).exists())
+
+        completed = self.send(self.bulk, {"mode": "slices", "ids": None})
+        self.assertEqual(completed.status_code, 200, completed.content)
+        self.assertIn(str(old_completed.pk), completed.json()["deleted_ids"])
+        self.assertEqual(completed.json()["deleted"], 101)
+        drafts = self.send(self.bulk, {"mode": "drafts", "ids": None})
+        self.assertEqual(drafts.status_code, 200, drafts.content)
+        self.assertEqual(drafts.json()["deleted_ids"], [str(old_draft.pk)])
+        self.assertEqual(SliceJob.objects.filter(pk__in=[j.pk for j in retained]).count(), len(retained))
+        self.assertEqual(FileAsset.objects.filter(pk__in=[self.mesh.pk, old_library.pk, old_private.pk]).count(), 3)
+
+    def test_remove_failed_cannot_use_ids_to_change_scope(self):
+        failed = self.job("failed")
+        completed = self.job("completed")
+        response = self.send(self.bulk, {"mode": "failed", "ids": [str(completed.pk)]})
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertTrue(SliceJob.objects.filter(pk=failed.pk).exists())
+        self.assertTrue(SliceJob.objects.filter(pk=completed.pk).exists())
+
     def test_selected_is_atomic_and_active_job_is_never_deleted(self):
         draft = self.job()
         active = self.job("running")

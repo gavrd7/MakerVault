@@ -2490,15 +2490,16 @@ main,section,article,form,.panel,.pagePanel,.catalogueLayout,.printingPage,.sett
 }
 .slicerSavedJobRow>.cameraSourceIdentity{min-width:0}
 
-/* Keep the bulk operations on their own distinct rows, with enough
-   space for readable buttons rather than overlapping the primary toolbar. */
+/* Six compact history actions fit the existing desktop toolbar; on
+   narrower viewports wrap in equal columns without horizontal scrolling. */
 .settingsActions.slicerSavedJobToolbar{
-  display:flex;flex-wrap:wrap;gap:12px;
+  display:flex;flex-wrap:wrap;gap:8px;
   justify-content:flex-start;align-items:stretch;
 }
 .slicerSavedJobToolbar>button{
-  flex:1 1 150px;min-width:145px;
-  white-space:normal;
+  box-sizing:border-box;flex:1 1 0;min-width:0;min-height:42px;
+  padding:7px 8px;font-size:.84rem;line-height:1.25;
+  white-space:normal;overflow-wrap:anywhere;
 }
 .slicerSavedJobSelectionBar{
   display:flex;flex-wrap:wrap;align-items:center;
@@ -2543,12 +2544,10 @@ main,section,article,form,.panel,.pagePanel,.catalogueLayout,.printingPage,.sett
 }
 @media(max-width:700px){
   .settingsActions.slicerSavedJobToolbar{
-    display:flex!important;
-    flex-wrap:wrap;
+    display:grid!important;
+    grid-template-columns:repeat(2,minmax(0,1fr));
   }
-  .settingsActions.slicerSavedJobToolbar>button{
-    flex:1 1 145px;width:auto;
-  }
+  .settingsActions.slicerSavedJobToolbar>button{width:100%}
   .slicerSavedJobSelectionBar>button{
     flex:1 1 145px;
   }

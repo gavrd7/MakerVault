@@ -13,6 +13,7 @@ await server.listen();
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
 const patternOnly = process.env.MAKERVAULT_PATTERN_ONLY === "1";
 const topSliceOnly = process.env.MAKERVAULT_TOP_SLICE_ONLY === "1";
+const failedCleanupOnly = process.env.MAKERVAULT_FAILED_CLEANUP_ONLY === "1";
 const blockPreviewWorker = process.env.MAKERVAULT_BLOCK_PREVIEW_WORKER === "1";
 const browser = await chromium.launch({ headless: true, executablePath: process.env.MAKERVAULT_CHROMIUM,
   args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader"] });
@@ -40,13 +41,21 @@ const job = {
   }] },
 };
 try {
-  for (const width of topSliceOnly ? [1440, 390, 320] : [1440, 390]) {
+  for (const width of (topSliceOnly || failedCleanupOnly) ? [1440, 390, 320] : [1440, 390]) {
     const page = await browser.newPage({ viewport: { width, height: 850 }, hasTouch: width < 500 });
     let release;
     const waitForMetadata = new Promise(resolve => { release = resolve; });
     let releaseUpload;
     let blockedWorkers = 0;
     let sliceRequests = 0;
+    let cleanupRequests = 0;
+    let history = failedCleanupOnly ? [
+      {...job, id:"shown-failed", status:"failed"},
+      job,
+      {...job, id:"kept-completed", status:"completed"},
+      ...Array.from({length:98}, (_, i) => ({...job, id:"older-draft-"+i})),
+      {...job, id:"hidden-failed", status:"failed"},
+    ] : [job];
     const waitForApproval = new Promise(resolve => { releaseUpload = resolve; });
     try {
       await page.addInitScript(() => {
@@ -83,7 +92,15 @@ try {
             return route.fulfill({ status: 201, json: {job:{...job,id:"new-slice"}} });
           }
           assert.equal(route.request().method(), "GET");
-          return route.fulfill({ json: { jobs: [job] } });
+          return route.fulfill({ json: { jobs: history.slice(0,100), can_delete:failedCleanupOnly } });
+        }
+        if (failedCleanupOnly && url.pathname === "/api/printing/slicer/jobs/bulk-delete/") {
+          assert.equal(route.request().method(), "POST");
+          assert.deepEqual(route.request().postDataJSON(), {mode:"failed",ids:null});
+          cleanupRequests++;
+          const deleted_ids = history.filter(row => row.status === "failed").map(row => row.id);
+          history = history.filter(row => row.status !== "failed");
+          return route.fulfill({json:{deleted:deleted_ids.length,deleted_ids,files_preserved:true}});
         }
         if (topSliceOnly && url.pathname === "/api/printing/slicer/jobs/new-slice/start/") {
           assert.equal(route.request().method(), "POST");
@@ -113,6 +130,38 @@ try {
         return route.continue();
       });
       await page.goto(origin + "/tests/browser/cura-workbench.html", { waitUntil: "domcontentloaded" });
+      if (failedCleanupOnly) {
+        release();
+        await page.getByRole("button",{name:"Saved drafts (100)",exact:true}).click();
+        const saved = page.getByRole("dialog",{name:"Saved slicing drafts",exact:true});
+        const toolbar = saved.locator(".slicerSavedJobToolbar");
+        const controls = toolbar.getByRole("button");
+        assert.equal(await controls.count(),6);
+        const boxes = await controls.evaluateAll(nodes => nodes.map(node => {
+          const {x,y,right,bottom} = node.getBoundingClientRect(); return {x,y,right,bottom};
+        }));
+        assert.ok(boxes.every(box => box.x >= 0 && box.right <= width && box.bottom > box.y),
+          "all removal controls fit without horizontal overflow");
+        assert.equal(new Set(boxes.map(box=>Math.round(box.y))).size,width>700?1:3);
+        const failed = saved.getByRole("button",{name:"Remove failed slices",exact:true});
+        const cancel = page.waitForEvent("dialog").then(async dlg => {
+          assert.match(dlg.message(), /ALL failed slicing entries \(including older entries\)/);
+          await dlg.dismiss();
+        });
+        await failed.click();
+        await cancel;
+        assert.equal(cleanupRequests,0,"declining confirmation preserves all rows");
+        const confirm = page.waitForEvent("dialog").then(dlg => dlg.accept());
+        await failed.click();
+        await confirm;
+        await saved.getByText(/2 slicing entries removed/).waitFor();
+        assert.equal(cleanupRequests,1);
+        assert.equal(history.some(row=>row.status==="failed"),false);
+        assert.equal(history.some(row=>row.status==="completed"),true);
+        assert.equal(history.length,100);
+        console.log(`${width}px: failed-only bulk cleanup and compact toolbar passed`);
+        continue;
+      }
       const slice = page.getByRole("button", { name: "Slice", exact: true });
       const topSlice = page.getByRole("button", {name:"Slice from top",exact:true});
       await page.getByText(/Checking the printer profile for a default build plate/).first().waitFor();

@@ -18,6 +18,7 @@ from .models import FileAsset, SliceJob
 
 LOG = logging.getLogger(__name__)
 INACTIVE = frozenset({"draft", "failed", "cancelled", "stale", "completed"})
+BULK_JOB_STATUSES = {"drafts": "draft", "slices": "completed", "failed": "failed"}
 MAX_SELECTED = 200
 MAX_BULK = 5000
 
@@ -39,7 +40,7 @@ def _payload(request, permitted):
 @login_required
 @require_POST
 def bulk_delete_jobs(request):
-    """Delete selected inactive rows, or every draft/completed slice, atomically.
+    """Delete selected inactive rows or all rows of one status, atomically.
 
     No source files or G-code assets are deleted by this endpoint. Do not
     select an active queued/running row or perform a partial deletion.
@@ -49,8 +50,8 @@ def bulk_delete_jobs(request):
     try:
         data = _payload(request, {"mode", "ids"})
         mode = data.get("mode")
-        if mode not in {"selected", "drafts", "slices"}:
-            raise ValueError("Choose selected entries, all drafts or all completed slices.")
+        if mode != "selected" and mode not in BULK_JOB_STATUSES:
+            raise ValueError("Choose selected entries, drafts, completed slices or failed slices.")
         ids = data.get("ids")
         if mode == "selected":
             if (not isinstance(ids, list) or not 1 <= len(ids) <= MAX_SELECTED
@@ -74,7 +75,9 @@ def bulk_delete_jobs(request):
             if len(rows) != len(selected_ids):
                 return _error("One or more selected entries are missing. Refresh your drafts.", 409)
         else:
-            rows = list(own.filter(status="draft" if mode == "drafts" else "completed")
+            # Deliberately query the complete owner history, not the list
+            # endpoint's newest-100 window or any UI selection or filter.
+            rows = list(own.filter(status=BULK_JOB_STATUSES[mode]).order_by("pk")
                         .only("id", "status")[:MAX_BULK + 1])
             if len(rows) > MAX_BULK:
                 return _error("Too many jobs to delete at once. Use a smaller selection.", 409)
