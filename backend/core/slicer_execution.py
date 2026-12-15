@@ -2288,7 +2288,12 @@ def process_queued_job(job_id):
                         material_result["tool_bindings"][item["material_slot"]["slot_id"]]
                         for item, _raw in source_models), width=width, depth=depth)
             except (CrealityCfsGateError, SlicerProfileError, ValueError) as exc:
-                raise SlicerExecutionError(str(exc)) from exc
+                # This audit has server-authored messages; do not display values
+                # from arbitrary parsing exceptions.
+                error = SlicerExecutionError(str(exc) if isinstance(exc, CrealityCfsGateError)
+                    else "Creality output could not be verified.")
+                error.creality_output_check_failed = True
+                raise error from exc
         if (material_result is not None and job.engine == "crealityprint"
                 and selected_creality_multicolor and not expanded_creality):
             # An operator-selected native machine gate may be accepted only
@@ -2515,6 +2520,8 @@ def process_queued_job(job_id):
             # Server-authored, bounded diagnostic only; no G-code or profile
             # contents are returned to the frontend.
             diagnostic = str(exc)[:180]
+        elif stage == "auditing expanded Creality purge, extrusion and assigned model walls" and getattr(exc, "creality_output_check_failed", False):
+            diagnostic = str(exc)[:180]
         logger.exception("Slicing job %s failed during %s", job.pk, stage)
         with transaction.atomic():
             row = SliceJob.objects.select_for_update().filter(pk=job.pk).first()
@@ -2537,6 +2544,8 @@ def process_queued_job(job_id):
                     if diagnostic and stage == "verifying native Creality multicolour purge evidence"
                     else ("Creality multi-material bounds check: " + diagnostic)
                     if diagnostic and stage == "checking Creality multi-material extrusion bounds"
+                    else ("Creality output check: " + diagnostic)
+                    if diagnostic and stage == "auditing expanded Creality purge, extrusion and assigned model walls"
                     else "Slicing failed during " + stage +
                     ". Check MakerVault application logs for this job."
                 )[:240]

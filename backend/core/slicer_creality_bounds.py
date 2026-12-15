@@ -43,12 +43,52 @@ def _axes(payload):
     return result
 
 
+def _arc_xy_envelope(x, y, nx, ny, offsets, *, clockwise):
+    """Bound the XY sweep using Klipper's relative I/J centre convention.
+
+    Cardinal extrema are included only if traversed. Both native firmware's
+    start radius and its rounded final endpoint are enclosed.
+    """
+    if "R" in offsets or "K" in offsets or not (offsets.get("I", 0) or offsets.get("J", 0)):
+        raise GcodeExtrusionBoundsError("Unsupported native Creality extrusion arc.")
+    ix, jy = offsets.get("I", 0), offsets.get("J", 0)
+    cx, cy = x + ix, y + jy
+    start = (-ix, -jy)
+    end = (nx - cx, ny - cy)
+    rs, re = math.hypot(*start), math.hypot(*end)
+    if (not all(math.isfinite(v) for v in (cx, cy, rs, re))
+            or not 0 < rs <= 1_000_000
+            or abs(rs - re) > 0.02):
+        raise GcodeExtrusionBoundsError("Unverified native Creality arc radius.")
+    cross = start[0] * end[1] - start[1] * end[0]
+    dot = start[0] * end[0] + start[1] * end[1]
+    angle = math.atan2(cross, dot)
+    if angle < 0:
+        angle += math.tau
+    if clockwise:
+        angle -= math.tau
+    if angle == 0 and (x, y) == (nx, ny):
+        angle = math.tau  # Closed I/J arc; clockwise already has a full sweep.
+    radius = max(rs, re)
+    start_angle = math.atan2(start[1], start[0])
+    direction = -1 if angle < 0 else 1
+    xs, ys = [x, nx], [y, ny]
+    for cardinal, ex, ey in (
+        (0, cx + radius, cy), (math.pi / 2, cx, cy + radius),
+        (math.pi, cx - radius, cy), (3 * math.pi / 2, cx, cy - radius),
+    ):
+        if (direction * (cardinal - start_angle)) % math.tau <= abs(angle) + 1e-12:
+            xs.append(ex)
+            ys.append(ey)
+    return min(xs), max(xs), min(ys), max(ys)
+
+
 def inspect_creality_extrusion_bounds(gcode, *, width, depth, tolerance=0.05):
     """Report strict XY extrusion violations, including the first-layer boundary.
 
     Reports only bounded coordinate samples, not G-code text. A startup
     classification does not authorise out-of-rectangle priming. Extruding
-    arcs using relative I/J centres use a conservative whole-circle envelope.
+    arcs using relative I/J centres use the actual directed sweep.
     """
     if (not isinstance(gcode, str) or len(gcode.encode("utf-8")) > gcode_transport_budget()
             or not all(isinstance(v, (int, float)) and not isinstance(v, bool)
@@ -57,16 +97,35 @@ def inspect_creality_extrusion_bounds(gcode, *, width, depth, tolerance=0.05):
         raise GcodeExtrusionBoundsError("Cannot establish trusted native Creality bounds.")
     x = y = e = 0.0
     xy_absolute = e_absolute = True
+    xy_arc_plane = True
     before_layer = True
     checked = before = after = 0
+    active_model = False
+    tower_marker = False
+    tower_feature = False
+    toolpath_outside_by_role = {"prime_tower": 0, "model": 0, "other": 0}
     samples = []
     line_budget = memory_budget(reserve_bytes=256 * 1024 * 1024, expansion_factor=128)
     limit = MAX_LINES if line_budget is None else min(MAX_LINES, line_budget)
     for number, line in enumerate(gcode.splitlines(), 1):
         if number > limit:
             raise GcodeExtrusionBoundsError("Native Creality bounds evidence exceeds line limit.")
-        if line.strip().upper() == ";LAYER_CHANGE" or line.startswith("EXCLUDE_OBJECT_START "):
+        label = line.strip()
+        if label.upper() == ";LAYER_CHANGE":
             before_layer = False
+            active_model = tower_marker = tower_feature = False
+        elif label.startswith("EXCLUDE_OBJECT_START "):
+            before_layer = False
+            active_model = True
+            tower_feature = False
+        elif label.startswith("EXCLUDE_OBJECT_END "):
+            active_model = False
+        elif label == "; WIPE_TOWER_START":
+            tower_marker = True
+        elif label == "; WIPE_TOWER_END":
+            tower_marker = tower_feature = False
+        elif label.startswith((";TYPE:", ";FEATURE:")):
+            tower_feature = label.split(":", 1)[1].strip().lower() in {"prime tower", "wipe tower"}
         command = line.partition(";")[0].strip().upper()
         if command.startswith(("G90.1", "G91.1")):
             raise GcodeExtrusionBoundsError("Unsupported native Creality arc centre mode.")
@@ -76,6 +135,9 @@ def inspect_creality_extrusion_bounds(gcode, *, width, depth, tolerance=0.05):
         if len(raw_number) > 5:
             raise GcodeExtrusionBoundsError("Invalid native Creality command number.")
         code = (op, int(raw_number))
+        if code in (("G", 17), ("G", 18), ("G", 19)):
+            xy_arc_plane = code == ("G", 17)
+            continue
         if code == ("G", 20):
             raise GcodeExtrusionBoundsError("Unsupported native Creality coordinate units.")
         if code in (("G", 90), ("G", 91)):
@@ -97,29 +159,30 @@ def inspect_creality_extrusion_bounds(gcode, *, width, depth, tolerance=0.05):
         ne = (values["E"] + (0 if e_absolute else e)) if "E" in values else e
         if not all(math.isfinite(v) for v in (nx, ny, ne)):
             raise GcodeExtrusionBoundsError("Non-finite native Creality motion position.")
-        moving_arc = code in (("G", 2), ("G", 3)) and bool(set(values) & {"X", "Y", "I", "J", "R"})
+        moving_arc = code in (("G", 2), ("G", 3))
         if "E" in values and ne > e + 1e-6 and ((nx, ny) != (x, y) or moving_arc):
             xlo, xhi = sorted((x, nx))
             ylo, yhi = sorted((y, ny))
             if moving_arc:
-                if "R" in values or not (values.get("I", 0) or values.get("J", 0)):
-                    raise GcodeExtrusionBoundsError("Unsupported native Creality extrusion arc.")
-                cx, cy = x + values.get("I", 0), y + values.get("J", 0)
-                radius = max(math.hypot(x - cx, y - cy), math.hypot(nx - cx, ny - cy))
-                xlo, xhi, ylo, yhi = cx - radius, cx + radius, cy - radius, cy + radius
-                if not all(math.isfinite(v) for v in (xlo, xhi, ylo, yhi)):
-                    raise GcodeExtrusionBoundsError("Non-finite native Creality arc envelope.")
+                if not xy_absolute or not xy_arc_plane:
+                    raise GcodeExtrusionBoundsError("Unsupported native Creality arc coordinate mode.")
+                xlo, xhi, ylo, yhi = _arc_xy_envelope(
+                    x, y, nx, ny, values, clockwise=code == ("G", 2))
             checked += 1
             if xlo < -tolerance or ylo < -tolerance or xhi > width + tolerance or yhi > depth + tolerance:
                 before += int(before_layer)
                 after += int(not before_layer)
+                if not before_layer:
+                    role = "prime_tower" if tower_marker or tower_feature else ("model" if active_model else "other")
+                    toolpath_outside_by_role[role] += 1
                 if len(samples) < _OUTSIDE_SAMPLE_MAX:
                     samples.append((number, before_layer, xlo, xhi, ylo, yhi))
         x, y, e = nx, ny, ne
     if not checked:
         raise GcodeExtrusionBoundsError("No native Creality XY extrusion moves found.")
     return {"extrusion_moves_checked": checked, "startup_outside": before,
-            "toolpath_outside": after, "outside_samples": tuple(samples)}
+            "toolpath_outside": after, "outside_samples": tuple(samples),
+            "toolpath_outside_by_role": toolpath_outside_by_role}
 
 
 def matches_reviewed_creality_startup(gcode, report, machine, *, version, width, depth):

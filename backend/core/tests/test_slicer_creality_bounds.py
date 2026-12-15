@@ -20,9 +20,40 @@ class CrealityNativeBoundsTests(SimpleTestCase):
         self.assertEqual(result["outside_samples"][0][2:], (105, 130, -1, -1))
         self.assertEqual(result["outside_samples"][1][2:], (255, 261, 245, 245))
 
+    def test_reports_tower_model_and_unclassified_violations_without_changing_limits(self):
+        result = self.inspect(
+            "M83\n;LAYER_CHANGE\n;TYPE:Prime tower\n; WIPE_TOWER_START\n"
+            "G1 X258 Y100\nG1 X261 E1\n; WIPE_TOWER_END\n"
+            "EXCLUDE_OBJECT_START NAME=Model_1\n;TYPE:Outer wall\n"
+            "G1 X258 Y120\nG1 X261 E1\nEXCLUDE_OBJECT_END NAME=Model_1\n"
+            "G1 X258 Y140\nG1 X261 E1\n"
+        )
+        self.assertEqual(result["toolpath_outside"], 3)
+        self.assertEqual(result["toolpath_outside_by_role"], {"prime_tower": 1, "model": 1, "other": 1})
+
     def test_native_arc_envelope_can_leave_bed_with_endpoints_inside(self):
-        result = self.inspect("M83\n;LAYER_CHANGE\nG1 X258 Y100\nG3 X259 Y101 I2 J0 E.5\n")
-        self.assertEqual(result["toolpath_outside"], 1)
+        ccw = self.inspect("M83\n;LAYER_CHANGE\nG1 X258 Y100\nG3 X260 Y98 I2 J0 E.5\n")
+        self.assertEqual(ccw["toolpath_outside"], 0)
+        cw = self.inspect("M83\n;LAYER_CHANGE\nG1 X258 Y100\nG2 X260 Y98 I2 J0 E.5\n")
+        self.assertEqual(cw["toolpath_outside"], 1)
+        self.assertEqual(cw["outside_samples"][0][2:], (258, 262, 98, 102))
+
+    def test_short_large_radius_arc_does_not_include_the_rest_of_the_circle(self):
+        result = self.inspect("M83\n;LAYER_CHANGE\nG1 X50 Y200\nG3 X50.023 Y197.382 I150 J0 E.5\n")
+        self.assertEqual(result["extrusion_moves_checked"], 1)
+        self.assertEqual(result["toolpath_outside"], 0)
+
+    def test_full_circle_extrusion_is_still_bounded_in_either_direction(self):
+        for cmd in ("G2", "G3"):
+            with self.subTest(cmd=cmd):
+                result = self.inspect(f"M83\n;LAYER_CHANGE\nG1 X258 Y100\n{cmd} I2 J0 E.5\n")
+                self.assertEqual(result["toolpath_outside"], 1)
+
+    def test_inconsistent_radius_or_unknown_arc_mode_is_not_certified(self):
+        for cmd in ("G3 X259 Y101 I2 J0 E.5", "G18\nG3 X260 Y98 I2 J0 E.5",
+                    "G91\nG3 X2 Y-2 I2 J0 E.5", "G3 X260 Y98 I2 J0 K0 E.5"):
+            with self.subTest(cmd=cmd), self.assertRaises(GcodeExtrusionBoundsError):
+                self.inspect(f"M83\n;LAYER_CHANGE\nG1 X258 Y100\n{cmd}\n")
 
     def test_repeated_startup_comments_do_not_restore_startup(self):
         result = self.inspect(

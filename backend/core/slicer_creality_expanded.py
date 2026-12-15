@@ -36,7 +36,12 @@ def audit_expanded_creality_output(raw, machine, *, version, count, width, depth
     except (UnicodeDecodeError, GcodeExtrusionBoundsError) as exc:
         raise CrealityCfsGateError("Expanded Creality extrusion coordinates could not be verified.") from exc
     if bounds["toolpath_outside"]:
-        raise CrealityCfsGateError("Expanded Creality model or purge tower extrudes beyond the printable area.")
+        by_role = bounds["toolpath_outside_by_role"]
+        if by_role["prime_tower"] == bounds["toolpath_outside"]:
+            raise CrealityCfsGateError("The Creality prime tower extrudes beyond the printable area. Move it further inside the plate or make more room for it.")
+        if by_role["model"] == bounds["toolpath_outside"]:
+            raise CrealityCfsGateError("A Creality model extrudes beyond the printable area. Check part placement and allow room for extrusion and adhesion.")
+        raise CrealityCfsGateError("Creality G-code extrudes beyond the printable area. Check the model and prime tower placement.")
     if (bounds["startup_outside"] or policy.prime_signature) and not (
             policy.prime_signature and matches_reviewed_creality_startup(
                 gcode, bounds, machine, version=version, width=width, depth=depth)):
