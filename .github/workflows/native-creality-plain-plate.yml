@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/native-creality-plain-plate.yml"
       - "scripts/check_creality_plain_plate.py"
+      - "scripts/check_creality_four_material_plate.py"
       - "backend/core/slicer_creality_plate.py"
       - "backend/core/slicer_creality_project.py"
       - "slicer_worker/creality_project_validation.py"
@@ -62,3 +63,10 @@ jobs:
         run: |
           "$RUNNER_TEMP/creality-venv/bin/python" scripts/check_creality_plain_plate.py \
             --version "$CREALITY_VERSION" --binary "$RUNNER_TEMP/squashfs-root/AppRun"
+      - name: Verify four-material K2 Plus offline geometry (not printer qualification)
+        if: matrix.version == '7.3.1'
+        env:
+          PYTHONPATH: backend:.
+        run: |
+          "$RUNNER_TEMP/creality-venv/bin/python" scripts/check_creality_four_material_plate.py \
+            --binary "$RUNNER_TEMP/squashfs-root/AppRun"

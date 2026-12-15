@@ -312,14 +312,14 @@ def _native_palette_settings(project, filaments, *, palette_slots=4):
     already-resolved and hash-checked native preset, not from any unknown
     CFS spool. They are not assigned to geometry and cannot start prints.
     """
-    if len(filaments) != 2 or palette_slots != 4:
+    if len(filaments) not in (2, 4) or palette_slots != 4:
         raise SlicerProfileError("Unsupported Creality CFS palette size.")
     names = project.get("filament_settings_id")
-    if not isinstance(names, list) or len(names) != 2:
+    if not isinstance(names, list) or len(names) != len(filaments):
         raise SlicerProfileError("Creality native filament identities are incomplete.")
-    # Keep both active model material indices unchanged. Positions 3 and 4
-    # are neutral placeholders until actual CFS routing can be established.
-    project["filament_settings_id"] = names + [names[0], names[1]]
+    # Two-tool jobs retain neutral placeholders for inactive positions.
+    # The four-tool research fixture supplies all four profiles explicitly.
+    project["filament_settings_id"] = names * (4 // len(names))
     for key, value in tuple(project.items()):
         if key in _PER_TOOL_KEYS and isinstance(value, list) and len(value) == 2:
             project[key] = [value[0], value[1], value[0], value[1]]
@@ -586,7 +586,8 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
                                     bed_width=260, bed_depth=260,
                                     preserve_native_flush_overrides=True,
                                     require_verified_multicolor_purge=False,
-                                    plain_plate=False, independent_labels=False):
+                                    plain_plate=False, independent_labels=False,
+                                    four_material_fixture=False):
     """Create a self-contained *candidate* Creality project 3MF.
 
     Deliberately not a verified CLI route. Project settings must first pass
@@ -601,7 +602,13 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
     if type(plain_plate) is not bool or (plain_plate and any(value is not None for value in
             (prime_tower, tool_colours, flush_settings, tool_bindings, layer_ranges))):
         raise SlicerProfileError("Invalid plain Creality plate options.")
-    if not isinstance(filaments, (list, tuple)) or len(filaments) != (1 if plain_plate else 2):
+    if type(four_material_fixture) is not bool or (four_material_fixture and (
+            plain_plate or version != "7.3.1" or not independent_labels
+            or not require_verified_multicolor_purge or flush_settings is not None
+            or layer_ranges is not None)):
+        raise SlicerProfileError("Invalid offline four-material fixture options.")
+    expected_count = 1 if plain_plate else 4 if four_material_fixture else 2
+    if not isinstance(filaments, (list, tuple)) or len(filaments) != expected_count:
         raise SlicerProfileError("Creality project candidate has an invalid filament count.")
     if not isinstance(version, str) or not version:
         raise SlicerProfileError("Missing Creality project version.")
@@ -675,7 +682,7 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
     # material display colours, not evidence of a physical CFS route.
     if tool_colours is not None:
         if (not isinstance(tool_colours, (list, tuple))
-                or len(tool_colours) != 2
+                or len(tool_colours) != len(filaments)
                 or any(not isinstance(colour, str) or len(colour) != 7
                        or colour[0] != "#" or
                        any(c not in "0123456789abcdefABCDEF" for c in colour[1:])
@@ -808,7 +815,7 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
     from xml.etree import ElementTree as ET
     objects = settings_root.findall("object")
     plate_nodes = settings_root.findall("plate")
-    if not 1 <= len(objects) <= (200 if plain_plate else 2) or len(plate_nodes) != 1:
+    if not 1 <= len(objects) <= (200 if plain_plate else len(filaments)) or len(plate_nodes) != 1:
         raise SlicerProfileError("Creality model settings do not match the prepared objects.")
     for index, object_node in enumerate(objects, 1):
         if object_node.get("id") != str(index):
