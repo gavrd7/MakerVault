@@ -73,7 +73,16 @@ def _apply_orca_prime_tower_position(process_bytes, tower, printer_profile):
             if any(isinstance(v, bool) or not isinstance(v, (int, float))
                    or not math.isfinite(v) for v in (x, y)):
                 raise ValueError("Invalid coordinate")
-            width, depth = trusted_plate_dimensions(printer_profile)
+            if printer_profile.engine == "anycubicslicernext":
+                # The strict shared dimensions helper does not admit Anycubic.
+                # Reuse the resolved native geometry already used for its plain
+                # plate, but do not map an excluded region onto the tower's
+                # approximate footprint.
+                width, depth, _origin, exclusions = independent_plate_geometry(printer_profile)
+                if exclusions:
+                    raise ValueError("Custom tower placement requires a bed without exclusions")
+            else:
+                width, depth = trusted_plate_dimensions(printer_profile)
             native = json.loads(profiles[2])
             raw_width = native.get("prime_tower_width", "35")
             native_width = float(raw_width[0] if isinstance(raw_width, list) else raw_width)
@@ -302,7 +311,7 @@ def _check_profile_integrity(profile, job, kind):
         if inspection["sha256"] != profile.content_sha256:
             raise SlicerExecutionError("Native profile contents changed after import.")
         if profile.engine in {"orcaslicer", "crealityprint", "bambustudio", "prusaslicer", "snapmakerorca", "elegooslicer", "anycubicslicernext"}:
-            resolved_native_profile(profile)
+            return resolved_native_profile(profile)
     except (SlicerProfileError, ValueError, OSError) as exc:
         raise SlicerExecutionError("Native profile is invalid or its parent presets are incomplete: " +
                                    str(exc)) from exc
@@ -1099,9 +1108,18 @@ def validate_scheduling(job, installed=None):
         raise SlicerExecutionError("Selected printer is inactive or unavailable.")
     if job.input_asset.owner_id != job.owner_id or job.input_asset.category != "mesh":
         raise SlicerExecutionError("Input model no longer belongs to this job.")
+    resolved = {}
     for kind in ("printer", "filament", "process"):
         profile = getattr(job, f"{kind}_profile", None)
-        _check_profile_integrity(profile, job, kind)
+        resolved[kind] = _check_profile_integrity(profile, job, kind)
+    if job.engine == "snapmakerorca":
+        from .slicer_snapmaker_adapter import check_profile_compatibility, SnapmakerMappingError
+        try:
+            native_printer = _execution_printer_profile(
+                job.printer_profile, resolved["printer"], resolved["process"])
+            check_profile_compatibility(native_printer, resolved["process"], resolved["filament"])
+        except SnapmakerMappingError as exc:
+            raise SlicerExecutionError(str(exc)) from exc
     return True
 
 

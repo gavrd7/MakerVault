@@ -179,6 +179,10 @@ def search_native_filaments(engine, query="", *, brand="", version, offset=0,
         or row["sub_path"].startswith("filament/" + brand + "/")
     ]
     if slot_search:
+        if engine == "snapmakerorca":
+            from .slicer_snapmaker_official_profiles import known_incompatible_filament
+            matches = [row for row in matches if not known_incompatible_filament(
+                row["vendor"], version, printer_model, row["name"], row["sub_path"])]
         matches = rank_native_slot_filaments(
             matches, printer_model=printer_model, product=query,
             material=slot_material, manufacturer=slot_manufacturer, engine=engine)

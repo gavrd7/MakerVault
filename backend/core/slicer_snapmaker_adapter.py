@@ -87,6 +87,31 @@ def independent_layer_schedules(plate_objects):
     return len(schedules) > 1
 
 
+def check_profile_compatibility(printer, process, filament):
+    """Require exact native machine identity; never match by printer brand."""
+    import json
+    try:
+        machine = json.loads(printer)
+        native_process = json.loads(process)
+        native_filament = json.loads(filament)
+    except (ValueError, TypeError, UnicodeDecodeError) as exc:
+        raise SnapmakerMappingError("Invalid native Snapmaker preset JSON.") from exc
+    if not all(isinstance(v, dict) for v in (machine, native_process, native_filament)):
+        raise SnapmakerMappingError("Invalid native Snapmaker preset objects.")
+    machine_name = machine.get("name")
+    if not isinstance(machine_name, str) or not machine_name:
+        raise SnapmakerMappingError("Native Snapmaker machine name is missing.")
+    for kind, candidate in (("process", native_process), ("filament", native_filament)):
+        allowed = candidate.get("compatible_printers") or []
+        if not isinstance(allowed, list) or any(not isinstance(v, str) for v in allowed):
+            raise SnapmakerMappingError("Invalid native Snapmaker compatibility declaration.")
+        if allowed and machine_name not in allowed:
+            raise SnapmakerMappingError(
+                "The selected Snapmaker " + kind + " preset is not compatible with this native printer. "
+                "Choose a matching " + kind + " preset for the selected printer and nozzle."
+            )
+
+
 def prepare_job_profiles(*, engine, version, process, filament, plate,
                          plate_objects, process_overrides, printer_profile=None, printer=None,
                          native_painted=False, native_semantic=None, native_multitool=False):
@@ -113,28 +138,7 @@ def prepare_job_profiles(*, engine, version, process, filament, plate,
     # Avoid silently discarding edits until the fork's native 3MF contract is
     # qualified. Single-material appearance colour is independently allowed.
     if printer is not None:
-        # Official U1 presets have exact compatible_printers lists.
-        # Never infer U1 compatibility from the filament name alone.
-        import json
-        try:
-            machine = json.loads(printer)
-            native_process = json.loads(process)
-            native_filament = json.loads(filament)
-        except (ValueError, TypeError, UnicodeDecodeError) as exc:
-            raise SnapmakerMappingError("Invalid native Snapmaker preset JSON.") from exc
-        if not all(isinstance(v, dict) for v in (machine, native_process, native_filament)):
-            raise SnapmakerMappingError("Invalid native Snapmaker preset objects.")
-        machine_name = machine.get("name")
-        if not isinstance(machine_name, str) or not machine_name:
-            raise SnapmakerMappingError("Native Snapmaker machine name is missing.")
-        for kind, candidate in (("process", native_process), ("filament", native_filament)):
-            allowed = candidate.get("compatible_printers") or []
-            if not isinstance(allowed, list) or any(not isinstance(v, str) for v in allowed):
-                raise SnapmakerMappingError("Invalid native Snapmaker compatibility declaration.")
-            if allowed and machine_name not in allowed:
-                raise SnapmakerMappingError(
-                    "The selected Snapmaker " + kind + " preset is not compatible with this native printer."
-                )
+        check_profile_compatibility(printer, process, filament)
     for item in plate_objects:
         # A draft may contain empty annotation containers after a user
         # opens and closes a standard MakerVault tool. Only actual native

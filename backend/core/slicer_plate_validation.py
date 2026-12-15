@@ -1,16 +1,23 @@
 """Conservative, owner-scoped geometry guard for conflicting slicing drafts.
 
-Only called during explicit slice scheduling. Checks three-dimensional AABB
+Used for draft readiness and slice scheduling. Checks three-dimensional AABB
 of each transformed STL against the same centred-bed convention as preview.
 Conservative AABBs guard 3D placement. For untilted meshes, a separating-axis
 check of transformed XY bounding rectangles can prove disjoint placement even
-when their world-axis boxes overlap. Uncertain pairs still fail closed.
+when their world-axis boxes overlap. Separate print objects still fail closed
+when their envelopes overlap. Within one explicit multipart assembly these
+coarse envelopes cannot tell mating parts from solid intersections; the
+native slicer still receives the original placed geometry.
 """
 import itertools
 import math
+import re
 
-from .slicer_mesh import inspect_stl, MAX_INSPECTION_BYTES
+from .slicer_mesh import inspect_stl
 from .slicer_plate_3mf import _transform
+
+
+_ASSEMBLY_ID = re.compile(r"assembly:[a-zA-Z0-9-]{8,64}")
 
 
 class PlateCollisionError(ValueError):
@@ -43,7 +50,11 @@ def _separated_planar_footprints(first, second):
 def validate_plate_collisions(objects_with_stl):
     bounds = []
     planar_footprints = []
+    assembly_ids = []
     for item, raw in objects_with_stl:
+        assembly = item.get("assembly_id")
+        assembly_ids.append(assembly if isinstance(assembly, str)
+                            and _ASSEMBLY_ID.fullmatch(assembly) else None)
         detail = inspect_stl(raw)
         size = detail["size_mm"]
         transform = [float(value) for value in _transform(item, 0, 0).split()]
@@ -86,6 +97,12 @@ def validate_plate_collisions(objects_with_stl):
         ))
     for i in range(len(bounds)):
         for j in range(i + 1, len(bounds)):
+            # An explicit grouping applies only to its members. Every STL
+            # and transform above is still inspected, and cross-assembly
+            # pairs (including instances from the same original 3MF) still
+            # go through the usual conservative plate checks.
+            if assembly_ids[i] is not None and assembly_ids[i] == assembly_ids[j]:
+                continue
             first, second = bounds[i], bounds[j]
             if all(min(first[1][axis], second[1][axis]) -
                    max(first[0][axis], second[0][axis]) > 0.15

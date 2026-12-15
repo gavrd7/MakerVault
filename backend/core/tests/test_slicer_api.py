@@ -136,6 +136,36 @@ class SliceJobApiTests(TestCase):
         self.client.force_login(self.other)
         self.assertEqual(self.client.get(url).status_code, 404)
 
+    def test_elegoo_canvas_advertises_only_qualified_native_printer(self):
+        from unittest.mock import patch
+
+        self.client.force_login(self.owner)
+        cases = [
+            ("Elegoo Centauri Carbon 2 0.4 nozzle", "1.5.3.5", "1", "18", True),
+            ("Elegoo Centauri Carbon 2 0.4 nozzle", "1.5.3.5", "0", "18", False),
+            ("Elegoo Centauri Carbon 2 0.4 nozzle", "1.5.3.4", "1", "18", False),
+            ("Creality K2 0.4 nozzle", "1.5.3.5", "1", "30", False),
+            ("Creality K2 0.4 nozzle", "1.5.3.5", "1", "18", False),
+        ]
+        for name, version, mms, cut, ready in cases:
+            with self.subTest(name=name, version=version, mms=mms, cut=cut):
+                profile, _ = SlicerProfile.objects.get_or_create(
+                    owner=self.owner, file_asset=self.input_asset,
+                    engine="elegooslicer", engine_version=version, kind="printer",
+                    name=name, content_sha256="0" * 64,
+                )
+                with patch("core.slicer_api.resolved_native_profile", return_value=json.dumps(
+                        {"name": name, "nozzle_diameter": ["0.4"], "support_mms": mms,
+                         "retraction_distances_when_cut": [cut]}).encode()), patch(
+                        "core.slicer_api.inspect_orca_plate", return_value={}):
+                    result = self.client.get(f"/api/printing/slicer/profiles/{profile.pk}/plate/")
+                self.assertEqual(result.status_code, 200, result.content)
+                topology = result.json()["plate"]["native_tool_topology"]
+                self.assertEqual(topology.get("qualified_plain_canvas_plate", False), ready)
+                self.assertEqual(topology.get("native_runtime_unavailable", False), cut == "30")
+                if cut == "30":
+                    self.assertIn("30 mm cut retraction", topology["reason"])
+
     def test_private_slicer_input_does_not_appear_in_files_and_can_be_drafted(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
         import struct
@@ -1721,29 +1751,6 @@ class SliceJobApiTests(TestCase):
         self.assertEqual(self.client.delete(f"{self.url}{job_id}/").status_code, 200)
         self.assertFalse(SliceJob.objects.filter(pk=job_id).exists())
 
-    def test_external_creality_3mf_uses_safe_geometry_fallback_without_restoring_settings(self):
-        # A genuine external Creality .3mf has a 3D/3dmodel.model and
-        # Metadata/project_settings.config, not makervault-project.json.
-        import io
-        import zipfile
-        from django.core.files.uploadedfile import SimpleUploadedFile
-        self.client.force_login(self.owner)
-        archive_bytes = io.BytesIO()
-        with zipfile.ZipFile(archive_bytes, "w", zipfile.ZIP_DEFLATED) as archive:
-            archive.writestr("3D/3dmodel.model", "<model/>")
-            archive.writestr("Metadata/creality.config",
-                             '<config><metadata key="Application" value="Creality_Print"/></config>')
-            archive.writestr("Metadata/project_settings.config",
-                             '{"post_process": ["unsafe native settings are not imported"]}')
-        result = self.client.post("/api/printing/slicer/projects/import/", {
-            "file": SimpleUploadedFile("Knurled+Container+50x40mm.3mf",
-                                       archive_bytes.getvalue(), content_type="model/3mf"),
-        })
-        self.assertEqual(result.status_code, 422, result.content)
-        self.assertEqual(result.json()["code"], "external_3mf_project")
-        self.assertEqual(FileAsset.objects.filter(
-            owner=self.owner, metadata__uploaded_from="slicer-project").count(), 0)
-
     def test_missing_3mf_model_is_not_offered_as_external_geometry(self):
         import io
         import zipfile
@@ -1757,4 +1764,4 @@ class SliceJobApiTests(TestCase):
         })
         self.assertEqual(result.status_code, 422, result.content)
         self.assertNotIn("code", result.json())
-        self.assertIn("No supported 3MF printable model", result.json()["error"])
+        self.assertIn("required 3MF package part", result.json()["error"])

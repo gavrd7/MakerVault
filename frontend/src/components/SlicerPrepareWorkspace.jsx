@@ -1263,7 +1263,7 @@ export default function SlicerPrepareWorkspace({
         row.from_slot_id === from && row.to_slot_id === to &&
         row.volume_mm3 * flushSettings.multiplier >= 80 && row.volume_mm3 * flushSettings.multiplier <= 260)));
   const anycubicMultiReady = activeEngine === "anycubicslicernext" &&
-    (activeEngineVersion === "2.0.0.7" || anycubicNative3mfQualified) &&
+    anycubicNative3mfQualified &&
     nativeMultiMaterialBaseReady && (requiredMultiSlots.length <= 4 ||
       (anycubicExpandedMaterialsQualified && requiredMultiSlots.length <= (anycubicFullMaterialsQualified ? 16 : 8) &&
         objects.every(item => !item.modifier_volumes?.length &&
@@ -1282,13 +1282,25 @@ export default function SlicerPrepareWorkspace({
     (objects.length === 1 || anycubicIndependentSupportReady || !objects.some(item =>
       item.support_paint?.regions?.length || item.seam_paint?.regions?.length ||
       item.fuzzy_skin_paint?.regions?.length || item.variable_layer_profile?.bands?.length) ||
-      ((activeEngineVersion === "2.0.0.7" || anycubicNative3mfQualified) &&
+      (anycubicNative3mfQualified &&
         objects.length === 2 && objects.every(item =>
         item.colour_paint?.regions?.length && !item.support_paint?.regions?.length &&
         (!Object.keys(item.process_overrides || {}).length || anycubicObjectInfillReady)) &&
         (!anycubicIndependentLayers ||
          String(processOverrides.enable_prime_tower ?? "") === "0")));
-  const multiMaterialReadyForExport = anycubicMultiReady || snapmakerMultiReady || snapmakerPaintReady ||
+  const elegooCanvasSlotCountSupported = (
+    [2, 4].includes(requiredMultiSlots.length) && objects.length === requiredMultiSlots.length
+  ) || (objects.length === 4 && requiredMultiSlots.length === 3);
+  const elegooPlainCanvasReady = activeEngine === "elegooslicer" &&
+    activeEngineVersion === "1.5.3.5" && nativeToolTopology?.qualified_plain_canvas_plate === true &&
+    nativeMultiMaterialBaseReady && elegooCanvasSlotCountSupported &&
+    flushSettings == null && primeTower == null && objects.every(item =>
+      !item.modifier_volumes?.length && !item.negative_volumes?.length &&
+      !item.variable_layer_profile?.bands?.length &&
+      !Object.keys(item.process_overrides || {}).length &&
+      ["colour_paint", "support_paint", "seam_paint", "fuzzy_skin_paint"].every(key =>
+        !item[key]?.regions?.length && !Object.keys(item[key]?.faces || {}).length));
+  const multiMaterialReadyForExport = elegooPlainCanvasReady || anycubicMultiReady || snapmakerMultiReady || snapmakerPaintReady ||
     activeEngine === "orcaslicer"
     && assignedSlots.length === objects.length
     && assignedSlots.every(slot => String(slot.printer_id) === String(printerId))
@@ -1627,17 +1639,34 @@ export default function SlicerPrepareWorkspace({
         ? "Prusa MMU/XL/INDX requires two to 200 tool-assigned models, or one qualified painted MMU/XL model with T0 base."
         : "Complete the Prusa native tool editor, assign all model tools and owned filament presets, and specify an MMU tower and purge matrix when required."
       : "";
+  const crealityImportedMaterialLimit = activeEngine === "crealityprint" &&
+    requiredMultiSlots.length > 1 && (objects.length > 2 || requiredMultiSlots.length > 2)
+    ? `This plate uses ${objects.length} models and ${requiredMultiSlots.length} assigned filaments. MakerVault’s Creality CFS slicing currently supports two models using two filaments, or one model painted with two filaments. Save the draft or choose a compatible engine to retain the full plate.`
+    : "";
+  const elegooRuntimeUnavailable = activeEngine === "elegooslicer" &&
+    nativeToolTopology?.native_runtime_unavailable === true;
   const sliceBlockReason = draftBlockReason ||
+    (elegooRuntimeUnavailable ? nativeToolTopology.reason : "") ||
     bedBlockReason ||
     prusaNativeBlockReason ||
+    crealityImportedMaterialLimit ||
     paintingRoutingNotice ||
     crealityExperimentalPaintReason ||
     nativeEditReason ||
     (!activePlateReady ? "Select a plate containing models to slice." : "") ||
     (conflictsBlockSlice ? "Resolve build-plate conflicts or wait for models to finish loading before slicing." : "") ||
+    (activeEngine === "anycubicslicernext" && requiredMultiSlots.length > 1 && !anycubicNative3mfQualified
+      ? "The active Anycubic installation has no verified native 3MF qualification. Check the installed version in Engine Manager before changing profiles."
+      : "") ||
     (activeEngine === "anycubicslicernext" && flushSettings != null && !anycubicTowerFlushReady ? "Anycubic manual purge needs an exact reviewed runtime, two plain assigned models, a 60 mm tower, an explicit multiplier and both effective directional volumes of 80–260 mm³." : "") ||
     (activeEngine === "snapmakerorca" && flushSettings != null ? "Clear the shared-nozzle flushing settings for Snapmaker independent toolheads." : "") ||
     (flushSettings != null && !(multiMaterialReadyForExport || crealityTwoStlReady || crealityPaintReady) ? "Custom flushing requires at least two assigned filaments with matching native profiles. Configure the loaded slot profiles before slicing." : "") ||
+    (activeEngine === "elegooslicer" && requiredMultiSlots.length > 1 && !elegooPlainCanvasReady &&
+      nativeToolTopology?.status === "unavailable" ? nativeToolTopology.reason : "") ||
+    (activeEngine === "elegooslicer" && nativeToolTopology?.qualified_plain_canvas_plate === true &&
+      requiredMultiSlots.length > 1 && !elegooCanvasSlotCountSupported
+      ? `This plate has ${objects.length} parts and uses ${requiredMultiSlots.length} distinct filament slots. MakerVault’s Elegoo CANVAS slicing supports two plain parts using two slots, or four plain parts using three or four slots.`
+      : "") ||
     (prusaMaterialRoutingPending ? (missingToolProfile
       ? "An assigned model uses a CFS slot without a matching native filament preset. Set its Profile before slicing."
       : "This plate has multiple assigned materials but its selected engine or model edits are not supported for native slicing.")
@@ -3463,7 +3492,7 @@ export default function SlicerPrepareWorkspace({
           <button type="button" className="primary"
             aria-describedby={bedBlockReason && !draftBlockReason ? "slicer-workbench-slice-status" : undefined}
             disabled={curaProjectPending || (curaPreviewMode ? curaPreviewMode.nozzleBlocked || curaPreviewMode.objectOverridesBlocked || !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)
-              : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || !!bedBlockReason || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending)}
+              : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || !!bedBlockReason || elegooRuntimeUnavailable || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending)}
             onClick={onSlice}>Slice</button>
           {!curaProjectPending && (!curaPreviewMode || curaPreviewMode.batchAvailable) && <button type="button" aria-label="More slicing options"
             aria-haspopup="menu" aria-expanded={sliceMenuOpen}
@@ -3473,7 +3502,7 @@ export default function SlicerPrepareWorkspace({
             <button type="button" role="menuitem"
               disabled={curaPreviewMode
                 ? busy || !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady
-                : !!bedBlockReason || !activePlateReady || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending}
+                : !!bedBlockReason || elegooRuntimeUnavailable || !activePlateReady || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending}
               onClick={()=>{setSliceMenuOpen(false);onSlice?.();}}>Slice active plate</button>
             <button type="button" role="menuitem"
               disabled={curaPreviewMode ? busy || !projectHasModels : !!bedBlockReason || !projectHasModels || objectSettingsPending || projectRoutingPending}
