@@ -365,17 +365,18 @@ class SnapmakerMappingTests(SimpleTestCase):
         from core.slicer_execution import (
             _apply_orca_prime_tower_position, SlicerExecutionError)
         native = b'{"prime_tower_width":"35","enable_prime_tower":"1"}'
+        printer = SimpleNamespace(engine="snapmakerorca", kind="printer")
         result = json.loads(_apply_orca_prime_tower_position(
-            native, {"x": 45, "y": 25}, SimpleNamespace()))
+            native, {"x": 45, "y": 25}, printer))
         self.assertEqual(result["wipe_tower_x"], ["45"])
         self.assertEqual(result["wipe_tower_y"], ["25"])
         self.assertNotIn("wipe_tower_x", json.loads(native))
         with self.assertRaisesRegex(SlicerExecutionError, "Invalid prime tower"):
             _apply_orca_prime_tower_position(
-                native, {"x": 210, "y": 25}, SimpleNamespace())
+                native, {"x": 210, "y": 25}, printer)
         with self.assertRaisesRegex(SlicerExecutionError, "Invalid prime tower"):
             _apply_orca_prime_tower_position(
-                native, {"x": float("nan"), "y": 25}, SimpleNamespace())
+                native, {"x": float("nan"), "y": 25}, printer)
 
     def test_native_u1_four_tool_palette_preserves_owner_selected_compatible_profiles(self):
         printer = b'{"name":"Snapmaker U1 (0.4 nozzle)","nozzle_diameter":["0.4","0.4","0.4","0.4"],"single_extruder_multi_material":"0"}'
