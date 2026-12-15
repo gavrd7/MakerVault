@@ -73,7 +73,16 @@ def _apply_orca_prime_tower_position(process_bytes, tower, printer_profile):
             if any(isinstance(v, bool) or not isinstance(v, (int, float))
                    or not math.isfinite(v) for v in (x, y)):
                 raise ValueError("Invalid coordinate")
-            width, depth = trusted_plate_dimensions(printer_profile)
+            if printer_profile.engine == "anycubicslicernext":
+                # The strict shared dimensions helper does not admit Anycubic.
+                # Reuse the resolved native geometry already used for its plain
+                # plate, but do not map an excluded region onto the tower's
+                # approximate footprint.
+                width, depth, _origin, exclusions = independent_plate_geometry(printer_profile)
+                if exclusions:
+                    raise ValueError("Custom tower placement requires a bed without exclusions")
+            else:
+                width, depth = trusted_plate_dimensions(printer_profile)
             native = json.loads(profiles[2])
             raw_width = native.get("prime_tower_width", "35")
             native_width = float(raw_width[0] if isinstance(raw_width, list) else raw_width)
