@@ -1,11 +1,13 @@
 """Offline 4-, 8- and 16-material build-plate evidence for the exact Creality 7.3.1 Linux binary."""
 import argparse
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
 from subprocess import run
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from check_creality_plain_plate import box, load_profiles, require
 from core.slicer_creality_plate import audit_creality_plain_object_labels
@@ -83,6 +85,68 @@ def candidate(binary, model, size, centres, colours=COLOURS, *, tower=None):
         require_verified_multicolor_purge=True, offline_material_fixture_count=len(colours))
 
 
+def verify_legacy_k2_purge(raw):
+    """Verify legacy native transitions, separately from the M8200 route."""
+    text = raw.decode("utf-8")
+    begin, end = "; EXECUTABLE_BLOCK_START", "; EXECUTABLE_BLOCK_END"
+    require(text.count(begin) == text.count(end) == 1, "Missing native executable boundaries.")
+    executable = text.split(begin, 1)[1].split(end, 1)[0]
+    require(not re.search(r"(?m)^\s*M8200(?=[A-Z\s;]|$)", executable, re.I),
+            "Unexpected modern purge command in the stock K2 fixture.")
+    active = stage = None
+    sections, targets = 0, set()
+    relative = False
+    deposited = False
+    ending = False
+    final_marker = False
+    for line in executable.splitlines():
+        line = line.strip()
+        command = " ".join(line.partition(";")[0].split())
+        if command in ("M82", "M83"):
+            relative = command == "M83"
+        if line == "; CP TOOLCHANGE START":
+            require(stage is None and not final_marker, "Nested or additional native toolchange.")
+            stage, deposited = "park", False
+        elif line == "; CP TOOLCHANGE WIPE":
+            require(stage == "chosen" and relative, "Native wipe did not follow a tool selection.")
+            stage = "wipe"
+        elif line == "; WIPE_TOWER_END" and stage == "wipe":
+            require(deposited, "Native wipe has no positive coordinated extrusion.")
+            stage = "wiped"
+        elif line == "; CP TOOLCHANGE END":
+            if stage == "park":
+                # The engine emits one final, tool-free tower motion before END_PRINT.
+                final_marker = True
+            else:
+                require(stage == "wiped", "Incomplete legacy toolchange.")
+                sections += 1
+                targets.add(active)
+            stage = None
+        elif command == "END_PRINT":
+            require(final_marker and stage is None, "Missing terminal legacy tower move.")
+            ending = True
+        elif command == "G1 X0 Y140 F30000" and stage == "park":
+            stage = "parked"
+        elif match := re.fullmatch(r"T([0-9]+)", command):
+            tool = int(match[1])
+            require(tool in range(4) and not final_marker, "Unexpected stock K2 fixture tool.")
+            if stage is None:
+                require(active is None, "Tool changed outside a legacy transition.")
+            else:
+                require(stage == "parked" and active is not None and tool != active,
+                        "Native tool selection did not follow the stock park move.")
+                stage = "chosen"
+            active = tool
+        elif stage == "wipe" and command.startswith("G1 ") and relative:
+            axes = {key: float(value) for key, value in
+                    re.findall(r"(?:^| )([XYE])([+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))(?= |$)",
+                               command)}
+            deposited |= axes.get("E", 0) > 0 and bool({"X", "Y"} & axes.keys())
+    require(ending and stage is None and targets == set(range(4)),
+            "Stock K2 legacy purge did not reach all four loaded slots.")
+    return sections
+
+
 def check_stock_k2(binary):
     # The stock non-Plus preset must not inherit the K2 Plus qualification.
     # Verify this on the actual bundled profile, before any CLI is started.
@@ -97,8 +161,22 @@ def check_stock_k2(binary):
 
 
 def check_layout(binary, model, size, centres, colours, *, expects_bounds_rejection,
-                 tower=None, expects_tower_overflow=False):
-    project = candidate(binary, model, size, centres, colours, tower=tower)
+                 tower=None, expects_tower_overflow=False, legacy_fixture=False):
+    if legacy_fixture:
+        machine, _, _ = load_profiles(binary.parent / "resources/profiles/Creality", model)
+        script = machine["change_filament_gcode"]
+        require(model == "K2" and size == 260 and colours == COLOURS and tower is None
+                and "multicolor_method" not in machine
+                and sha256(script.encode("utf-8")).hexdigest() ==
+                    "8968463ed2d54b486c7e0d5a449839b2ed689bd5e5fa038a369a994cac64b2da",
+                "Stock legacy K2 fixture identity changed.")
+        # Isolate the modern-profile requirement in this standalone offline
+        # harness only. Never set a machine capability or modify its macros.
+        with patch("core.slicer_creality_project._preserve_creality_machine_multicolor_capability",
+                   return_value=False):
+            project = candidate(binary, model, size, centres, colours)
+    else:
+        project = candidate(binary, model, size, centres, colours, tower=tower)
     with TemporaryDirectory(prefix="creality-four-") as directory:
         root = Path(directory)
         (root / "input.3mf").write_bytes(project)
@@ -110,8 +188,24 @@ def check_layout(binary, model, size, centres, colours, *, expects_bounds_reject
         require(result.returncode == 0, result.stdout[-4000:].decode(errors="replace"))
         raw = (root / "output" / "plate_1.gcode").read_bytes()
         verify(raw, centres, colours)
-        purge = audit_creality_multicolor_gcode(raw)
-        require(purge["offline_native_purge_observed"], "Expected native purge was not observed.")
+        if legacy_fixture:
+            sections = verify_legacy_k2_purge(raw)
+            for changed in (
+                raw.replace(b"G1 X0 Y140 F30000", b"G1 X1 Y140 F30000"),
+                raw.replace(b"; CP TOOLCHANGE WIPE", b"; absent native wipe"),
+                raw.replace(b"; CP TOOLCHANGE END", b"; absent native end"),
+            ):
+                require(changed != raw, "Legacy fixture negative control did not modify output.")
+                try:
+                    verify_legacy_k2_purge(changed)
+                except RuntimeError:
+                    pass
+                else:
+                    raise RuntimeError("Corrupted legacy transition passed verification.")
+            print(f"Stock K2: {sections} balanced legacy transitions with native tower extrusion.")
+        else:
+            purge = audit_creality_multicolor_gcode(raw)
+            require(purge["offline_native_purge_observed"], "Expected native purge was not observed.")
         strict = inspect_creality_extrusion_bounds(raw.decode("utf-8"), width=size, depth=size)
         require((strict["toolpath_outside"] > 0) == expects_tower_overflow,
                 f"{model}: unexpected strict toolpath bounds result.")
@@ -122,20 +216,32 @@ def check_layout(binary, model, size, centres, colours, *, expects_bounds_reject
                 f"{model}: strict parser did not match the six exact native startup strokes.")
         else:
             require(strict["startup_outside"] == 0, f"{model}: unexpected startup extrusion outside the bed.")
-        try:
-            audit_extrusion_xy_bounds(raw.decode("utf-8"), width=size, depth=size)
-        except GcodeExtrusionBoundsError as exc:
-            require(str(exc) == "Generated G-code extrudes outside the native printable rectangle.",
-                    "Unexpected bounds audit result.")
-            require(expects_bounds_rejection, "Unexpected bounds rejection on stock " + model)
-            print("Bounds rejection retained; no production admission.")
+        if legacy_fixture:
+            # The older scanner misses genuine adjacent-axis startup moves
+            # in this fixture. The strict report above remains authoritative
+            # for this offline test, not an exception to admission.
+            print("Strict bounds: six stock startup strokes and no outside toolpath extrusion.")
         else:
-            require(not expects_bounds_rejection, "Bounds rejection changed; review before promotion.")
+            verify_original_bounds(raw, size, model, expects_bounds_rejection)
     print(f"Creality Print 7.3.1 {model}: {len(colours)} separately routed and deposited parts.")
+
+
+def verify_original_bounds(raw, size, model, expects_bounds_rejection):
+    try:
+        audit_extrusion_xy_bounds(raw.decode("utf-8"), width=size, depth=size)
+    except GcodeExtrusionBoundsError as exc:
+        require(str(exc) == "Generated G-code extrudes outside the native printable rectangle.",
+                "Unexpected bounds audit result.")
+        require(expects_bounds_rejection, "Unexpected bounds rejection on stock " + model)
+        print("Bounds rejection retained; no production admission.")
+    else:
+        require(not expects_bounds_rejection, "Bounds rejection changed; review before promotion.")
 
 
 def check(binary):
     check_stock_k2(binary)
+    check_layout(binary, "K2", 260, ((70, 70), (180, 70), (70, 165), (145, 165)), COLOURS,
+                 expects_bounds_rejection=True, legacy_fixture=True)
     check_layout(binary, "K2 Plus", SIZE, CENTRES, COLOURS, expects_bounds_rejection=True)
     check_layout(binary, "Ender-3 V3 Mega", 420,
                  ((117, 117), (302, 117), (117, 302), (302, 302)),
