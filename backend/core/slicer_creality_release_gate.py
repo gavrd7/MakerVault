@@ -72,7 +72,8 @@ def audit_legacy_k2_purge(raw, *, count=4):
     """
     if not isinstance(raw, bytes) or not 0 < len(raw) <= 64 * 1024 * 1024:
         raise CrealityCfsGateError("Native Creality G-code is not bounded.")
-    if type(count) is not int or count not in (3, 4):
+    from .slicer_creality_qualification import EXPANDED_PALETTES
+    if type(count) is not int or count not in EXPANDED_PALETTES:
         raise CrealityCfsGateError("Unqualified stock K2 legacy palette.")
     try:
         text = raw.decode("utf-8")
