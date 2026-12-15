@@ -1,13 +1,11 @@
 """Offline 4-, 8- and 16-material build-plate evidence for the exact Creality 7.3.1 Linux binary."""
 import argparse
-from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
 from subprocess import run
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
 
 from check_creality_plain_plate import box, load_profiles, require
 from core.slicer_creality_plate import audit_creality_plain_object_labels
@@ -15,9 +13,12 @@ from core.slicer_creality_project import build_creality_project_candidate
 from core.slicer_plate_3mf import build_plate_3mf
 from core.slicer_profiles import SlicerProfileError
 from core.slicer_gcode_bounds import audit_extrusion_xy_bounds, GcodeExtrusionBoundsError
-from core.slicer_creality_release_gate import audit_creality_multicolor_gcode
+from core.slicer_creality_release_gate import (
+    audit_creality_multicolor_gcode, audit_legacy_k2_purge, CrealityCfsGateError)
 from core.slicer_creality_bounds import (
     inspect_creality_extrusion_bounds, matches_reviewed_creality_startup)
+from core.slicer_creality_expanded import (
+    audit_expanded_creality_output, expanded_creality_policy)
 
 SIZE = 350
 COLOURS = ("#111111", "#DD2222", "#22AA22", "#2222DD")
@@ -67,7 +68,7 @@ def verify(raw, centres=CENTRES, colours=COLOURS):
     require(seen == set(range(count)), "Missing positive outer-wall extrusion for a tool/model.")
 
 
-def candidate(binary, model, size, centres, colours=COLOURS, *, tower=None):
+def candidate(binary, model, size, centres, colours=COLOURS, *, tower=None, legacy_fixture=False):
     machine, process, filament = load_profiles(
         binary.parent / "resources" / "profiles" / "Creality", model)
     for profile in (machine, process, filament):
@@ -82,69 +83,7 @@ def candidate(binary, model, size, centres, colours=COLOURS, *, tower=None):
         filaments=[json.dumps(dict(filament, filament_colour=[colour])).encode() for colour in colours],
         tool_colours=colours, bed_width=size, bed_depth=size, independent_labels=True,
         prime_tower=tower,
-        require_verified_multicolor_purge=True, offline_material_fixture_count=len(colours))
-
-
-def verify_legacy_k2_purge(raw):
-    """Verify legacy native transitions, separately from the M8200 route."""
-    text = raw.decode("utf-8")
-    begin, end = "; EXECUTABLE_BLOCK_START", "; EXECUTABLE_BLOCK_END"
-    require(text.count(begin) == text.count(end) == 1, "Missing native executable boundaries.")
-    executable = text.split(begin, 1)[1].split(end, 1)[0]
-    require(not re.search(r"(?m)^\s*M8200(?=[A-Z\s;]|$)", executable, re.I),
-            "Unexpected modern purge command in the stock K2 fixture.")
-    active = stage = None
-    sections, targets = 0, set()
-    relative = False
-    deposited = False
-    ending = False
-    final_marker = False
-    for line in executable.splitlines():
-        line = line.strip()
-        command = " ".join(line.partition(";")[0].split())
-        if command in ("M82", "M83"):
-            relative = command == "M83"
-        if line == "; CP TOOLCHANGE START":
-            require(stage is None and not final_marker, "Nested or additional native toolchange.")
-            stage, deposited = "park", False
-        elif line == "; CP TOOLCHANGE WIPE":
-            require(stage == "chosen" and relative, "Native wipe did not follow a tool selection.")
-            stage = "wipe"
-        elif line == "; WIPE_TOWER_END" and stage == "wipe":
-            require(deposited, "Native wipe has no positive coordinated extrusion.")
-            stage = "wiped"
-        elif line == "; CP TOOLCHANGE END":
-            if stage == "park":
-                # The engine emits one final, tool-free tower motion before END_PRINT.
-                final_marker = True
-            else:
-                require(stage == "wiped", "Incomplete legacy toolchange.")
-                sections += 1
-                targets.add(active)
-            stage = None
-        elif command == "END_PRINT":
-            require(final_marker and stage is None, "Missing terminal legacy tower move.")
-            ending = True
-        elif command == "G1 X0 Y140 F30000" and stage == "park":
-            stage = "parked"
-        elif match := re.fullmatch(r"T([0-9]+)", command):
-            tool = int(match[1])
-            require(tool in range(4) and not final_marker, "Unexpected stock K2 fixture tool.")
-            if stage is None:
-                require(active is None, "Tool changed outside a legacy transition.")
-            else:
-                require(stage == "parked" and active is not None and tool != active,
-                        "Native tool selection did not follow the stock park move.")
-                stage = "chosen"
-            active = tool
-        elif stage == "wipe" and command.startswith("G1 ") and relative:
-            axes = {key: float(value) for key, value in
-                    re.findall(r"(?:^| )([XYE])([+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))(?= |$)",
-                               command)}
-            deposited |= axes.get("E", 0) > 0 and bool({"X", "Y"} & axes.keys())
-    require(ending and stage is None and targets == set(range(4)),
-            "Stock K2 legacy purge did not reach all four loaded slots.")
-    return sections
+        require_verified_multicolor_purge=not legacy_fixture, expanded_material_count=len(colours))
 
 
 def check_stock_k2(binary):
@@ -153,30 +92,25 @@ def check_stock_k2(binary):
     try:
         candidate(binary, "K2", 260, ((66, 66), (194, 66), (66, 194), (194, 194)))
     except SlicerProfileError as exc:
-        require("explicitly enabled multicolor_method" in str(exc),
+        require("wrong native purge protocol" in str(exc),
                 f"Unexpected stock K2 profile rejection: {exc}")
     else:
         raise RuntimeError("Stock K2 admission changed; qualify it separately before proceeding.")
-    print("Stock K2 four-material case correctly rejected: native CFS mode is not explicit.")
+    print("Stock K2 correctly declined the modern purge protocol.")
 
 
 def check_layout(binary, model, size, centres, colours, *, expects_bounds_rejection,
                  tower=None, expects_tower_overflow=False, legacy_fixture=False):
+    machine, _, _ = load_profiles(binary.parent / "resources/profiles/Creality", model)
+    machine_params = dict(version="7.3.1", count=len(colours), width=size, depth=size)
+    policy = expanded_creality_policy(machine, **machine_params)
+    require((policy.purge_protocol == "legacy") == legacy_fixture,
+            "Unexpected stock Creality purge policy.")
     if legacy_fixture:
-        machine, _, _ = load_profiles(binary.parent / "resources/profiles/Creality", model)
-        script = machine["change_filament_gcode"]
-        require(model == "K2" and size == 260 and colours == COLOURS and tower is None
-                and "multicolor_method" not in machine
-                and sha256(script.encode("utf-8")).hexdigest() ==
-                    "8968463ed2d54b486c7e0d5a449839b2ed689bd5e5fa038a369a994cac64b2da",
+        require(model == "K2" and colours == COLOURS and tower is None,
                 "Stock legacy K2 fixture identity changed.")
-        # Isolate the modern-profile requirement in this standalone offline
-        # harness only. Never set a machine capability or modify its macros.
-        with patch("core.slicer_creality_project._preserve_creality_machine_multicolor_capability",
-                   return_value=False):
-            project = candidate(binary, model, size, centres, colours)
-    else:
-        project = candidate(binary, model, size, centres, colours, tower=tower)
+    project = candidate(binary, model, size, centres, colours,
+                        tower=tower, legacy_fixture=legacy_fixture)
     with TemporaryDirectory(prefix="creality-four-") as directory:
         root = Path(directory)
         (root / "input.3mf").write_bytes(project)
@@ -189,7 +123,7 @@ def check_layout(binary, model, size, centres, colours, *, expects_bounds_reject
         raw = (root / "output" / "plate_1.gcode").read_bytes()
         verify(raw, centres, colours)
         if legacy_fixture:
-            sections = verify_legacy_k2_purge(raw)
+            sections = audit_legacy_k2_purge(raw)["balanced_legacy_sections"]
             for changed in (
                 raw.replace(b"G1 X0 Y140 F30000", b"G1 X1 Y140 F30000"),
                 raw.replace(b"; CP TOOLCHANGE WIPE", b"; absent native wipe"),
@@ -197,8 +131,8 @@ def check_layout(binary, model, size, centres, colours, *, expects_bounds_reject
             ):
                 require(changed != raw, "Legacy fixture negative control did not modify output.")
                 try:
-                    verify_legacy_k2_purge(changed)
-                except RuntimeError:
+                    audit_legacy_k2_purge(changed)
+                except CrealityCfsGateError:
                     pass
                 else:
                     raise RuntimeError("Corrupted legacy transition passed verification.")
@@ -206,6 +140,23 @@ def check_layout(binary, model, size, centres, colours, *, expects_bounds_reject
         else:
             purge = audit_creality_multicolor_gcode(raw)
             require(purge["offline_native_purge_observed"], "Expected native purge was not observed.")
+        if expects_tower_overflow:
+            try:
+                audit_expanded_creality_output(raw, machine, **machine_params)
+            except CrealityCfsGateError as exc:
+                require("tower extrudes beyond" in str(exc), "Wrong overflow rejection.")
+            else:
+                raise RuntimeError("The qualification gate accepted a real tower overflow.")
+        else:
+            _, bounds = audit_expanded_creality_output(raw, machine, **machine_params)
+            require(bounds["toolpath_outside"] == 0, "Unexpected outside toolpath extrusion.")
+            for unqualified in (dict(machine, machine_start_gcode="G28"), dict(machine, bed_exclude_area="1x1")):
+                try:
+                    expanded_creality_policy(unqualified, **machine_params)
+                except CrealityCfsGateError:
+                    pass
+                else:
+                    raise RuntimeError("A changed machine profile inherited qualification.")
         strict = inspect_creality_extrusion_bounds(raw.decode("utf-8"), width=size, depth=size)
         require((strict["toolpath_outside"] > 0) == expects_tower_overflow,
                 f"{model}: unexpected strict toolpath bounds result.")

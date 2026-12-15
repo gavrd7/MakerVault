@@ -82,3 +82,55 @@ class CrealityReleaseGateTests(SimpleTestCase):
                 with self.assertRaises(MaterialRoutingError):
                     _require_creality_two_material_single_nozzle(
                         job, "single_nozzle_changer")
+
+
+class CrealityExpandedEvidenceTests(SimpleTestCase):
+    @staticmethod
+    def legacy_output():
+        out = ["; EXECUTABLE_BLOCK_START", "G90", "M83", "T0"]
+        for tool in (1, 2, 3, 0):
+            out.extend(("; CP TOOLCHANGE START", "G1 X0 Y140 F30000", f"T{tool}",
+                        "G1 X200 Y200 F30000", "; CP TOOLCHANGE WIPE", "G1 X210 E1",
+                        "; WIPE_TOWER_END", "G92 E0", "; CP TOOLCHANGE END"))
+        out.extend(("; CP TOOLCHANGE START", "G1 X200 Y200 F30000", "G4 S0",
+                    "G92 E0", "; CP TOOLCHANGE END", "END_PRINT", "; EXECUTABLE_BLOCK_END"))
+        return "\n".join(out).encode()
+
+    def test_legacy_requires_advancing_deposition_on_every_transition(self):
+        from core.slicer_creality_release_gate import audit_legacy_k2_purge
+
+        output = self.legacy_output()
+        report = audit_legacy_k2_purge(output)
+        self.assertEqual(report["balanced_legacy_sections"], 4)
+        self.assertFalse(report["printer_submission_approved"])
+        with self.assertRaises(CrealityCfsGateError):
+            audit_creality_multicolor_gcode(output)
+        for before, after in (
+                (b"G1 X210 E1", b"G1 X200 E1"),  # A nonmoving extruder is not tower deposition.
+                (b"G1 X210 E1", b"G1 X210 E-1"),
+                (b"M83", b"M82"),
+                (b"G90", b"G91"),
+                (b"T1", b"T0"),
+                (b"T1", b"T1\nM8200 P S1"),
+                (b"; CP TOOLCHANGE WIPE", b"; wrong ordering"),
+                (b"G4 S0", b"G1 X300 E10"),
+                (b"; EXECUTABLE_BLOCK_END", b""),
+                (b"END_PRINT", b"unknown end macro"),
+        ):
+            with self.subTest(before=before, after=after), self.assertRaises(CrealityCfsGateError):
+                audit_legacy_k2_purge(output.replace(before, after, 1))
+
+    def test_machine_name_cannot_confer_expanded_qualification(self):
+        from core.slicer_creality_expanded import expanded_creality_policy
+
+        machine = {
+            "name": "Creality K2 Plus 0.4 nozzle", "printer_model": "Creality K2 Plus",
+            "nozzle_diameter": ["0.4"], "printable_area": "0x0,350x0,350x350,0x350",
+            "bed_exclude_area": "0x0", "gcode_flavor": "klipper", "multicolor_method": "1",
+        }
+        with self.assertRaisesRegex(CrealityCfsGateError, "not the qualified stock macros"):
+            expanded_creality_policy(machine, version="7.3.1", count=4, width=350, depth=350)
+        for version, count, width in (("7.3.2", 4, 350), ("7.3.1", 5, 350),
+                                       ("7.3.1", 4, 360)):
+            with self.subTest(version=version, count=count, width=width), self.assertRaises(CrealityCfsGateError):
+                expanded_creality_policy(machine, version=version, count=count, width=width, depth=350)

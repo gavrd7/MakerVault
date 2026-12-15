@@ -588,11 +588,11 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
                                     preserve_native_flush_overrides=True,
                                     require_verified_multicolor_purge=False,
                                     plain_plate=False, independent_labels=False,
-                                    offline_material_fixture_count=None):
+                                    expanded_material_count=None):
     """Create a self-contained *candidate* Creality project 3MF.
 
-    Deliberately not a verified CLI route. Project settings must first pass
-    Creality's real loader/print result fixture before execution is enabled.
+    An expanded palette additionally requires a qualifying stock machine
+    and bounded feature set. Creating the archive is not job admission.
     """
     if type(preserve_native_flush_overrides) is not bool:
         raise SlicerProfileError("Invalid native Creality flush override preservation mode.")
@@ -603,19 +603,27 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
     if type(plain_plate) is not bool or (plain_plate and any(value is not None for value in
             (prime_tower, tool_colours, flush_settings, tool_bindings, layer_ranges))):
         raise SlicerProfileError("Invalid plain Creality plate options.")
-    if offline_material_fixture_count is not None and (
-            type(offline_material_fixture_count) is not int
-            or offline_material_fixture_count not in (4, 8, 16) or plain_plate
-            or version != "7.3.1" or not independent_labels
-            or not require_verified_multicolor_purge or flush_settings is not None
+    if expanded_material_count is not None and (
+            plain_plate or not independent_labels or flush_settings is not None
             or layer_ranges is not None):
-        raise SlicerProfileError("Invalid offline expanded-material fixture options.")
-    expected_count = 1 if plain_plate else offline_material_fixture_count or 2
+        raise SlicerProfileError("Invalid expanded Creality plain-part project options.")
+    expected_count = 1 if plain_plate else expanded_material_count or 2
     if not isinstance(filaments, (list, tuple)) or len(filaments) != expected_count:
         raise SlicerProfileError("Creality project candidate has an invalid filament count.")
     if not isinstance(version, str) or not version:
         raise SlicerProfileError("Missing Creality project version.")
     machine = _read_native_profile(printer, "machine")
+    if expanded_material_count is not None:
+        from .slicer_creality_expanded import expanded_creality_policy
+        from .slicer_creality_release_gate import CrealityCfsGateError
+        try:
+            policy = expanded_creality_policy(
+                machine, version=version, count=expanded_material_count,
+                width=bed_width, depth=bed_depth)
+        except CrealityCfsGateError as exc:
+            raise SlicerProfileError(str(exc)) from exc
+        if require_verified_multicolor_purge != (policy.purge_protocol == "m8200"):
+            raise SlicerProfileError("Expanded Creality project requested the wrong native purge protocol.")
     print_settings = _read_native_profile(process, "process")
     filament_settings = [_read_native_profile(blob, "filament") for blob in filaments]
     reserved = {"type", "from", "name", "setting_id", "inherits",
@@ -719,7 +727,7 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
         ]
     else:
         _native_palette_settings(
-            project, filament_settings, palette_slots=offline_material_fixture_count or 4)
+            project, filament_settings, palette_slots=expanded_material_count or 4)
     # Creality's project loader restores a system print preset and otherwise
     # discards non-default support options from project_settings.config.
     # Mark only explicitly selected native support keys, not arbitrary user
@@ -760,7 +768,7 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
         # slicing; the emitted moves are still audited independently.
         x, y = _choose_safe_tower_position(
             plate, bed_width=bed_width, bed_depth=bed_depth, width=tower_width,
-            minimum_extent=80 if offline_material_fixture_count == 16 else 0)
+            minimum_extent=80 if expanded_material_count == 16 else 0)
         prime_tower = {"x": x, "y": y}
     if prime_tower is not None:
         if not isinstance(prime_tower, dict) or set(prime_tower) != {"x", "y"}:

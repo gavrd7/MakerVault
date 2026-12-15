@@ -64,6 +64,107 @@ def audit_creality_multicolor_gcode(data):
     }
 
 
+def audit_legacy_k2_purge(raw):
+    """Verify the legacy four-tool *output* of a separately trusted stock K2 preset.
+
+    This is not proof of machine profile provenance, firmware behaviour,
+    physical slot ownership, model placement, or XY bounds.
+    """
+    if not isinstance(raw, bytes) or not 0 < len(raw) <= 64 * 1024 * 1024:
+        raise CrealityCfsGateError("Native Creality G-code is not bounded.")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise CrealityCfsGateError("Native Creality output is not valid UTF-8.") from exc
+
+    def require(condition, message):
+        if not condition:
+            raise CrealityCfsGateError(message)
+
+    begin, end = "; EXECUTABLE_BLOCK_START", "; EXECUTABLE_BLOCK_END"
+    require(text.count(begin) == text.count(end) == 1, "Missing native executable boundaries.")
+    section, separator, _ = text.split(begin, 1)[1].partition(end)
+    require(bool(separator), "Invalid native Creality executable boundary ordering.")
+    executable = section
+    require(not re.search(r"(?m)^\s*M8200(?=[A-Z\s;]|$)", executable, re.I),
+            "Unexpected modern purge command in the stock K2 fixture.")
+    active = stage = None
+    sections, targets = 0, set()
+    relative = False
+    deposited = False
+    ending = False
+    final_marker = False
+    x = y = None
+    absolute_xy = True
+    park_commands = []
+    motion = re.compile(r"^G0?[01] (.+)$")
+    axis = re.compile(r"(?:^| )([XYE])([+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))(?= |$)")
+    for line in executable.splitlines():
+        line = line.strip()
+        command = " ".join(line.partition(";")[0].split())
+        if command in ("G90", "G91"):
+            absolute_xy = command == "G90"
+        if command in ("M82", "M83"):
+            relative = command == "M83"
+        if command and stage == "park":
+            park_commands.append(command)
+        if line == "; CP TOOLCHANGE START":
+            require(stage is None and not final_marker, "Nested or additional native toolchange.")
+            stage, deposited, park_commands = "park", False, []
+        elif line == "; CP TOOLCHANGE WIPE":
+            require(stage == "chosen" and relative and absolute_xy, "Native wipe did not follow a tool selection.")
+            stage = "wipe"
+        elif line == "; WIPE_TOWER_END" and stage == "wipe":
+            require(deposited, "Native wipe has no positive coordinated extrusion.")
+            stage = "wiped"
+        elif line == "; CP TOOLCHANGE END":
+            if stage == "park":
+                # The engine emits one final, tool-free tower motion before END_PRINT.
+                require(len(park_commands) == 3
+                        and re.fullmatch(r"G1 X[0-9.]+ Y[0-9.]+ F30000", park_commands[0])
+                        and park_commands[1:] == ["G4 S0", "G92 E0"],
+                        "Unrecognised terminal legacy tower move.")
+                final_marker = True
+            else:
+                require(stage == "wiped", "Incomplete legacy toolchange.")
+                sections += 1
+                targets.add(active)
+            stage = None
+        elif command == "END_PRINT":
+            require(final_marker and stage is None, "Missing terminal legacy tower move.")
+            ending = True
+        elif command == "G1 X0 Y140 F30000" and stage == "park":
+            stage = "parked"
+        elif match := re.fullmatch(r"T([0-9]+)", command):
+            tool = int(match[1])
+            require(tool in range(4) and not final_marker, "Unexpected stock K2 fixture tool.")
+            if stage is None:
+                require(active is None, "Tool changed outside a legacy transition.")
+            else:
+                require(stage == "parked" and active is not None and tool != active,
+                        "Native tool selection did not follow the stock park move.")
+                stage = "chosen"
+            active = tool
+        if match := motion.fullmatch(command):
+            axes = {key: float(value) for key, value in axis.findall(match[1])}
+            if absolute_xy:
+                nx, ny = axes.get("X", x), axes.get("Y", y)
+            else:
+                nx = None if x is None else x + axes.get("X", 0)
+                ny = None if y is None else y + axes.get("Y", 0)
+            if stage == "wipe" and axes.get("E", 0) > 0:
+                require(relative and absolute_xy, "Unsupported native purge position mode.")
+                if (None not in (x, y, nx, ny) and all(map(math.isfinite, (x, y, nx, ny)))
+                        and (nx, ny) != (x, y)):
+                    deposited = True
+            x, y = nx, ny
+    require(ending and stage is None and targets == set(range(4)),
+            "Stock K2 legacy purge did not reach all four loaded slots.")
+    return {"offline_native_purge_observed": True,
+            "balanced_legacy_sections": sections,
+            "printer_submission_approved": False}
+
+
 def creality_toolchange_macro_audit(gcode):
     """Report only safe presence/counts of K2 change-script indicators.
 
