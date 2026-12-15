@@ -363,6 +363,17 @@ jobs:
             --model slicer_worker/fixtures/tetrahedron.stl \
             --printer cc2 --four-tool-plate --seed-native-vectors \
             --validate-worker-envelope
+      - name: Qualify four CC2 CANVAS parts sharing three filaments
+        if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend timeout 300s python3 scripts/probe_elegoo_native.py \
+            --apprun /tmp/elegoo-extract/squashfs-root/AppRun \
+            --profiles "$ELEGOO_NATIVE_PROFILES" \
+            --model slicer_worker/fixtures/tetrahedron.stl \
+            --printer cc2 --three-tool-four-part-plate --seed-native-vectors \
+            --validate-worker-envelope
       - name: Qualify two different original ECC2 filament presets on native CANVAS
         id: research_distinct_filaments
         if: ${{ !cancelled() && env.ELEGOO_NATIVE_PROFILES != '' }}

@@ -1288,8 +1288,9 @@ export default function SlicerPrepareWorkspace({
         (!Object.keys(item.process_overrides || {}).length || anycubicObjectInfillReady)) &&
         (!anycubicIndependentLayers ||
          String(processOverrides.enable_prime_tower ?? "") === "0")));
-  const elegooCanvasSlotCountSupported = [2, 4].includes(requiredMultiSlots.length) &&
-    objects.length === requiredMultiSlots.length;
+  const elegooCanvasSlotCountSupported = (
+    [2, 4].includes(requiredMultiSlots.length) && objects.length === requiredMultiSlots.length
+  ) || (objects.length === 4 && requiredMultiSlots.length === 3);
   const elegooPlainCanvasReady = activeEngine === "elegooslicer" &&
     activeEngineVersion === "1.5.3.5" && nativeToolTopology?.qualified_plain_canvas_plate === true &&
     nativeMultiMaterialBaseReady && elegooCanvasSlotCountSupported &&
@@ -1664,7 +1665,7 @@ export default function SlicerPrepareWorkspace({
       nativeToolTopology?.status === "unavailable" ? nativeToolTopology.reason : "") ||
     (activeEngine === "elegooslicer" && nativeToolTopology?.qualified_plain_canvas_plate === true &&
       requiredMultiSlots.length > 1 && !elegooCanvasSlotCountSupported
-      ? `This plate has ${objects.length} parts and uses ${requiredMultiSlots.length} distinct filament slots. MakerVault’s Elegoo CANVAS slicing supports two or four plain parts, each assigned to a different slot.`
+      ? `This plate has ${objects.length} parts and uses ${requiredMultiSlots.length} distinct filament slots. MakerVault’s Elegoo CANVAS slicing supports two plain parts using two slots, or four plain parts using three or four slots.`
       : "") ||
     (prusaMaterialRoutingPending ? (missingToolProfile
       ? "An assigned model uses a CFS slot without a matching native filament preset. Set its Profile before slicing."

@@ -55,7 +55,8 @@ test("plate placement feedback does not claim engine readiness", () => {
 });
 
 test("Elegoo explains the part and slot counts using the same gate as slicing", () => {
-  assert.match(workspace, /const elegooCanvasSlotCountSupported = \[2, 4\]\.includes\(requiredMultiSlots\.length\) &&\s*objects\.length === requiredMultiSlots\.length/);
+  assert.match(workspace, /const elegooCanvasSlotCountSupported = \(\s*\[2, 4\]\.includes\(requiredMultiSlots\.length\) &&\s*objects\.length === requiredMultiSlots\.length/);
+  assert.match(workspace, /objects\.length === 4 && requiredMultiSlots\.length === 3/);
   assert.match(workspace, /nativeMultiMaterialBaseReady && elegooCanvasSlotCountSupported/);
   assert.match(workspace, /!elegooCanvasSlotCountSupported\s*\? `This plate has \$\{objects\.length\} parts and uses \$\{requiredMultiSlots\.length\} distinct filament slots/);
 });
