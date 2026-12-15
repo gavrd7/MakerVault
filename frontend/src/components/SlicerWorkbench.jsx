@@ -7,8 +7,8 @@ import { printFileAccept } from "./printFilePicker";
 import { FileModelViewerModal, ModelThumbnail } from "./ModelViewer";
 import PrinterStartGcodeModal from "./PrinterStartGcodeModal";
 import GcodeViewerModal from "./GcodeViewerModal";
-import SlicerPlateEditor, { newPlateInstance } from "./SlicerPlateEditor";
-import { threeMfGeometryToStl } from "./slicer3mfGeometry";
+import SlicerPlateEditor from "./SlicerPlateEditor";
+import SlicerExternalProjectReview from "./SlicerExternalProjectReview";
 import SlicerPrepareWorkspace from "./SlicerPrepareWorkspace";
 import {curaCataloguePrinterImage} from "./slicerPrinterCatalogueImage.js";
 import {movePrintablesPreservingVolumes} from "./slicerPlateVolumeTransfers.js";
@@ -225,6 +225,10 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
   const [pendingPrintStart, setPendingPrintStart] = useState(null);
   const [previewFile, setPreviewFile] = useState(null);
   const projectFileRef=useRef(null);
+  const [externalPreview, setExternalPreview] = useState(null);
+  const [externalReport, setExternalReport] = useState(null);
+  const [externalReviewOpen, setExternalReviewOpen] = useState(false);
+  const [externalError, setExternalError] = useState("");
   const [projectName,setProjectName]=useState("MakerVault project");
   const [projectNameAction,setProjectNameAction]=useState(null);
   const [projectNameInput,setProjectNameInput]=useState("");
@@ -343,61 +347,15 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     setBusy(true);setError("");setNotice("");
     try{
       const data=new FormData();data.append("file",file);
-      let result;
-      try {
-        result=await apiFetch("/api/printing/slicer/projects/import/",{
-          method:"POST",body:data,
-        });
-      } catch (err) {
-        // Preserve full MakerVault roundtrip; an external vendor 3MF has
-        // no signed project manifest and is opened as geometry only.
-        if (err.code !== "external_3mf_project") throw err;
-        const converted=await threeMfGeometryToStl(file);
-        const upload=new FormData();
-        upload.append("file",converted.file);
-        const stored=await apiFetch("/api/printing/slicer/meshes/temporary/",{
-          method:"POST",body:upload,
-        });
-        if (!stored?.asset_id) throw new Error("Could not store external 3MF geometry in the private slicer workspace.");
-        const assetId=String(stored.asset_id);
-        const plateId="plate-1";
-        const instance=newPlateInstance(assetId, 0, selectedSpoolHex);
-        setOpenedCuraProject(null);
-        openedCuraDraft.current = null;
-        setCuraModelTools({});
-        setCuraAutoSupports({});
-        setCuraAdaptiveLayers({});
-        setCuraSpiralVase({});
-        setCuraSupportStructure({});
-        setCuraSupportPlacement({});
-        setCuraIroning({});
-        setCuraSeamPosition({});
-        setCuraSparseInfillPattern({});
-        setCuraExterior({});
-        setCuraProcess({});
-        setCuraAdhesion({});
-        setCuraSwatchAssignments({});
-        setCuraTowers({});
-        setCuraStandby({});
-        setProjectPlates([{id:plateId,name:"Plate 1",objects:[instance],volumes:[]}]);
-        setActivePlateId(plateId);
-        setPlateValidation(null);
-        setPlateLocalAssets(current=>[...current,{
-          id:assetId,category:"mesh",name:converted.file.name,
-          filename:converted.file.name,url:URL.createObjectURL(converted.file),
-          localOnly:true,
-        }]);
-        update("input_asset_id",assetId);
-        manuallyColouredModels.current=new Set();
-        setProjectName(file.name.replace(/\.3mf$/i,"")||"Imported project");
-        setEditorOpen(true);
-        setNotice("Opened external 3MF as editable plate geometry ("+
-          converted.meshes+" mesh"+(converted.meshes===1?"":"es")+"). "+
-          "Native manufacturer settings, painting and separate part editing were not restored; "+
-          "review your selected MakerVault profiles before slicing."+
-          (converted.exceedsPackagedSliceLimit?" The model exceeds the packaged slicing triangle limit.":""));
+      const result=await apiFetch("/api/printing/slicer/projects/import/",{
+        method:"POST",body:data,
+      });
+      if (result.external_import_token) {
+        setExternalError("");
+        setExternalPreview({file, report: result.external_project, token: result.external_import_token});
         return;
       }
+      setExternalReport(null);
       // Imported project volumes are canonical plate-level records, not STL
       // children. Migrate legacy inline world regions without losing them.
       setProjectPlates(result.plates.map(canonicalPlate));
@@ -474,6 +432,133 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     }catch(err){setError(err.message||"Could not import project 3MF.");}
     finally{setBusy(false);}
   };
+  async function commitExternalProject() {
+    if (!externalPreview || busy || !canPrepare) return;
+    const {file, token} = externalPreview;
+    setBusy(true); setExternalError("");
+    try {
+      const data = new FormData();
+      data.append("file", file);
+      data.append("external_import_token", token);
+      const result = await apiFetch("/api/printing/slicer/projects/import/", {method: "POST", body: data});
+      setProjectPlates(result.plates.map(canonicalPlate));
+      setActivePlateId(result.active_plate_id);
+      setPlateValidation(null);
+      refreshPlateValidation(epoch => epoch + 1);
+      setPlateLocalAssets(current => [...current, ...result.files]);
+      manuallyColouredModels.current = new Set(result.plates.flatMap(plate => plate.objects.map(row => row.instance_id)));
+      setForm(current => ({...current, input_asset_id: result.plates[0].objects[0].asset_id}));
+      setProjectName(result.external_project.project_name);
+      setProcessOverrides({});
+      setFlushSettings(null);
+      setSlotFilamentProfiles([]);
+      setPrusaNativeTools(null);
+      openedCuraDraft.current = null;
+      setOpenedCuraProject(null);
+      setCuraModelTools({}); setCuraSwatchAssignments({});
+      setCuraAutoSupports({}); setCuraAdaptiveLayers({}); setCuraSpiralVase({});
+      setCuraSupportStructure({}); setCuraSupportPlacement({});
+      setCuraIroning({}); setCuraSeamPosition({}); setCuraSparseInfillPattern({});
+      setCuraExterior({}); setCuraProcess({}); setCuraAdhesion({});
+      setCuraTowers({}); setCuraStandby({});
+      setExternalReport(result.external_project);
+      setExternalPreview(null);
+      setEditorOpen(true);
+      setError("");
+      setNotice("3MF imported. Review the imported settings and match the printer and filaments before slicing.");
+    } catch (err) {
+      setExternalError(err.message || "Could not import project 3MF.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function assignExternalMaterialSlots(selections) {
+    if (!externalReport || busy || !canPrepare || !selectedPrinter) return;
+    setExternalError("");
+    const slotById = new Map((selectedPrinter.slots || []).filter(slot =>
+      slot.is_loaded && Number.isInteger(Number(slot.slot_index)) && slot.slot_index != null &&
+      Number(slot.slot_index) >= 0 && Number(slot.slot_index) <= 63
+    ).map(slot => [String(slot.id), slot]));
+    const assignment = new Map();
+    const selected = Object.values(selections).filter(Boolean);
+    if (new Set(selected).size !== selected.length || selected.some(id => !slotById.has(id))) {
+      setExternalError("Choose a different currently loaded slot for each source filament.");
+      return;
+    }
+    for (const plate of externalReport.plates) for (const row of plate.objects) {
+      const slot = slotById.get(selections[row.material]);
+      if (slot && row.instance_id) assignment.set(row.instance_id, {
+        printer_id: String(selectedPrinter.id), slot_id: String(slot.id), slot_index: Number(slot.slot_index),
+      });
+    }
+    const count = projectPlates.flatMap(plate => plate.objects).filter(row => assignment.has(row.instance_id)).length;
+    if (!count) {
+      setExternalError("No matching imported models remain on the plates.");
+      return;
+    }
+    setProjectPlates(current => current.map(plate => ({...plate, objects: plate.objects.map(row =>
+      assignment.has(row.instance_id) ? {...row, material_slot: assignment.get(row.instance_id)} : row)})));
+    setPlateValidation(null);
+    refreshPlateValidation(epoch => epoch + 1);
+    setExternalReviewOpen(false);
+    setNotice("Mapped " + count + " imported models to loaded slots. Review filament profiles before slicing.");
+  }
+
+  async function applyExternalProcessSettings() {
+    if (!externalReport || busy || !canPrepare) return;
+    setExternalError("");
+    setBusy(true);
+    try {
+      const proposed = externalReport.controls;
+      if (form.engine === "cura") {
+        if (!curaRecipe?.nozzle || curaRecipe.nozzle.plain_only || !curaRecipe.bed?.object_walls ||
+            (curaRecipe.bed.tools ?? 1) !== 1 || flushSettings || projectPlates.some(plate =>
+              !curaPlateAdmission(hydratePlateObjects(plate), plate.volumes || [], curaTowers[plate.id], plate.id).adaptiveAvailable))
+          throw new Error("Choose compatible signed Cura profiles and a nozzle for the imported plates before applying settings.");
+        const compatible = curaPlateProcess(proposed);
+        if (!Object.keys(compatible).length) throw new Error("None of the source settings fit the selected Cura controls.");
+        setCuraProcess(current => ({...current, ...Object.fromEntries(projectPlates.map(plate =>
+          [plate.id, {...current[plate.id], ...compatible}]))}));
+        setNotice(Object.keys(compatible).length + " imported Cura print settings applied to the project plates.");
+      } else {
+        if (!form.process_profile_id || !forKind("process").some(row => row.id === form.process_profile_id))
+          throw new Error("Choose an installed process profile for the current engine first.");
+        const profileId = form.process_profile_id;
+        const native = await apiFetch("/api/printing/slicer/profiles/" + profileId + "/settings/");
+        if (native.profile_id !== profileId || native.engine !== form.engine)
+          throw new Error("The selected process profile changed. Check it and try again.");
+        const compatible = Object.fromEntries(Object.entries(proposed).filter(([key, value]) => {
+          const field = native.fields?.[key];
+          return field && Number.isFinite(value) && value >= field.minimum && value <= field.maximum && (!field.integer || Number.isInteger(value));
+        }));
+        if (!Object.keys(compatible).length) throw new Error("None of the source settings are supported by this profile.");
+        if (["crealityprint", "bambustudio"].includes(form.engine)) {
+          // These engine paths use native profiles, not session overrides.
+          // Derive a new candidate from the selected native preset, never
+          // from printer/material commands embedded in the imported archive.
+          const name = externalReport.project_name + " · 3MF print settings " + new Date().toISOString().slice(11, 23).replaceAll(":", "-");
+          const saved = await apiFetch("/api/printing/slicer/profiles/" + profileId + "/save-process/", {
+            method: "POST", body: {name, settings: compatible},
+          });
+          setProfiles(current => [saved.profile, ...current]);
+          manuallyChosenProfiles.current.add("process");
+          setForm(current => ({...current, process_profile_id: saved.profile.id, process_preset: saved.profile.name}));
+          setProcessOverrides({});
+        } else {
+          setProcessOverrides(current => ({...current, ...compatible}));
+        }
+        setNotice(Object.keys(compatible).length + " compatible print settings applied." +
+          (Object.keys(compatible).length < Object.keys(proposed).length ? " Other source settings were not applied." : ""));
+      }
+      setExternalReviewOpen(false);
+    } catch (err) {
+      setExternalError(err.message || "Could not apply the imported print settings.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const [processOverrides, setProcessOverrides] = useState({});
   // Keep temporary STL filenames and preview URLs when switching between
   // the setup plate and the interactive editor.
@@ -599,6 +684,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     setProjectPlates([{id:"plate-1",name:"Plate 1",objects:[],volumes:[]}]);
     setActivePlateId("plate-1");
     setProjectName("MakerVault project");
+    setExternalReport(null);
     setForm(current => ({ ...current, input_asset_id: "" }));
     setProcessOverrides({});
     setFlushSettings(null);
@@ -1134,6 +1220,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
   }
 
   async function loadSavedDraft(job) {
+    setExternalReport(null);
     if (!job) return;
     setShowDrafts(false);
     if (!["draft", "failed", "cancelled", "stale"].includes(job.status)) {
@@ -2635,11 +2722,12 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     }
   }
 
-  async function openOfficialSearch(kind = materialHint ? "filament" : form.printer_id ? "printer" : "process") {
+  async function openOfficialSearch(kind = materialHint ? "filament" : form.printer_id ? "printer" : "process", projectHint = "") {
     // All Prusa native printer, filament and process presets are discoverable.
     // Preserve the requested type instead of silently reopening printer search.
     setImportKind(kind);
-    setOfficialManualModel(defaultOfficialModelFilter(kind, form.engine === "cura" ? null : selectedPrinter));
+    setOfficialManualModel(projectHint ? "" : defaultOfficialModelFilter(kind, form.engine === "cura" ? null : selectedPrinter));
+    setOfficialQuery(projectHint.slice(0, 80));
     setOfficialVendor("");
     // Open immediately: network catalogue/status discovery must never make the
     // profile-search button appear inert on a slow or unreachable installer.
@@ -2692,7 +2780,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     setOfficialSourceInfo(null);
     setOfficialError("");
     loadOfficialVendors(targetVersion, kind);
-    setOfficialQuery("");
+    setOfficialQuery(projectHint.slice(0, 80));
     setOfficialResults(null); // Never carry results into another engine/vendor catalogue.
     setOfficialImportNotice("");
     setOfficialImportTarget("");
@@ -2811,13 +2899,15 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         {editorOpen && <button type="button"
           disabled={busy||loading||!canPrepare||!projectPlates.some(plate=>plate.objects.length)}
           onClick={()=>openProjectNameDialog("project")}>Save project (.3mf)</button>}
-        {editorOpen && <button type="button" disabled={busy||loading||!canPrepare}
-          onClick={()=>projectFileRef.current?.click()}>Open project (.3mf)</button>}
-        {editorOpen && <input ref={projectFileRef} className="slicerProjectHiddenInput" type="file" accept={printFileAccept(".3mf")}
-          aria-label="Choose MakerVault project 3MF" onChange={event=>{
+        <button type="button" disabled={busy||loading||!canPrepare}
+          onClick={()=>projectFileRef.current?.click()}>Open project (.3mf)</button>
+        {externalReport && <button type="button" disabled={busy||loading}
+          onClick={() => {setExternalError(""); setExternalReviewOpen(true);}}>Imported 3MF settings</button>}
+        <input ref={projectFileRef} className="slicerProjectHiddenInput" type="file" accept={printFileAccept(".3mf")}
+          aria-label="Choose project 3MF" onChange={event=>{
             const file=event.target.files?.[0];event.target.value="";
             if(file)importProjectFile(file);
-          }}/>}
+          }}/>
         <button type="button" disabled={busy||loading||!canPrepare}
           onClick={resetSlicerWorkspace}>New project / Reset slicer</button>
         <button type="button" onClick={onBack}>← Printing overview</button>
@@ -3828,6 +3918,9 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
                 ) : (
                   <p><strong>Why no setting is shown:</strong> This saved failure contains only the error category, not OrcaSlicer's rejected setting names. Updating MakerVault cannot recover details that were never saved with the job. Open this configuration and start a new slice using the updated worker to capture any setting names OrcaSlicer reports. Do not change retraction values by guesswork.</p>
                 )}
+              </> : job.engine === "anycubicslicernext" && /has not passed native qualification/.test(job.message || "") ? <>
+                <p><strong>Confirmed:</strong> MakerVault stopped this job before running Anycubic. The active executable or a requested project feature does not have matching native 3MF test evidence.</p>
+                <p><strong>Next step:</strong> Check the active installation and its native 3MF qualification in Engine Manager. Re-importing the Kobra X presets won’t fix a missing engine qualification.</p>
               </> : /239|compatib|native machine identity/i.test(job.message || "") ? <>
                 <p>The native printer and process identities may not match. The exit code alone cannot establish the exact cause.</p>
                 <p><strong>Next steps:</strong> Select the matching official printer and process profiles, or a compatible self-contained custom printer profile with unchanged machine geometry and nozzle.</p>
@@ -3870,6 +3963,19 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       </div> : <p>No {savedJobFilter === "all" ? "slicing entries" : savedJobFilter} found.</p>}
       </>}
     </Modal>}
+    {(externalPreview || (externalReport && externalReviewOpen)) && <SlicerExternalProjectReview
+      report={externalPreview?.report || externalReport} preview={!!externalPreview} busy={busy} error={externalError}
+      replace={projectPlates.some(plate => plate.objects.length || plate.volumes?.length)}
+      onClose={() => {setExternalPreview(null); setExternalReviewOpen(false); setExternalError("");}}
+      onImport={commitExternalProject}
+      onSearch={(kind, name) => {setExternalReviewOpen(false); void openOfficialSearch(kind, name);}}
+      onApply={Object.keys(externalReport?.controls || {}).length ? applyExternalProcessSettings : null}
+      materialSlots={(selectedPrinter?.slots || []).filter(slot => slot.is_loaded && slot.slot_index != null &&
+        Number.isInteger(Number(slot.slot_index)) && Number(slot.slot_index) >= 0 && Number(slot.slot_index) <= 63)
+        .map(slot => ({id: String(slot.id), label: "Slot " + (Number(slot.slot_index) + 1) + " · " +
+          (slot.product_name || slot.material || "Loaded filament")}))}
+      onAssign={assignExternalMaterialSlots}
+      profileCopy={["crealityprint", "bambustudio"].includes(form.engine)}/>}
     {projectNameAction && <Modal title={projectNameAction==="project"?"Save project (.3mf)":"Export Project (.3mf)"}
       subtitle="Name your complete MakerVault project. All build plates and saved model settings will be included."
       onClose={()=>setProjectNameAction(null)}>

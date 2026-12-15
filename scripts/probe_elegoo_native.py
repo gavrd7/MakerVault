@@ -170,6 +170,8 @@ def main():
                         help="Qualify actual CC2 MMS two-tool G-code from MakerVault native 3MF")
     parser.add_argument("--four-tool-plate", action="store_true",
                         help="Qualify four independent CC2 CANVAS material slots with four source-local model regions")
+    parser.add_argument("--three-tool-four-part-plate", action="store_true",
+                        help="Qualify four CC2 CANVAS parts where the last two share one material")
     parser.add_argument("--distinct-canvas-filaments", action="store_true",
                         help="Test two genuinely different official ECC2 native material profiles")
     parser.add_argument("--probe-canvas-tower", action="store_true",
@@ -189,22 +191,26 @@ def main():
     parser.add_argument("--evidence-file", type=Path,
                         help="Write bounded offline G-code audit evidence to a JSON file")
     args = parser.parse_args()
+    four_parts = args.four_tool_plate or args.three_tool_four_part_plate
+    canvas_plate = args.two_tool_plate or four_parts
+    tool_indices = ([0, 1, 2, 2] if args.three_tool_four_part_plate else
+                    [0, 1, 2, 3] if args.four_tool_plate else [0, 1])
     if args.distinct_canvas_filaments and not (args.seed_native_vectors and args.two_tool_plate):
         parser.error("Distinct CANVAS filament qualification requires production vector preparation")
     if (args.probe_canvas_tower or args.probe_canvas_flush or args.probe_canvas_flush_multiplier) and not (args.seed_native_vectors and args.two_tool_plate):
         parser.error("Native CANVAS tower/flush research needs the production two-tool vectors")
-    if args.four_tool_plate and (args.two_tool_plate or args.distinct_canvas_filaments or
+    if four_parts and (args.two_tool_plate or args.distinct_canvas_filaments or
                                  args.probe_canvas_tower or args.probe_canvas_flush or
                                  args.probe_canvas_flush_multiplier):
-        parser.error("Four-tool acceptance is separate from two-tool purge experiments")
-    if args.four_tool_plate and not args.seed_native_vectors:
-        parser.error("Four-tool CANVAS acceptance requires explicit native material vectors")
-    if args.seed_native_vectors and not (args.two_tool_plate or args.four_tool_plate):
+        parser.error("Four-part acceptance is separate from two-tool purge experiments")
+    if four_parts and not args.seed_native_vectors:
+        parser.error("Four-part CANVAS acceptance requires explicit native material vectors")
+    if args.seed_native_vectors and not canvas_plate:
         parser.error("Native material vector experiment requires a CANVAS multi-tool plate")
     if args.reverse_object_settings and not args.multi_object:
         parser.error("Reverse settings require the native two-object project")
     if sum(bool(v) for v in (args.variable_layers, args.multi_object, args.two_tool_plate,
-                             args.four_tool_plate)) > 1:
+                             args.four_tool_plate, args.three_tool_four_part_plate)) > 1:
         parser.error("Select only one specialised native 3MF acceptance fixture")
     from slicer_worker.orca_runner import run_orca
     from scripts.probe_snapmaker_native import verify_gcode
@@ -249,7 +255,7 @@ def main():
             rows, bed_width=220, bed_depth=220, native_tool_indices=[0, 1])
         validate_worker_3mf(input_blob, native_tool_count=2)
         model_format = "3mf"
-    if args.four_tool_plate:
+    if four_parts:
         from core.slicer_plate_3mf import build_plate_3mf
         from slicer_worker.three_mf_validation import validate_worker_3mf
         from scripts.build_slicer_multimodel_fixture import cube_fixture_stl
@@ -262,8 +268,8 @@ def main():
             for i, x in enumerate((-60, -20, 20, 60))
         ]
         input_blob = build_plate_3mf(
-            rows, bed_width=220, bed_depth=220, native_tool_indices=[0, 1, 2, 3])
-        validate_worker_3mf(input_blob, native_tool_count=4)
+            rows, bed_width=220, bed_depth=220, native_tool_indices=tool_indices)
+        validate_worker_3mf(input_blob, native_tool_count=len(set(tool_indices)))
         model_format = "3mf"
     if args.variable_layers:
         from core.slicer_plate_3mf import build_plate_3mf
@@ -281,13 +287,13 @@ def main():
         validate_worker_3mf(input_blob)
         model_format = "3mf"
     profiles = native_profiles(args.profiles, args.printer, args.vendor)
-    if (args.two_tool_plate or args.four_tool_plate) and (
+    if canvas_plate and (
         args.vendor != "Elegoo" or args.printer != "cc2"
         or str(profiles["printer"].get("support_mms")) != "1"
         or "M6211" not in str(profiles["printer"].get("change_filament_gcode", ""))
     ):
         raise ValueError("CANVAS multi-tool acceptance requires original native CC2 MMS machine capability")
-    canvas_tools = 4 if args.four_tool_plate else 2
+    canvas_tools = len(set(tool_indices))
     selected_canvas_filaments = [profiles["filament"] for _ in range(canvas_tools)]
     if args.distinct_canvas_filaments:
         manifest = json.loads((args.profiles / "Elegoo.json").read_text(encoding="utf-8-sig"))
@@ -341,7 +347,7 @@ def main():
             "process_profile": packed(json.dumps(profiles["process"]).encode()),
             **({"filament_profiles": [
                 packed(json.dumps(material).encode()) for material in selected_canvas_filaments
-            ]} if (args.two_tool_plate or args.four_tool_plate) else {}),
+            ]} if canvas_plate else {}),
         }
         decoded = _decode_payload(payload)
         if decoded["model"] != input_blob or any(
@@ -354,7 +360,7 @@ def main():
         (workdir / ("input." + model_format)).write_bytes(input_blob)
         for kind, profile in profiles.items():
             (workdir / (kind + ".json")).write_text(json.dumps(profile), encoding="utf-8")
-        if args.two_tool_plate or args.four_tool_plate:
+        if canvas_plate:
             # The official machine is unchanged. Reusing a single native
             # filament preset isolates native logical tool behavior without
             # claiming that two different physical materials were validated.
@@ -362,7 +368,7 @@ def main():
                 (workdir / f"filament-{i}.json").write_text(json.dumps(material), encoding="utf-8")
         result = run_orca(runtime, workdir, timeout_seconds=180)
         proof = verify_gcode(Path(result["gcode_path"]).parent)
-        if args.two_tool_plate or args.four_tool_plate:
+        if canvas_plate:
             from slicer_worker.material_gcode_audit import (
                 expected_native_tools, verify_multi_material_output,
                 verify_two_object_tool_regions)
@@ -376,9 +382,10 @@ def main():
                     raw, left_tool=0, right_tool=1)
             else:
                 from core.slicer_elegoo_material_audit import audit_elegoo_canvas_plate
-                proof["native_cc2_four_material_regions"] = audit_elegoo_canvas_plate(
-                    raw, rows, list(range(4)), bed_width=220, bed_depth=220)
-                proof["four_colour_native_model_deposition_verified"] = True
+                label = "three" if args.three_tool_four_part_plate else "four"
+                proof[f"native_cc2_{label}_material_regions"] = audit_elegoo_canvas_plate(
+                    raw, rows, tool_indices, bed_width=220, bed_depth=220)
+                proof[f"{label}_colour_native_model_deposition_verified"] = True
             proof["native_cc2_m6211_present"] = b"M6211 T" in raw
             proof["distinct_native_filaments"] = args.distinct_canvas_filaments
             if not proof["native_cc2_m6211_present"]:
@@ -465,7 +472,7 @@ def main():
             if args.seed_native_vectors:
                 from core.slicer_elegoo_material_audit import audit_elegoo_canvas_plate
                 proof["production_canvas_model_regions"] = audit_elegoo_canvas_plate(
-                    raw, rows, list(range(canvas_tools)), bed_width=220, bed_depth=220)
+                    raw, rows, tool_indices, bed_width=220, bed_depth=220)
         if args.variable_layers:
             from core.slicer_variable_layers import audit_native_positive_e_variable_layers
             bands = [{"from_mm": 2, "to_mm": 8, "layer_mm": 0.12},

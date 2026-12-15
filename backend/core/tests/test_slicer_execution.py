@@ -1,8 +1,46 @@
 """Execution admission must fail closed for mismatched or unverified worker images."""
+import json
+import types
 from unittest.mock import patch
 from django.test import SimpleTestCase
 
-from core.slicer_execution import verified_installation, _single_unmodified_stl, _validate_plate_execution, SlicerExecutionError
+from core.slicer_execution import (
+    verified_installation, _single_unmodified_stl, _validate_plate_execution,
+    _apply_orca_prime_tower_position, SlicerExecutionError,
+)
+
+
+class AnycubicPrimeTowerPositionTests(SimpleTestCase):
+    printer = types.SimpleNamespace(engine="anycubicslicernext", kind="printer")
+    process = b'{"enable_prime_tower":"1","prime_tower_width":"35"}'
+    area = ["0x0", "260x0", "260x260", "0x260"]
+
+    @patch("core.slicer_bed_dimensions.resolved_native_profile")
+    def test_kobra_x_uses_native_bed_for_both_reviewed_anchors(self, resolved):
+        resolved.return_value = json.dumps({"printable_area": self.area,
+                                             "bed_exclude_area": []}).encode()
+        for x, y in [(30, 30), (220, 205)]:
+            with self.subTest(x=x, y=y):
+                result = json.loads(_apply_orca_prime_tower_position(
+                    self.process, {"x": x, "y": y}, self.printer,
+                ))
+                self.assertEqual(result["wipe_tower_x"], [str(x)])
+                self.assertEqual(result["wipe_tower_y"], [str(y)])
+                self.assertEqual(result["enable_prime_tower"], "1")
+
+    @patch("core.slicer_bed_dimensions.resolved_native_profile")
+    def test_kobra_x_keeps_bounds_and_exclusions_fail_closed(self, resolved):
+        for area, exclusion, anchor in [
+            (self.area, [], {"x": 226, "y": 30}),
+            (self.area, [], {"x": 30, "y": 260}),
+            (self.area, ["0x0", "10x0", "10x10", "0x10"], {"x": 30, "y": 30}),
+            (["10x0", "260x0", "260x260", "10x260"], [], {"x": 30, "y": 30}),
+        ]:
+            with self.subTest(area=area, exclusion=exclusion, anchor=anchor):
+                resolved.return_value = json.dumps({"printable_area": area,
+                                                     "bed_exclude_area": exclusion}).encode()
+                with self.assertRaisesRegex(SlicerExecutionError, "Invalid prime tower position"):
+                    _apply_orca_prime_tower_position(self.process, anchor, self.printer)
 
 
 class IntendedMaterialSafetyTests(SimpleTestCase):

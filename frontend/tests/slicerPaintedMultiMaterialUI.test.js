@@ -47,3 +47,16 @@ test("profiled loaded bays are not mistaken for an assigned model base", () => {
   assert.match(workspace, /The server derives the main filament profile/);
   assert.doesNotMatch(workspace, /baseProfileMismatch/);
 });
+
+test("plate placement feedback does not claim engine readiness", () => {
+  const editor = read("SlicerPlateEditor.jsx");
+  assert.match(editor, /No model placement conflicts detected/);
+  assert.doesNotMatch(editor, /Plate ready to save as a draft or slice/);
+});
+
+test("Elegoo explains the part and slot counts using the same gate as slicing", () => {
+  assert.match(workspace, /const elegooCanvasSlotCountSupported = \(\s*\[2, 4\]\.includes\(requiredMultiSlots\.length\) &&\s*objects\.length === requiredMultiSlots\.length/);
+  assert.match(workspace, /objects\.length === 4 && requiredMultiSlots\.length === 3/);
+  assert.match(workspace, /nativeMultiMaterialBaseReady && elegooCanvasSlotCountSupported/);
+  assert.match(workspace, /!elegooCanvasSlotCountSupported\s*\? `This plate has \$\{objects\.length\} parts and uses \$\{requiredMultiSlots\.length\} distinct filament slots/);
+});

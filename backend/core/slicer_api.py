@@ -12,6 +12,7 @@ from pathlib import Path
 from decimal import Decimal, InvalidOperation
 
 from django.contrib.auth.decorators import login_required
+from django.core import signing
 from django.http import JsonResponse, HttpResponse
 from django.urls import reverse
 from django.db import IntegrityError, transaction
@@ -849,10 +850,89 @@ def _cleanup_temporary_job_sources(job):
     return None
 
 
+def _external_project_import(request, uploaded, stream, archive):
+    from .slicer_external_3mf import inspect_external_3mf
+
+    token = request.POST.get("external_import_token")
+    checksum = hashlib.sha256(stream.getbuffer()).hexdigest()
+    identity = {"user": str(request.user.pk), "sha256": checksum}
+    salt = "slicer-external-3mf-import-v1"
+    if token:
+        try:
+            if len(token) > 512 or signing.loads(token, salt=salt, max_age=1200) != identity:
+                raise signing.BadSignature
+        except signing.BadSignature:
+            return _error("The project review has expired or changed. Open the 3MF again.", 409)
+    # ElementTree, vertices and working STL copies are more memory-intensive
+    # than a compressed upload. Bound selected expansion independently.
+    xml_budget = memory_budget(reserve_bytes=128 * 1024 * 1024, expansion_factor=32)
+    xml_budget = min(32 * 1024 * 1024, xml_budget if xml_budget is not None else 12 * 1024 * 1024)
+    report, meshes, total_bytes = inspect_external_3mf(
+        archive, str(uploaded.name)[:-4], source_budget=source_input_budget(upper_cap=input_model_budget()),
+        xml_budget=xml_budget, materialise=bool(token),
+    )
+    if not token:
+        response = JsonResponse({"external_project": report, "external_import_token": signing.dumps(identity, salt=salt)})
+        response["Cache-Control"] = "private, no-store"
+        return response
+
+    created = {}
+    try:
+        with transaction.atomic():
+            ensure_storage_capacity(request.user, total_bytes)
+            for digest, (label, raw) in meshes.items():
+                name = label + ".stl"
+                asset = FileAsset(owner=request.user, category="mesh", name=name, sha256=digest,
+                                  metadata={"extension": ".stl", "original_name": name,
+                                            "size_bytes": len(raw), "slicer_temporary": True,
+                                            "uploaded_from": "slicer-external-project"})
+                created[digest] = asset
+                asset.file.save(name, ContentFile(raw), save=False)
+                asset.full_clean()
+                asset.save()
+            plates = []
+            assemblies = {}
+            for plate in report["plates"]:
+                rows = []
+                for model in plate["objects"]:
+                    row = {
+                        "instance_id": str(uuid.uuid4()),
+                        "asset_id": str(created[model["source"]].pk),
+                        "x_mm": model["x_mm"], "y_mm": model["y_mm"], "z_mm": model["z_mm"],
+                        "rotation_deg": 0, "scale_percent": 100,
+                        "color": model["colour"] or "#58b5e4",
+                    }
+                    model["instance_id"] = row["instance_id"]
+                    if model["colour"]:
+                        row["display_color_override"] = model["colour"]
+                    if "colour_paint" in model:
+                        row["colour_paint"] = model.pop("colour_paint")
+                    group = model["assembly"]
+                    if group is not None:
+                        row["assembly_id"] = assemblies.setdefault(group, "assembly:" + uuid.uuid4().hex)
+                    rows.append(row)
+                checked = _draft_plate_settings(request.user, created[plate["objects"][0]["source"]],
+                                                {"plate_label": plate["name"], "plate_objects": rows})
+                plates.append({"id": plate["id"], "name": plate["name"],
+                               "objects": checked["plate_objects"], "volumes": []})
+    except Exception:
+        # Database rows roll back; storage backends don't share that transaction.
+        for asset in created.values():
+            if asset.file and getattr(asset.file, "_committed", False):
+                asset.file.delete(save=False)
+        raise
+    files = [{"id": str(asset.pk), "name": asset.name, "filename": asset.name,
+              "category": "mesh", "url": asset.file.url} for asset in created.values()]
+    response = JsonResponse({"plates": plates, "active_plate_id": plates[0]["id"], "files": files,
+                             "external_project": report}, status=201)
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
 @login_required
 @require_http_methods(["POST"])
 def import_project_3mf(request):
-    """Restore an exported MakerVault 3MF into owner-private temporary STLs."""
+    """Restore a MakerVault export or review and import an external 3MF."""
     from .slicer_cura_project import portable_colours, project_bed_size, project_recipe
 
     if not request.user.has_perm("core.add_fileasset"):
@@ -871,16 +951,10 @@ def import_project_3mf(request):
                     > max(project_archive_budget(), input_model_budget()) * 4 or
                     any(info.flag_bits & 1 for info in infos)):
                 raise ValueError("Project archive exceeds safe limits.")
-            # Foreign slicer 3MF projects have printable geometry but no
-            # MakerVault manifest. Return a specific code for the existing
-            # geometry-only importer, never trust vendor printer settings.
             if "Metadata/makervault-project.json" not in archive.namelist():
-                if "3D/3dmodel.model" not in archive.namelist():
-                    raise ValueError("No supported 3MF printable model was found.")
-                return JsonResponse({
-                    "error": "This 3MF is an external slicer project. Its geometry can be opened, but native project settings cannot be restored.",
-                    "code": "external_3mf_project",
-                }, status=422)
+                return _external_project_import(request, uploaded, stream, archive)
+            if request.POST.get("external_import_token"):
+                return _error("Choose the same external 3MF that was reviewed.", 409)
             manifest_info = archive.getinfo("Metadata/makervault-project.json")
             if manifest_info.file_size > 131072:
                 raise ValueError("Project metadata is too large.")
@@ -1061,7 +1135,7 @@ def import_project_3mf(request):
                 asset.delete()
             raise
     except (ValueError, TypeError, KeyError, zipfile.BadZipFile, UnicodeError,
-            OSError, MeshInspectionError, ValidationError) as exc:
+            OSError, MeshInspectionError, ValidationError, zlib.error, NotImplementedError) as exc:
         return _error("Could not restore project: " + str(exc), 422)
     except StorageQuotaExceeded:
         return _error("Not enough private storage to import this project.", 413)
@@ -2569,6 +2643,29 @@ def profile_plate(request, profile_id):
             )
         except (SnapmakerMappingError, SlicerProfileError, ValueError, OSError):
             geometry["native_tool_topology"] = {"status": "unavailable"}
+    if profile.engine == "elegooslicer":
+        from .slicer_elegoo_adapter import native_canvas_topology
+        from .slicer_elegoo_official_profiles import unavailable_elegoo_machine_reason
+        geometry["native_tool_topology"] = {
+            "status": "unavailable",
+            "reason": "The selected Elegoo printer preset has no verified CANVAS material route.",
+        }
+        if profile.engine_version == "1.5.3.5":
+            try:
+                native = resolved_native_profile(profile)
+                machine = json.loads(native)
+                name = machine.get("name")
+                reason = unavailable_elegoo_machine_reason(name, profile.engine_version)
+                if reason and machine.get("retraction_distances_when_cut") in ("30", ["30"]):
+                    geometry["native_tool_topology"].update(
+                        reason=reason, native_runtime_unavailable=True)
+                elif name == "Elegoo Centauri Carbon 2 0.4 nozzle":
+                    geometry["native_tool_topology"] = {
+                        "topology": native_canvas_topology(native),
+                        "qualified_plain_canvas_plate": True,
+                    }
+            except (SlicerProfileError, ValueError, OSError, TypeError, AttributeError):
+                pass
     if official_artwork_source(profile):
         geometry["artwork_url"] = reverse(
             "api-slicer-profile-artwork", kwargs={"profile_id": profile.pk}
