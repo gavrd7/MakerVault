@@ -49,12 +49,16 @@ try {
     let blockedWorkers = 0;
     let sliceRequests = 0;
     let cleanupRequests = 0;
+    let oldHistoryResponse = null;
     let history = failedCleanupOnly ? [
-      {...job, id:"shown-failed", status:"failed"},
+      {...job, id:"shown-failed", status:"failed", input_asset:{...job.input_asset,name:"failed-visible.stl"}},
       job,
       {...job, id:"kept-completed", status:"completed"},
-      ...Array.from({length:98}, (_, i) => ({...job, id:"older-draft-"+i})),
+      {...job, id:"kept-stale", status:"stale", input_asset:{...job.input_asset,name:"stale-history.stl"}},
+      {...job, id:"removed-history", status:"stale", removed_gcode_history:true},
+      ...Array.from({length:96}, (_, i) => ({...job, id:"older-draft-"+i})),
       {...job, id:"hidden-failed", status:"failed"},
+      {...job, id:"hidden-removed-history", status:"stale", removed_gcode_history:true},
     ] : [job];
     const waitForApproval = new Promise(resolve => { releaseUpload = resolve; });
     try {
@@ -92,14 +96,19 @@ try {
             return route.fulfill({ status: 201, json: {job:{...job,id:"new-slice"}} });
           }
           assert.equal(route.request().method(), "GET");
-          return route.fulfill({ json: { jobs: history.slice(0,100), can_delete:failedCleanupOnly } });
+          const listed = oldHistoryResponse || history;
+          oldHistoryResponse = null;
+          return route.fulfill({ json: { jobs: listed.slice(0,100), can_delete:failedCleanupOnly } });
         }
         if (failedCleanupOnly && url.pathname === "/api/printing/slicer/jobs/bulk-delete/") {
           assert.equal(route.request().method(), "POST");
-          assert.deepEqual(route.request().postDataJSON(), {mode:"failed",ids:null});
+          const mode = cleanupRequests < 2 ? "failed" : "removed_gcode_history";
+          assert.deepEqual(route.request().postDataJSON(), {mode,ids:null});
           cleanupRequests++;
-          const deleted_ids = history.filter(row => row.status === "failed").map(row => row.id);
-          history = history.filter(row => row.status !== "failed");
+          if (cleanupRequests === 1) oldHistoryResponse = history;
+          const matching = row => mode === "failed" ? row.status === "failed" : row.removed_gcode_history === true;
+          const deleted_ids = history.filter(matching).map(row => row.id);
+          history = history.filter(row => !matching(row));
           return route.fulfill({json:{deleted:deleted_ids.length,deleted_ids,files_preserved:true}});
         }
         if (topSliceOnly && url.pathname === "/api/printing/slicer/jobs/new-slice/start/") {
@@ -136,13 +145,13 @@ try {
         const saved = page.getByRole("dialog",{name:"Saved slicing drafts",exact:true});
         const toolbar = saved.locator(".slicerSavedJobToolbar");
         const controls = toolbar.getByRole("button");
-        assert.equal(await controls.count(),6);
+        assert.equal(await controls.count(),7);
         const boxes = await controls.evaluateAll(nodes => nodes.map(node => {
           const {x,y,right,bottom} = node.getBoundingClientRect(); return {x,y,right,bottom};
         }));
         assert.ok(boxes.every(box => box.x >= 0 && box.right <= width && box.bottom > box.y),
           "all removal controls fit without horizontal overflow");
-        assert.equal(new Set(boxes.map(box=>Math.round(box.y))).size,width>700?1:3);
+        assert.equal(new Set(boxes.map(box=>Math.round(box.y))).size,width>700?1:4);
         const failed = saved.getByRole("button",{name:"Remove failed slices",exact:true});
         const cancel = page.waitForEvent("dialog").then(async dlg => {
           assert.match(dlg.message(), /ALL failed slicing entries \(including older entries\)/);
@@ -158,7 +167,26 @@ try {
         assert.equal(cleanupRequests,1);
         assert.equal(history.some(row=>row.status==="failed"),false);
         assert.equal(history.some(row=>row.status==="completed"),true);
-        assert.equal(history.length,100);
+        assert.equal(history.length,101);
+        await saved.getByText("stale-history.stl · Workbench test printer").waitFor();
+        assert.equal(await saved.getByText("failed-visible.stl · Workbench test printer").count(),0,
+          "a stale list response cannot restore a server-confirmed deleted job");
+        const again = page.waitForEvent("dialog").then(dlg => dlg.accept());
+        await failed.click();
+        await again;
+        await saved.getByText(/No failed entries matched in your full slicing history/).waitFor();
+        assert.equal(cleanupRequests,2);
+        const clearHistory = saved.getByRole("button",{name:"Clear removed G-code history",exact:true});
+        const clear = page.waitForEvent("dialog").then(async dlg => {
+          assert.match(dlg.message(), /history entries left by removing unsaved G-code/);
+          await dlg.accept();
+        });
+        await clearHistory.click();
+        await clear;
+        await saved.getByText(/2 slicing entries removed/).waitFor();
+        assert.equal(cleanupRequests,3);
+        assert.equal(history.some(row=>row.removed_gcode_history),false);
+        assert.equal(history.some(row=>row.id==="kept-stale"),true);
         console.log(`${width}px: failed-only bulk cleanup and compact toolbar passed`);
         continue;
       }

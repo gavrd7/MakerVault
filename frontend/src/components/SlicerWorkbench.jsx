@@ -1312,10 +1312,12 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
   useEffect(() => { refresh(); }, []);
 
   const deletableJobStatuses = ["draft", "failed", "cancelled", "stale", "completed"];
+  const isRemovedGcodeHistory = job => job.removed_gcode_history === true;
   const filteredSavedJobs = jobs.filter(job =>
     savedJobFilter === "drafts" ? job.status === "draft" :
     savedJobFilter === "slices" ? job.status === "completed" :
     savedJobFilter === "failed" ? job.status === "failed" :
+    savedJobFilter === "removed_gcode_history" ? isRemovedGcodeHistory(job) :
     savedJobFilter === "other" ? !["draft", "completed"].includes(job.status) : true);
   const filteredSelectableJobs = filteredSavedJobs.filter(job => deletableJobStatuses.includes(job.status));
   const selectedSavedJobCount = selectedSavedJobIds.filter(id =>
@@ -1337,7 +1339,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       awaitingSlicePreviewRef.current = null;
     }
   }, [jobs, showDrafts]);
-  useSlicerJobPolling(jobs, setJobs, result => {
+  useSlicerJobPolling(busy ? [] : jobs, setJobs, result => {
     setWorkerConfigured(result.worker_configured === true);
     setMayCancel(result.can_cancel === true);
     setMayDeleteDraft(result.can_delete === true);
@@ -1374,6 +1376,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     const target = mode === "drafts" ? "ALL saved, unsliced drafts (including older entries)" :
       mode === "slices" ? "ALL completed slicing entries (including older entries)" :
       mode === "failed" ? "ALL failed slicing entries (including older entries)" :
+      mode === "removed_gcode_history" ? "ALL history entries left by removing unsaved G-code (including older entries)" :
       ids.length + " selected slicing entries";
     if (!window.confirm("Permanently remove " + target +
         "? Original models, G-code already added to the library, and private generated G-code files will be preserved. This cannot be undone.")) return;
@@ -1382,15 +1385,26 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       const result = await apiFetch("/api/printing/slicer/jobs/bulk-delete/", {
         method: "POST", body: {mode, ids},
       });
-      if (!Number.isInteger(result?.deleted) || !Array.isArray(result.deleted_ids))
+      if (!Number.isInteger(result?.deleted) || !Array.isArray(result.deleted_ids)
+          || result.deleted_ids.length !== result.deleted || result.files_preserved !== true)
         throw new Error("The server did not confirm bulk deletion.");
-      const next = await apiFetch("/api/printing/slicer/jobs/");
-      setJobs(next.jobs || []);
-      setMayDeleteDraft(next.can_delete === true);
-      setMayCancel(next.can_cancel === true);
+      const removed = new Set(result.deleted_ids);
+      setJobs(current => current.filter(job => !removed.has(job.id)));
       setSelectedSavedJobIds([]);
-      setNotice(result.deleted + " slicing entr" + (result.deleted === 1 ? "y" : "ies") +
-        " removed. Separately stored files were preserved.");
+      const emptyLabels = {drafts: "draft entries", slices: "completed entries", failed: "failed entries",
+        removed_gcode_history: "removed G-code history entries"};
+      setNotice(result.deleted === 0 && emptyLabels[mode]
+        ? "No " + emptyLabels[mode] + " matched in your full slicing history. Other entries were not removed."
+        : result.deleted + " slicing entr" + (result.deleted === 1 ? "y" : "ies") +
+          " removed. Separately stored files were preserved.");
+      try {
+        const next = await apiFetch("/api/printing/slicer/jobs/", {cache: "no-store"});
+        setJobs((next.jobs || []).filter(job => !removed.has(job.id)));
+        setMayDeleteDraft(next.can_delete === true);
+        setMayCancel(next.can_cancel === true);
+      } catch {
+        setError("Deletion was confirmed, but the list could not refresh. Use Refresh entries to update it.");
+      }
     } catch (err) {
       setError(err.message || "Bulk slicing entry removal failed.");
     } finally {
@@ -3831,6 +3845,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
           <button type="button" disabled={busy} onClick={() => bulkRemoveSavedJobs("slices")}>Remove completed slices</button>
           <button type="button" disabled={busy} onClick={() => bulkRemoveSavedJobs("failed")}>Remove failed slices</button>
           <button type="button" disabled={busy} onClick={removeAllUnsavedGcode}>Remove unsaved G-code</button>
+          <button type="button" disabled={busy} onClick={() => bulkRemoveSavedJobs("removed_gcode_history")}>Clear removed G-code history</button>
         </>}
       </div>
       {selectSavedJobs && mayDeleteDraft && <div className="slicerSavedJobSelectionBar" role="group" aria-label="Select saved slicing entries">
@@ -3854,6 +3869,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
             <option value="drafts">Drafts (not sliced)</option>
             <option value="slices">Completed slices</option>
             <option value="failed">Failed slices</option>
+            <option value="removed_gcode_history">Removed G-code history</option>
             <option value="other">Failed / inactive / active</option>
           </select>
         </label>
@@ -3959,7 +3975,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         onClick={() => setVisibleDraftCount(count => count + 15)}>
         Show older entries ({filteredSavedJobs.length - visibleDraftCount} remaining)
       </button>}
-      </div> : <p>No {savedJobFilter === "all" ? "slicing entries" : savedJobFilter} found.</p>}
+      </div> : <p>No {savedJobFilter === "all" ? "slicing entries" : savedJobFilter === "removed_gcode_history" ? "removed G-code history entries" : savedJobFilter} found.</p>}
       </>}
     </Modal>}
     {(externalPreview || (externalReport && externalReviewOpen)) && <SlicerExternalProjectReview

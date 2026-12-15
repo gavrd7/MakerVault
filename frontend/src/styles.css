@@ -2490,7 +2490,7 @@ main,section,article,form,.panel,.pagePanel,.catalogueLayout,.printingPage,.sett
 }
 .slicerSavedJobRow>.cameraSourceIdentity{min-width:0}
 
-/* Six compact history actions fit the existing desktop toolbar; on
+/* Compact history actions fit the existing desktop toolbar; on
    narrower viewports wrap in equal columns without horizontal scrolling. */
 .settingsActions.slicerSavedJobToolbar{
   display:flex;flex-wrap:wrap;gap:8px;
@@ -2548,6 +2548,7 @@ main,section,article,form,.panel,.pagePanel,.catalogueLayout,.printingPage,.sett
     grid-template-columns:repeat(2,minmax(0,1fr));
   }
   .settingsActions.slicerSavedJobToolbar>button{width:100%}
+  .slicerSavedJobToolbar>button:last-child:nth-child(odd){grid-column:1/-1}
   .slicerSavedJobSelectionBar>button{
     flex:1 1 145px;
   }

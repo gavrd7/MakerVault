@@ -18,7 +18,9 @@ from .models import FileAsset, SliceJob
 
 LOG = logging.getLogger(__name__)
 INACTIVE = frozenset({"draft", "failed", "cancelled", "stale", "completed"})
-BULK_JOB_STATUSES = {"drafts": "draft", "slices": "completed", "failed": "failed"}
+REMOVED_GCODE_HISTORY_MESSAGE = "Private unsaved G-code removed; slice history retained."
+BULK_JOB_STATUSES = {"drafts": "draft", "slices": "completed", "failed": "failed",
+                     "removed_gcode_history": "stale"}
 MAX_SELECTED = 200
 MAX_BULK = 5000
 
@@ -51,7 +53,7 @@ def bulk_delete_jobs(request):
         data = _payload(request, {"mode", "ids"})
         mode = data.get("mode")
         if mode != "selected" and mode not in BULK_JOB_STATUSES:
-            raise ValueError("Choose selected entries, drafts, completed slices or failed slices.")
+            raise ValueError("Choose selected entries, drafts, completed slices, failed slices or removed G-code history.")
         ids = data.get("ids")
         if mode == "selected":
             if (not isinstance(ids, list) or not 1 <= len(ids) <= MAX_SELECTED
@@ -77,8 +79,13 @@ def bulk_delete_jobs(request):
         else:
             # Deliberately query the complete owner history, not the list
             # endpoint's newest-100 window or any UI selection or filter.
-            rows = list(own.filter(status=BULK_JOB_STATUSES[mode]).order_by("pk")
-                        .only("id", "status")[:MAX_BULK + 1])
+            matching = own.filter(status=BULK_JOB_STATUSES[mode])
+            if mode == "removed_gcode_history":
+                # Other stale jobs can still be useful for repair. Do not
+                # delete them or anything that still points at a G-code file.
+                matching = matching.filter(output_asset__isnull=True,
+                                           message=REMOVED_GCODE_HISTORY_MESSAGE)
+            rows = list(matching.order_by("pk").only("id", "status")[:MAX_BULK + 1])
             if len(rows) > MAX_BULK:
                 return _error("Too many jobs to delete at once. Use a smaller selection.", 409)
         if any(row.status not in INACTIVE for row in rows):
@@ -150,7 +157,7 @@ def remove_unsaved_gcode(request):
                     for job in refs:
                         job.output_asset = None
                         job.status = "stale"
-                        job.message = "Private unsaved G-code removed; slice history retained."
+                        job.message = REMOVED_GCODE_HISTORY_MESSAGE
                         job.save(update_fields=[
                             "output_asset", "status", "message", "updated_at"])
                     asset.delete()
