@@ -15,3 +15,26 @@ The fixture is isolated from request admission. Do not use its option to adverti
 Creality lists up to 16 colours with four CFS units for the [K2 family](https://www.creality.com/products/k2-series). Hardware capability is not the same as app-side qualification. The [exact K2 Plus v7.3.1 nozzle preset](https://github.com/CrealityOfficial/CrealityPrint/blob/v7.3.1/resources/profiles/Creality/machine/Creality%20K2%20Plus%200.4%20nozzle.json#L58-L61) supplies both `machine_start_gcode` (the literal `G1 X150 Y-1` purge lead-in) and explicit `multicolor_method`. The [K2 non-Plus nozzle preset](https://github.com/CrealityOfficial/CrealityPrint/blob/v7.3.1/resources/profiles/Creality/machine/Creality%20K2%200.4%20nozzle.json#L50-L65) likewise includes its own Y=-1 prime path, but K2 must not inherit K2 Plus's capability. The existing native purge audit also recognised 33 balanced flush sections in the observed K2 Plus output; that is not a substitute for physical feeder qualification or movement bounds.
 
 A possible follow-up is to recognise only the exact generated startup prime sequence for an independently hash-verified manufacturer profile and engine version after proving that trajectory is within the manufacturer's supported physical priming region (not the printable model rectangle). Such a recogniser must bind to an original immutable machine macro, prove the startup phase and exact move order/limits, reject custom or changed macros and all extra off-bed positive deposition, and continue applying the corrected strict audit to every ordinary toolpath move. Also retest the existing two-filament path first: the uncorrected audit accepted the stock K2 two-filament fixture, but an adjacent-axis tokeniser correction exposes its pre-existing vendor prime-line extrusion. A global tolerance increase, comment-only matching, or exempting all pre-object moves is not appropriate.
+
+
+## Strict bounds and physical travel evidence
+
+The research audit now reads adjacent axis words independently and checks
+extruding arcs as well as linear moves. It separates pre-layer from toolpath
+extrusion with no admission exception. On the exact 7.3.1 K2 Plus profiles it
+matches the six OEM Y=-1 strokes by original start-macro checksum, bed size,
+exact move sequence and position before the first layer. The original 16-tool
+automatic tower has real out-of-bed extrusion **after** the first layer starts,
+and must not inherit the startup classification. An 80 mm reservation chooses an inward tower
+anchor for the isolated 16-tool fixture and eliminates its toolpath violations while leaving the six stock startup
+strokes unchanged. Four and eight tools have no post-startup violations in
+this fixture; the Ender-3 V3 Mega case has neither kind of violation.
+
+The Creality-published [K2 Plus F008 configuration](https://github.com/CrealityOfficial/K2_Series_Klipper/blob/bc0a52078ace1e4d82995e396b38457b9f441024/config/F008/printer.cfg#L78-L89)
+and [260 mm-family F021 configuration](https://github.com/CrealityOfficial/K2_Series_Klipper/blob/bc0a52078ace1e4d82995e396b38457b9f441024/config/F021_CR0CN200400C10/factory_printer.cfg#L78-L89)
+both declare a Y travel minimum of -10 mm. Their official macro configurations
+use nominal Y maxima of [350 mm](https://github.com/CrealityOfficial/K2_Series_Klipper/blob/bc0a52078ace1e4d82995e396b38457b9f441024/config/F008/gcode_macro.cfg#L8)
+and [262 mm](https://github.com/CrealityOfficial/K2_Series_Klipper/blob/bc0a52078ace1e4d82995e396b38457b9f441024/config/F021_CR0CN200400C10/gcode_macro.cfg#L8)
+respectively. This corroborates the manufacturer startup macro's intended travel
+outside the model rectangle; it does not declare arbitrary extrusion in that
+region printable or verify another firmware revision or an individual printer.

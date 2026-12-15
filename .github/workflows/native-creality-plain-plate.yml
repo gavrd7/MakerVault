@@ -6,6 +6,7 @@ on:
       - ".github/workflows/native-creality-plain-plate.yml"
       - "scripts/check_creality_plain_plate.py"
       - "scripts/check_creality_four_material_plate.py"
+      - "backend/core/slicer_creality_bounds.py"
       - "backend/core/slicer_creality_plate.py"
       - "backend/core/slicer_creality_project.py"
       - "slicer_worker/creality_project_validation.py"

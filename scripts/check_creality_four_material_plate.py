@@ -14,6 +14,8 @@ from core.slicer_plate_3mf import build_plate_3mf
 from core.slicer_profiles import SlicerProfileError
 from core.slicer_gcode_bounds import audit_extrusion_xy_bounds, GcodeExtrusionBoundsError
 from core.slicer_creality_release_gate import audit_creality_multicolor_gcode
+from core.slicer_creality_bounds import (
+    inspect_creality_extrusion_bounds, matches_reviewed_creality_startup)
 
 SIZE = 350
 COLOURS = ("#111111", "#DD2222", "#22AA22", "#2222DD")
@@ -63,7 +65,7 @@ def verify(raw, centres=CENTRES, colours=COLOURS):
     require(seen == set(range(count)), "Missing positive outer-wall extrusion for a tool/model.")
 
 
-def candidate(binary, model, size, centres, colours=COLOURS):
+def candidate(binary, model, size, centres, colours=COLOURS, *, tower=None):
     machine, process, filament = load_profiles(
         binary.parent / "resources" / "profiles" / "Creality", model)
     for profile in (machine, process, filament):
@@ -77,6 +79,7 @@ def candidate(binary, model, size, centres, colours=COLOURS):
         plate, printer=json.dumps(machine).encode(), process=json.dumps(process).encode(),
         filaments=[json.dumps(dict(filament, filament_colour=[colour])).encode() for colour in colours],
         tool_colours=colours, bed_width=size, bed_depth=size, independent_labels=True,
+        prime_tower=tower,
         require_verified_multicolor_purge=True, offline_material_fixture_count=len(colours))
 
 
@@ -93,8 +96,9 @@ def check_stock_k2(binary):
     print("Stock K2 four-material case correctly rejected: native CFS mode is not explicit.")
 
 
-def check_layout(binary, model, size, centres, colours, *, expects_bounds_rejection):
-    project = candidate(binary, model, size, centres, colours)
+def check_layout(binary, model, size, centres, colours, *, expects_bounds_rejection,
+                 tower=None, expects_tower_overflow=False):
+    project = candidate(binary, model, size, centres, colours, tower=tower)
     with TemporaryDirectory(prefix="creality-four-") as directory:
         root = Path(directory)
         (root / "input.3mf").write_bytes(project)
@@ -108,6 +112,16 @@ def check_layout(binary, model, size, centres, colours, *, expects_bounds_reject
         verify(raw, centres, colours)
         purge = audit_creality_multicolor_gcode(raw)
         require(purge["offline_native_purge_observed"], "Expected native purge was not observed.")
+        strict = inspect_creality_extrusion_bounds(raw.decode("utf-8"), width=size, depth=size)
+        require((strict["toolpath_outside"] > 0) == expects_tower_overflow,
+                f"{model}: unexpected strict toolpath bounds result.")
+        if expects_bounds_rejection:
+            machine, _, _ = load_profiles(binary.parent / "resources/profiles/Creality", model)
+            require(matches_reviewed_creality_startup(
+                raw.decode("utf-8"), strict, machine, version="7.3.1", width=size, depth=size),
+                f"{model}: strict parser did not match the six exact native startup strokes.")
+        else:
+            require(strict["startup_outside"] == 0, f"{model}: unexpected startup extrusion outside the bed.")
         try:
             audit_extrusion_xy_bounds(raw.decode("utf-8"), width=size, depth=size)
         except GcodeExtrusionBoundsError as exc:
@@ -130,6 +144,13 @@ def check(binary):
         centres = tuple((85 + 60 * (i % 4), 60 + 57 * (i // 4)) for i in range(count))
         colours = tuple("#%02X%02X%02X" % (i * 11 + 13, (i * 41 + 14) % 255,
                                             (i * 75 + 29) % 255) for i in range(count))
+        if count == 16:
+            # Negative control: the old square estimate misses a wider
+            # emitted tower. Do not hide this genuine extrusion violation
+            # by treating all out-of-bed moves as manufacturer priming.
+            check_layout(binary, "K2 Plus", SIZE, centres, colours,
+                         expects_bounds_rejection=True, tower={"x": 293, "y": 293},
+                         expects_tower_overflow=True)
         check_layout(binary, "K2 Plus", SIZE, centres, colours, expects_bounds_rejection=True)
 
 

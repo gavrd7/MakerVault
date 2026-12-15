@@ -242,7 +242,7 @@ def _native_value(value):
     raise SlicerProfileError("Unsupported native project setting value.")
 
 
-def _choose_safe_tower_position(plate, *, bed_width, bed_depth, width):
+def _choose_safe_tower_position(plate, *, bed_width, bed_depth, width, minimum_extent=0):
     """Find an unoccupied conservative square for a native prime tower.
 
     Tower depth may grow during multi-material slicing. This estimates a
@@ -251,7 +251,7 @@ def _choose_safe_tower_position(plate, *, bed_width, bed_depth, width):
     """
     if not isinstance(width, (int, float)) or not math.isfinite(width) or not 5 <= width <= 100:
         raise SlicerProfileError("Unsupported Creality prime tower width.")
-    extent = width + 12  # include brim and conservative spacing
+    extent = max(width + 12, minimum_extent)  # include brim and conservative spacing
     border = 5
     root = None
     with zipfile.ZipFile(io.BytesIO(plate)) as archive:
@@ -755,9 +755,12 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
     if prime_tower is None and project.get("enable_prime_tower", "1") != "0":
         raw = project.get("prime_tower_width", "40")
         tower_width = float(raw[0] if isinstance(raw, list) else raw)
+        # The sixteen-tool 7.3.1 research fixture produced a tower larger
+        # than width + brim. Reserve an 80 mm candidate footprint before
+        # slicing; the emitted moves are still audited independently.
         x, y = _choose_safe_tower_position(
-            plate, bed_width=bed_width, bed_depth=bed_depth,
-            width=tower_width)
+            plate, bed_width=bed_width, bed_depth=bed_depth, width=tower_width,
+            minimum_extent=80 if offline_material_fixture_count == 16 else 0)
         prime_tower = {"x": x, "y": y}
     if prime_tower is not None:
         if not isinstance(prime_tower, dict) or set(prime_tower) != {"x", "y"}:
