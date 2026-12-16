@@ -71,6 +71,19 @@ class EngineLifecycleTests(TestCase):
         self.assertEqual(active["crealityprint"], self.creality)
         self.assertTrue(Path(new["binary"]).exists())
 
+    def test_orca_254_activation_and_253_rollback_keep_both_versions(self):
+        previous = self.make_engine("orcaslicer", "2.5.3")
+        activate_installed(self.store, "orcaslicer", "2.5.3")
+        candidate = self.make_engine("orcaslicer", "2.5.4")
+        self.assertEqual(_manifest(self.store)["engines"]["orcaslicer"], previous)
+        activate_installed(self.store, "orcaslicer", "2.5.4")
+        self.assertEqual(_manifest(self.store)["engines"]["orcaslicer"], candidate)
+        activate_installed(self.store, "orcaslicer", "2.5.3")
+        active = _manifest(self.store)["engines"]
+        self.assertEqual(active["orcaslicer"], previous)
+        self.assertEqual(active["crealityprint"], self.creality)
+        self.assertTrue(Path(candidate["binary"]).is_file())
+
     def test_orca_253_tamper_cannot_replace_active_250(self):
         new = self.make_engine("orcaslicer", "2.5.3")
         path = Path(new["binary"])

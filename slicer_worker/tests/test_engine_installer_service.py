@@ -190,7 +190,7 @@ class InstallerTests(unittest.TestCase):
             # Snapmaker fork remains gated after its real CLI crash.
             # Prusa uses official Flathub/OSTree, not the GitHub releases API.
             qualified = len(installer.SUPPORTED) - 2 - int(not installer.SNAPMAKER_NATIVE_VERIFIED)
-            self.assertEqual(request.call_count, qualified + 1)  # One pinned MakerVault 2.5.3 release lookup.
+            self.assertEqual(request.call_count, qualified + len(installer.REVIEWED_ORCA_DOWNLOADS))
 
     def test_bambu_is_listed_normally_with_verified_upstream_digest(self):
         from io import BytesIO
@@ -236,16 +236,35 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("crealityprint", {row["engine"] for row in rows})
 
     def test_reviewed_orca_253_requires_exact_makervault_release_identity(self):
+        self._assert_reviewed_orca_identity("2.5.3")
+
+    def test_reviewed_orca_254_requires_exact_makervault_release_identity(self):
+        self._assert_reviewed_orca_identity("2.5.4")
+
+    def test_orca_254_install_refuses_unreviewed_asset_before_download(self):
+        sha = installer.REVIEWED_ORCA_254_SHA256
+        release = {
+            "engine": "orcaslicer", "version": "2.5.4", "source": "makervault-reviewed-release",
+            "bundle_sha256": sha, "binary_sha256": sha,
+            "bundle_url": "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.4/Orca.AppImage",
+        }
+        with (patch.object(installer, "_request") as request,
+              patch.object(installer, "_write_operation") as status):
+            installer._install("unreviewed", release)
+        request.assert_not_called()
+        self.assertEqual(status.call_args.kwargs["status"], "failed")
+        self.assertIn("not approved", status.call_args.kwargs["message"])
+
+    def _assert_reviewed_orca_identity(self, version):
         from io import BytesIO
 
-        tag = installer.REVIEWED_ORCA_253_TAG
-        filename = installer.REVIEWED_ORCA_253_ASSET
+        tag, filename, sha = installer.REVIEWED_ORCA_DOWNLOADS[version]
         url = "https://github.com/gavrd7/MakerVault/releases/download/" + tag + "/" + filename
         correct = {
             "tag_name": tag, "draft": False, "prerelease": False,
             "assets": [{
                 "name": filename, "size": 180000000,
-                "digest": "sha256:" + installer.REVIEWED_ORCA_253_SHA256,
+                "digest": "sha256:" + sha,
                 "browser_download_url": url,
             }],
         }
@@ -261,20 +280,20 @@ class InstallerTests(unittest.TestCase):
             with patch.object(installer.platform, "machine", return_value="x86_64"), \
                  patch.object(installer, "_request", side_effect=fake_request):
                 return [row for row in installer.release_catalogue()
-                        if row["engine"] == "orcaslicer" and row["version"] == "2.5.3"]
+                        if row["engine"] == "orcaslicer" and row["version"] == version]
 
         accepted = run(correct)
         self.assertEqual(len(accepted), 1)
-        self.assertEqual(accepted[0]["bundle_sha256"], installer.REVIEWED_ORCA_253_SHA256)
+        self.assertEqual(accepted[0]["bundle_sha256"], sha)
         self.assertEqual(accepted[0]["bundle_url"], url)
         self.assertEqual(accepted[0]["source"], "makervault-reviewed-release")
         for change in (
             {"draft": True},
             {"prerelease": True},
-            {"tag_name": "orcaslicer-2.5.3-mv0"},
+            {"tag_name": tag.replace("-mv1", "-mv0")},
             {"assets": [{**correct["assets"][0], "digest": "sha256:" + "0" * 64}]},
             {"assets": [{**correct["assets"][0], "browser_download_url":
-                        "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.3/" + filename}]},
+                        f"https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v{version}/" + filename}]},
         ):
             with self.subTest(change=change):
                 self.assertEqual(run({**correct, **change}), [])

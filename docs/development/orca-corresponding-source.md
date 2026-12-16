@@ -6,11 +6,13 @@ OrcaSlicer is an independent AGPL-3.0 project. MakerVault's compatibility builds
 | --- | --- | --- |
 | 2.5.0-mv1 | [40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19](https://github.com/OrcaSlicer/OrcaSlicer/tree/40ecc66f78ed72dc368e0c1ebe40d77f00cc8a19) | `b30b0ae933e653692cf85a493287a949215ae4c14d547a00203d16dfcadb8054` |
 | 2.5.3-mv1 | [40c05129f566f3aef354ef4f9a6b3761fc678365](https://github.com/OrcaSlicer/OrcaSlicer/tree/40c05129f566f3aef354ef4f9a6b3761fc678365) | `ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b` |
+| 2.5.4-mv1 | [74449c731fb5ebcbb13dd950aa2016feef83a76c](https://github.com/OrcaSlicer/OrcaSlicer/tree/74449c731fb5ebcbb13dd950aa2016feef83a76c) | `1e4c69aa2f3a18b601a289616df93a996cc863535896d54d0d750ab98c21555f` |
 
 ## Source modifications and build
 
 - [2.5.0 patch script](../../scripts/orca_compatibility_patch.py), [build workflow at original run revision](https://github.com/gavrd7/MakerVault/blob/6f13b5cacf41795e0da20a790680e9269fffad5c/.github/workflows/orca-reviewed-compatibility.yml), [successful run](https://github.com/gavrd7/MakerVault/actions/runs/43789319270). The workflow explicitly checked out a separate tooling branch; the original job log confirms tooling checkout `8f08e4556951cbc62a693cf04692c036d9499abe`. The [exact patch script](https://github.com/gavrd7/MakerVault/blob/8f08e4556951cbc62a693cf04692c036d9499abe/scripts/orca_compatibility_patch.py) has the same Git blob as the current script.
 - [2.5.3 patch script at original run revision](https://github.com/gavrd7/MakerVault/blob/242478fb2178c25bc4a88c688cc7ef396c786dfe/scripts/orca_253_compatibility_patch.py), [build workflow](https://github.com/gavrd7/MakerVault/blob/242478fb2178c25bc4a88c688cc7ef396c786dfe/.github/workflows/orca-253-reviewed-compatibility.yml), [successful run](https://github.com/gavrd7/MakerVault/actions/runs/46809657946).
+- [2.5.4 patch](../../scripts/orca-release-manifests/2.5.4-mv1.patch), [original build and K1/K2 checks](https://github.com/gavrd7/MakerVault/actions/runs/49552136120), and [source supplement verification](https://github.com/gavrd7/MakerVault/actions/runs/49693626320).
 - On Ubuntu 24.04, check out the exact upstream commit, apply the matching patch script to a clean checkout, then run upstream `./build_linux.sh -g -r -j 2 -d` followed by `./build_linux.sh -g -r -j 2 -si`. The upstream source contains the dependency and packaging recipes; see the original workflow for validation and staging details. This describes source reconstruction, not a promise of bit-for-bit reproducible builds.
 - [2.5.0 worker packaging workflow](../../.github/workflows/publish-orca-worker.yml), [bundle Dockerfile](../../slicer_worker/Dockerfile.bundle), [combined Dockerfile](../../slicer_worker/Dockerfile.generic), [2.5.3 publication workflow](../../.github/workflows/publish-orca-253-reviewed.yml).
 
@@ -18,7 +20,9 @@ OrcaSlicer is an independent AGPL-3.0 project. MakerVault's compatibility builds
 
 The combined GHCR image inherits the reviewed 2.5.0 AppImage and extracted runtime from `ghcr.io/gavrd7/makervault-slicer-orca@sha256:7f12df990d059d6a5e889c3cff6ebacd3a7c627fee28ff75e8696bee9c3423f4`. The 2.5.3 AppImage is published at [orcaslicer-2.5.3-mv1](https://github.com/gavrd7/MakerVault/releases/tag/orcaslicer-2.5.3-mv1).
 
-The exact source links and patch scripts above are a source reconstruction record. They do not by themselves certify complete Corresponding Source availability. Before redistribution, provide durable downloadable source for both builds, including required build/install scripts, non-system dependencies and applicable notices. Do not rely on expiring CI artifacts. Preserve source availability for older distributed binaries as well. See [AGPL section 6](https://www.gnu.org/licenses/agpl-3.0.html#section6) and the [licensing audit](slicer-licensing-audit.md).
+The [published 2.5.4-mv1 engine release](https://github.com/gavrd7/MakerVault/releases/tag/orcaslicer-2.5.4-mv1) pairs the AppImage with the original source archive, supplemental runtime sources and notices, and `SHA256SUMS`. The [publication run](https://github.com/gavrd7/MakerVault/actions/runs/49696617083) verified public copies of all four files. Selecting this downloadable version does not replace the bundled default or remove rollback versions.
+
+The exact source links and patch scripts above are a source reconstruction record. They do not by themselves certify complete Corresponding Source availability. Before redistribution, provide durable downloadable source for each build, including required build/install scripts, non-system dependencies and applicable notices. Do not rely on expiring CI artifacts. Preserve source availability for older distributed binaries as well. See [AGPL section 6](https://www.gnu.org/licenses/agpl-3.0.html#section6) and the [licensing audit](slicer-licensing-audit.md).
 
 ## Source archive verification and publication
 
