@@ -28,7 +28,9 @@ class ProfileMetadataTests(unittest.TestCase):
     def test_exact_official_release_and_tag_paths(self, request):
         for repo, ref in (("prusa3d/PrusaSlicer", "version_2.9.8"),
                           ("CrealityOfficial/CrealityPrint", "v7.3.2"),
-                          ("bambulab/BambuStudio", "v02.09.02.62")):
+                          ("bambulab/BambuStudio", "v02.09.02.62"),
+                          ("Snapmaker/OrcaSlicer", "v2.4.1"),
+                          ("elegooofficial/ElegooSlicer", "v1.5.3.5")):
             for prefix in ("releases/tags/", "git/ref/tags/"):
                 with self.subTest(repo=repo, ref=ref, prefix=prefix):
                     request.return_value = io.BytesIO(b'{"tag_name":"ok","ignored":true}')
