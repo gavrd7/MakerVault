@@ -38,13 +38,13 @@ import {curaToolStandby} from "./slicerCuraStandby.js";
 const isOfflineCuraJob = job => job.engine === "cura" || !!job.settings?.cura_offline;
 const isCuraSubmissionBlocked = job => isOfflineCuraJob(job) && !job.output_asset?.cura_submission_available;
 
-const expandedCrealityTest = job => job.engine === "crealityprint" &&
+const expandedCrealityDispatchEligible = job => job.engine === "crealityprint" &&
   job.settings?.multi_material_test === true && job.settings?.plate_objects?.length > 2 &&
   job.output_asset?.creality_expanded_supervised === true &&
   Number(job.output_asset.size_bytes) > 0 && Number(job.output_asset.size_bytes) <= 8 * 1024 * 1024;
 const isExpandedCrealityOffline = job => job.engine === "crealityprint" &&
   job.settings?.multi_material_test === true && job.settings?.plate_objects?.length > 2 &&
-  !expandedCrealityTest(job);
+  !expandedCrealityDispatchEligible(job);
 const isSlicerSubmissionBlocked = job => isCuraSubmissionBlocked(job) || isExpandedCrealityOffline(job);
 
 function SlicerJobThumbnail({ job }) {
@@ -1503,7 +1503,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     if (job.status !== "completed" || !job.output_asset?.id) return;
     if (isSlicerSubmissionBlocked(job)) {
       setError(isExpandedCrealityOffline(job)
-        ? "This expanded Creality output is preview-only. A small, freshly sliced stock K2 job is needed for supervised submission."
+        ? "This expanded Creality output is preview-only. Re-slice with a supported stock K2 or K2 Plus profile to check print eligibility."
         : "This Cura slice does not match a verified submission target.");
       return;
     }
@@ -3897,8 +3897,8 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
             </small>}
             <small>{job.spool?.name ? "Spool " + job.spool.name + " · " : ""}
               {job.status === "completed" ? (isExpandedCrealityOffline(job)
-                ? "G-code saved privately for offline preview; this output is not eligible for supervised submission."
-                : expandedCrealityTest(job) ? "G-code ready for supervised K2 CFS testing."
+                ? "G-code saved privately for offline preview; this output is not eligible for printer submission."
+                : expandedCrealityDispatchEligible(job) ? "G-code ready for CFS print review."
                 : isCuraSubmissionBlocked(job) ? "G-code saved privately. Printer submission requires a matching single-tool profile."
                 : "G-code saved privately; inspect before printing") :
                 job.status === "draft" ? "Configuration saved; not sliced" :

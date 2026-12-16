@@ -37,3 +37,14 @@ export function buildCfsSelections(requirements, cfs, assignments = {}) {
     };
   });
 }
+
+// This only selects the confirmation UI. The server independently checks the
+// exact G-code, the saved slice receipt and the live CFS bays before dispatch.
+export function crealityMappedStartKind(file, source) {
+  if (source !== "makervault" || typeof file?.creality_test_sha256 !== "string" ||
+      !/^[a-f0-9]{64}$/i.test(file.creality_test_sha256)) return null;
+  const expanded = file.creality_expanded_supervised === true;
+  const size = Number(file.size_bytes);
+  if (!(size > 0 && size <= (expanded ? 8 : 2) * 1024 * 1024)) return null;
+  return expanded ? "reviewed" : "legacy-test";
+}

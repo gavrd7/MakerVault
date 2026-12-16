@@ -163,7 +163,7 @@ Open **MakerVault Slicer** and select **View engine installations** (or its equi
 | Engine | Native integration |
 | --- | --- |
 | **OrcaSlicer 2.5.0 / reviewed 2.5.3 and 2.5.4** | Install the optional [reviewed 2.5.4 AppImage](https://github.com/gavrd7/MakerVault/releases/tag/orcaslicer-2.5.4-mv1) in Engine Manager for the stock K2 30 mm cut-retraction setting. It uses matching native profiles and leaves the active version and rollback versions in place. |
-| **Creality Print** | Native slicing, Creality profiles and supported multi-material/painting; supervised CFS submission for eligible stock K2/K2 Plus output; other expanded layouts may be preview-only |
+| **Creality Print** | Native slicing, Creality profiles and supported multi-material/painting; mapped CFS submission for eligible stock K2/K2 Plus output; other expanded layouts may be preview-only |
 | **Bambu Studio** | Integrated native slicing, native profile catalogues, multi-colour assignments and validated painting functions |
 | **PrusaSlicer** | Official GPG-verified Flathub/OSTree Linux application and GNOME runtime; existing installed versions remain supported. The prior 2.9.7 MMU/XL/INDX native test evidence, restrictions and material/tool audits are still version-specific. |
 | **Snapmaker Orca** | U1-oriented native slicing, shared profile management, paint/modifier and combined-feature software acceptance with engine/version-specific guards; U1 physical printing and toolchange behaviour remain unverified. |
@@ -230,11 +230,11 @@ Printing is a separate, explicit workflow. Where a printer adapter and the selec
 
 On a native Creality connection, an HTTP upload response only means the printer responded. MakerVault checks that the filename and byte count are visible in storage before sending a print-start command. If the receipt says **Printer file not verified**, no start command was sent. Check the printer's own files rather than immediately sending it again. A sent start command is not confirmation that the printer began the job.
 
-### Supervised Creality CFS printing
+### Mapped Creality CFS printing
 
 Use a newly sliced, eligible Creality Print job for a matching **K2 or K2 Plus** on a native Creality connection. Stock profiles with supported Creality Print builds can slice 3–16 assigned materials, subject to loaded bays and printer configuration. A three-colour K2 print was tested on hardware; higher counts and K2 Plus were checked in software, not on physical printers.
 
-Before choosing **Review & start print**, confirm the printer is idle and review each proposed CFS bay and its loaded filament. MakerVault verifies the file and live mapping before sending a start command. Follow the on-screen review and type `START K2 TEST` when prompted to authorise one print-start. Watch the printer for acceptance. If acceptance is unclear, check the printer and its receipt before sending again. The expanded supervised route applies to G-code up to **8 MiB**. Older results need a fresh qualifying slice; unsupported layouts remain ineligible.
+Before choosing **Review & start print**, confirm the printer is idle and review each proposed CFS bay and its loaded filament. MakerVault verifies the file and live mapping before sending a start command. Confirm the normal print review to authorise one start. No separate hardware-test checkbox or typed phrase is needed for eligible expanded slices on this build. Watch the printer for acceptance. If acceptance is unclear, check the printer and its receipt before sending again. The expanded mapped-print route applies to G-code up to **8 MiB**. Older results need a fresh qualifying slice; unsupported layouts remain ineligible.
 
 See [printer controls](../integrations/printer-controls.md) and [printer compatibility](../integrations/printer-adapter-validation.md).
 

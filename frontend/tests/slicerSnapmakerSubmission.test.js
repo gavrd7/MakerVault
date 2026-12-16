@@ -25,7 +25,7 @@ test("U1 hardware-warning and original mismatched-printer gates are preserved", 
 });
 
 test("the U1 opt-in does not disable original Creality CFS and Bambu safeguards", () => {
-  assert.match(modal, /creality_supervised_test: supervisedTest/);
+  assert.match(modal, /creality_supervised_test: mappedCrealityKind !== null/);
   assert.match(modal, /cfs_mapping: mappedCfs \? selections : \[\]/);
   assert.match(modal, /Bambu LAN storage — file browser/);
 });

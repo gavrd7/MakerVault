@@ -3,7 +3,7 @@
 ## v1.9.3 — Import slicer projects and print in more colours
 
 - Open a compatible external 3MF project with supported placements, separate editable parts, colours and print settings. Review missing information and map the imported materials before slicing. **Add models** remains the geometry-only option.
-- Slice stock Creality K2 and K2 Plus plates with up to 16 assigned materials on reviewed Creality Print builds. Eligible new jobs can use supervised CFS print-start with verified bay mapping. A physical three-colour K2 print passed; the wider 3–16 range was validated in software.
+- Slice stock Creality K2 and K2 Plus plates with up to 16 assigned materials on reviewed Creality Print builds. Eligible new jobs use the normal print review with verified CFS bay mapping, without an extra test checkbox or typed phrase. A physical three-colour K2 print passed; the wider 3–16 range was validated in software.
 - Download the reviewed OrcaSlicer 2.5.4 compatibility build in Engine Manager. It supports the stock K2 30 mm cut-retraction setting, and installing it does not replace your active engine.
 - Use the top **Slice** action, see icons for supported infill and layer patterns, and clean up failed slices or retained records of removed G-code separately.
 - Update the application and slicer worker together. See the [slicer guide](docs/guide/3d-printing/slicer.md) and [upgrade instructions](docs/guide/administration/updates.md).

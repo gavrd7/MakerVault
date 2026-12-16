@@ -69,7 +69,7 @@ Read the application logs first. Preserve the original backup and avoid repeated
 
 Update the application and slicer worker together and keep the existing engine store. In Engine Manager, refresh available releases to download **OrcaSlicer 2.5.4**. Choose it explicitly after installation if you want to switch; existing versions remain available for rollback.
 
-Re-slice affected Creality plates to get output eligible for reviewed CFS submission. Older G-code is not changed by the upgrade. Review the current CFS bay mapping before confirming a print-start.
+Re-slice affected Creality plates to get output eligible for mapped CFS submission. Older G-code is not changed by the upgrade. Review the current CFS bay mapping before confirming a print-start.
 
 ## After upgrading to v1.9.0
 
