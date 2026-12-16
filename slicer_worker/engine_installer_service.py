@@ -962,6 +962,7 @@ def _download(release, destination, progress):
     })
     sha = hashlib.sha256()
     total = 0
+    last_progress = None
     with opener.open(req, timeout=35) as response, destination.open("xb") as output:
         while True:
             chunk = response.read(1024 * 1024)
@@ -972,7 +973,12 @@ def _download(release, destination, progress):
                 raise ValueError("Release exceeded its published size.")
             sha.update(chunk)
             output.write(chunk)
-            progress(min(65, int(total * 65 / release["asset_size"])))
+            percent = min(65, int(total * 65 / release["asset_size"]))
+            # A repeated percentage adds no information but would fsync the
+            # same operation journal while holding the shared progress lock.
+            if percent != last_progress:
+                progress(percent)
+                last_progress = percent
     if total != release["asset_size"] or sha.hexdigest() != release["bundle_sha256"]:
         raise ValueError("Official release download failed SHA-256 verification.")
 
@@ -1644,10 +1650,9 @@ def start_install(engine, version, digest):
     with LOCK:
         if any(op["status"] not in {"completed", "failed"} for op in OPERATIONS.values()):
             raise ValueError("Another engine install is running.")
-    with CATALOGUE_HTTP_LOCK:
-        refreshing = CATALOGUE_REFRESHING
-        partial = list(CATALOGUE_PARTIAL)
-    releases = partial if refreshing else release_catalogue()
+    # The catalogue endpoint already serves verified rows while refreshing.
+    # Submitting an approved version must not wait for upstream discovery.
+    releases = catalogue_response()["releases"]
     release = next((row for row in releases if row["engine"] == engine and
                     row["version"] == version and row["bundle_sha256"] == digest), None)
     if not release:
@@ -1665,8 +1670,9 @@ def start_install(engine, version, digest):
                 break
             OPERATIONS.pop(key)
         _persist_operations()
+        queued = dict(OPERATIONS[op_id])
     Thread(target=_install, args=(op_id, release), daemon=True).start()
-    return dict(OPERATIONS[op_id])
+    return queued
 
 
 def _rollback_operation(op_id):
@@ -1695,8 +1701,9 @@ def start_rollback():
             "message": "Restoring previous engine selection",
         }
         _persist_operations()
+        queued = dict(OPERATIONS[op_id])
     Thread(target=_rollback_operation, args=(op_id,), daemon=True).start()
-    return dict(OPERATIONS[op_id])
+    return queued
 
 
 
@@ -1753,9 +1760,10 @@ def start_lifecycle(engine, version, action):
             "message": "Waiting for engine change",
         }
         _persist_operations()
+        queued = dict(OPERATIONS[op_id])
     Thread(target=_lifecycle_operation,
            args=(op_id, engine, version, action), daemon=True).start()
-    return dict(OPERATIONS[op_id])
+    return queued
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1792,15 +1800,18 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/status":
             from .cura_installer_adapter import managed_cura_preview_available
             with LOCK:
-                versions = installed_versions(STORE)
-                return self.respond(200, {"operations": list(OPERATIONS.values())[-30:],
-                                          "installed_versions": versions,
-                                          "cura_preview_install_available": managed_cura_preview_available(),
-                                          "cura_removal_enabled": cura_removal_enabled(),
-                                          "compatibility": installed_qualification_reports(STORE, versions),
-                                          "github_token_configured": bool(_github_token()),
-                                          "github_token_environment": bool(os.environ.get("MAKERVAULT_GITHUB_TOKEN", "").strip()),
-                                          "rollback_available": (STORE / "previous.json").is_file()})
+                # Snapshot before scanning the store so a newly terminal
+                # operation is never paired with pre-operation inventory.
+                operations = [dict(row) for row in list(OPERATIONS.values())[-30:]]
+            versions = installed_versions(STORE)
+            return self.respond(200, {"operations": operations,
+                                      "installed_versions": versions,
+                                      "cura_preview_install_available": managed_cura_preview_available(),
+                                      "cura_removal_enabled": cura_removal_enabled(),
+                                      "compatibility": installed_qualification_reports(STORE, versions),
+                                      "github_token_configured": bool(_github_token()),
+                                      "github_token_environment": bool(os.environ.get("MAKERVAULT_GITHUB_TOKEN", "").strip()),
+                                      "rollback_available": (STORE / "previous.json").is_file()})
         return self.respond(404, {"error": "Not found"})
     def do_POST(self):
         from backend.core.slicer_cura_preview_contract import cura_removal_enabled

@@ -22,8 +22,8 @@ class AnycubicManagedInstallTests(TestCase):
     def test_official_download_remains_unavailable_without_vendor_provenance(self):
         self.assertEqual(SUPPORTED["anycubicslicernext"],
                          "ANYCUBIC-3D/AnycubicSlicerNext")
-        with patch("slicer_worker.engine_installer_service.release_catalogue",
-                   return_value=[]):
+        with patch("slicer_worker.engine_installer_service.catalogue_response",
+                   return_value={"releases": []}):
             with self.assertRaisesRegex(ValueError, "not in the approved"):
                 start_install("anycubicslicernext", "2.0.0.7", "a" * 64)
         with self.assertRaisesRegex(ValueError, "Unknown engine release"):
@@ -140,16 +140,16 @@ class OfficialAnycubicVersionLifecycleTests(TestCase):
     def test_catalogue_versions_select_exact_sha_not_arbitrary_version(self):
         first, second = self.release("2.0.0.7"), self.release("2.0.0.8")
         second["bundle_sha256"] = "b" * 64
-        with patch("slicer_worker.engine_installer_service.release_catalogue",
-                   return_value=[first, second]), patch(
+        with patch("slicer_worker.engine_installer_service.catalogue_response",
+                   return_value={"releases": [first, second]}), patch(
                    "slicer_worker.engine_installer_service.Thread") as thread, patch(
                    "slicer_worker.engine_installer_service._persist_operations"), patch(
                    "slicer_worker.engine_installer_service.OPERATIONS", {}):
             op = start_install("anycubicslicernext", "2.0.0.8", "b" * 64)
             self.assertEqual(op["version"], "2.0.0.8")
             thread.return_value.start.assert_called_once()
-        with patch("slicer_worker.engine_installer_service.release_catalogue",
-                   return_value=[first, second]), patch(
+        with patch("slicer_worker.engine_installer_service.catalogue_response",
+                   return_value={"releases": [first, second]}), patch(
                    "slicer_worker.engine_installer_service.OPERATIONS", {}):
             with self.assertRaisesRegex(ValueError, "not in the approved"):
                 start_install("anycubicslicernext", "2.0.0.8", "a" * 64)

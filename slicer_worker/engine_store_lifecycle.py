@@ -38,15 +38,21 @@ def _optional_inventory_record(path, maximum):
         return {}
 
 
+def _inventory_selections(store):
+    active = _manifest(store)["engines"]
+    data = _optional_inventory_record(Path(store) / "previous.json", 16384)
+    previous = data.get("engines") if data.get("schema_version") == 1 else None
+    return active, previous if isinstance(previous, dict) else {}
+
+
 def _approved_versions(store, engine):
-    """Return only versions with trusted, recorded runtime SHA-256."""
     root = _engine_root(store, engine)
-    active = _manifest(store)["engines"].get(engine)
-    previous_file = Path(store) / "previous.json"
-    previous = None
-    data = _optional_inventory_record(previous_file, 16384)
-    if data.get("schema_version") == 1 and isinstance(data.get("engines"), dict):
-        previous = data["engines"].get(engine)
+    active, previous = _inventory_selections(store)
+    return _approved_runtime_rows(root, engine, active.get(engine), previous.get(engine))
+
+
+def _approved_runtime_rows(root, engine, active, previous):
+    """Return only versions with trusted, recorded runtime SHA-256."""
     results = []
     if not root.is_dir():
         return results
@@ -137,7 +143,14 @@ def preserve_active_identities(store):
 
 
 def installed_versions(store):
-    return {engine: _approved_versions(store, engine) for engine in sorted(SUPPORTED)}
+    # Take fresh selections once per response, not once per engine. Directory
+    # validation and per-version identity checks still apply to every entry.
+    roots = {engine: _engine_root(store, engine) for engine in sorted(SUPPORTED)}
+    active, previous = _inventory_selections(store)
+    return {
+        engine: _approved_runtime_rows(root, engine, active.get(engine), previous.get(engine))
+        for engine, root in roots.items()
+    }
 
 
 def activate_installed(store, engine, version):

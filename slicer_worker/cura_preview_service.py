@@ -24,7 +24,7 @@ from .combined_service import WORKER_UID
 from .cura_placed_plate import CuraVolumePlacementError, CuraPlacementError, CuraTowerPlacementError
 from .cura_toolpath_audit import CuraTowerDepositionError
 from .cura_profile_binding import (
-    CuraExteriorSurfaceProfileError, CuraInfillPatternProfileError, CuraIroningProfileError,
+    CuraExteriorSurfaceProfileError, CuraFilamentDiameterError, CuraInfillPatternProfileError, CuraIroningProfileError,
     CuraPlateProcessProfileError, CuraSeamProfileError, CuraTreeProfileError,
 )
 from .cura_profile_binding import CuraStandbyProfileError
@@ -433,6 +433,8 @@ def serve_cura_preview(handler, slot):
             raise ValueError("Incomplete Cura preview request.")
         selection, receipt, stl = _decode(raw, model_limit)
         return handler._json(200, _slice(selection, receipt, stl, **({"queued": True} if queued else {})))
+    except CuraFilamentDiameterError:
+        return handler._json(422, {"reason": "cura-filament-diameter"})
     except CuraPlateProcessProfileError:
         return handler._json(422, {"reason": "cura-plate-process-profile"})
     except CuraExteriorSurfaceProfileError:

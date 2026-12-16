@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from slicer_worker.cura_profile_binding import (
-    CuraExteriorSurfaceProfileError, CuraPlateProcessProfileError, CuraInfillPatternProfileError, CuraIroningProfileError, CuraSeamProfileError, CuraTreeProfileError,
+    CuraExteriorSurfaceProfileError, CuraFilamentDiameterError, CuraPlateProcessProfileError, CuraInfillPatternProfileError, CuraIroningProfileError, CuraSeamProfileError, CuraTreeProfileError,
     _NOZZLE_INFILL_ANGLES, _NOZZLE_IRON_GRAPH, _NOZZLE_SEAM_GRAPH,
     _nozzle_exterior_settings, _nozzle_plate_motion, _nozzle_ironing_settings, _nozzle_seam_settings, _nozzle_surface_settings, nozzle_density_settings,
     _NOZZLE_ADHESION_GRAPH, _NOZZLE_SUPPORT_GRAPH, _NOZZLE_SURFACE_ALIASES,
@@ -494,7 +494,7 @@ material = generic_pla
         p = self.root / "resources" / MATERIAL
         p.write_bytes(p.read_bytes().replace(b"1.75", b"2.85"))
         self.seal()
-        with self.assertRaises(WorkerError):
+        with self.assertRaises(CuraFilamentDiameterError):
             self.bind()
 
     def test_qualified_runner_uses_bound_settings_and_revalidates_source(self):

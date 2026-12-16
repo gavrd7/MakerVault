@@ -62,7 +62,7 @@ test("official profile search modal opens before slow installer discovery", () =
   const end = workbench.indexOf("async function removeProfile(", start);
   assert.ok(start >= 0 && end > start);
   const open = workbench.slice(start, end);
-  assert.ok(open.indexOf('setProfileModal("search")') < open.indexOf('await apiFetch("/api/printing/slicer/engines/operations/")'));
+  assert.ok(open.indexOf('setProfileModal("search")') < open.indexOf('await engineRequest(engineStatusUrl)'));
   assert.match(workbench, /Checking the active slicer version and its matching profile catalogue/);
 });
 
@@ -88,6 +88,6 @@ test("profile browser selects a known native model and avoids redundant installe
   const open=workbench.slice(start,end);
   assert.ok(open.includes('engines.find(row => row.key === form.engine && row.available)?.installed_version'));
   assert.ok(open.indexOf('let targetVersion =') <
-    open.indexOf('await apiFetch("/api/printing/slicer/engines/operations/")'));
+    open.indexOf('await engineRequest(engineStatusUrl)'));
   assert.ok(open.includes('if (!targetVersion)'));
 });

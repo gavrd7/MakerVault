@@ -7,6 +7,71 @@ from core.slicer_worker_client import SlicerWorkerError, run_remote_job, worker_
 
 
 class SlicerWorkerClientTests(SimpleTestCase):
+    def test_streamed_encoding_handles_base64_padding_across_chunk_edges(self):
+        import json
+        from core.slicer_worker_client import _MODEL_CHUNK_BYTES, _StreamedModelRequest
+
+        for trailing in (0, 1, 2):
+            with self.subTest(trailing=trailing):
+                model = bytes(range(256)) * (_MODEL_CHUNK_BYTES // 256) + b"xy"[:trailing]
+                body = _StreamedModelRequest({"model_format": "3mf"}, model)
+                encoded = b"".join(body)
+                self.assertEqual(len(encoded), len(body))
+                self.assertEqual(json.loads(encoded), {
+                    "model_format": "3mf", "model": base64.b64encode(model).decode("ascii"),
+                })
+
+    def test_large_slice_uses_fixed_length_and_real_worker_decoder(self):
+        import struct
+        from core.tests.cura_test_transport import loopback
+        from slicer_worker import service
+
+        triangle_count = 21_000
+        triangle = struct.pack("<12fH", 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0)
+        model = bytes(80) + struct.pack("<I", triangle_count) + triangle * triangle_count
+        output = b"M83\nG1 X10 Y10 E1\n" + b"; test padding\n" * 160
+        token = "x" * 40
+        requests = []
+
+        class Handler(service.Handler):
+            def do_POST(self):
+                requests.append((self.path, self.headers.get("Content-Length"),
+                                 self.headers.get("Transfer-Encoding"),
+                                 self.headers.get("Content-Type")))
+                return super().do_POST()
+
+        def run_prusa(_binary, workdir, *, timeout_seconds):
+            self.assertEqual((workdir / "input.stl").read_bytes(), model)
+            self.assertEqual((workdir / "printer.ini").read_bytes(), b"machine")
+            self.assertEqual((workdir / "filament.ini").read_bytes(), b"filament")
+            self.assertEqual((workdir / "process.ini").read_bytes(), b"process")
+            self.assertEqual(timeout_seconds, 1800)
+            (workdir / "output.gcode").write_bytes(output)
+            return {"bytes": len(output)}
+
+        engine = {"engine": "prusaslicer", "version": "2.9.8",
+                  "binary": "/unused-test-binary", "token": token}
+        with (loopback(Handler) as url,
+              patch("core.slicer_worker_client.worker_settings", return_value=(url, token)),
+              patch.object(service, "configured_engines", return_value={"prusaslicer": engine}),
+              patch.object(service, "run_prusa", side_effect=run_prusa) as runner):
+            args = (uuid.uuid4(), "prusaslicer", "2.9.8", model,
+                    b"machine", b"filament", b"process")
+            self.assertEqual(run_remote_job(*args, native_timeout_seconds=1800), output)
+            with patch("core.slicer_resource_budget.input_model_budget", return_value=len(model) - 1):
+                with self.assertRaisesRegex(SlicerWorkerError, "missing or too large"):
+                    run_remote_job(*args)
+            with patch.object(service, "model_input_budget", return_value=len(model) - 1):
+                with self.assertRaisesRegex(SlicerWorkerError, "validating model"):
+                    run_remote_job(*args)
+        self.assertEqual(runner.call_count, 1)
+        self.assertEqual(len(requests), 2)
+        for endpoint, size, transfer_encoding, content_type in requests:
+            self.assertEqual(endpoint, "/v1/slice")
+            self.assertGreater(int(size), len(model))
+            self.assertIsNone(transfer_encoding)
+            self.assertEqual(content_type, "application/json")
+
     @patch("core.slicer_worker_client._session")
     @patch("core.slicer_worker_client.worker_settings",
            return_value=("http://slicer-worker:8088", "x"*40))
@@ -97,7 +162,10 @@ class SlicerWorkerClientTests(SimpleTestCase):
     def test_creality_placed_stl_authenticates_raw_not_compressed_bytes(
             self, settings, session):
         import json
+        import struct
         import zlib
+        from core.slicer_worker_client import _StreamedModelRequest
+        from slicer_worker.service import _decode_payload, WorkerError
         output = b"; test\\nG1 X1 Y1 E1\\n"
         response = Mock()
         response.status_code = 200
@@ -107,14 +175,22 @@ class SlicerWorkerClientTests(SimpleTestCase):
             "bytes": len(output), "sha256": hashlib.sha256(output).hexdigest(),
         }).encode()]
         session.return_value.post.return_value = response
-        raw = b"verified placed model"
-        self.assertEqual(run_remote_job(
-            uuid.uuid4(), "crealityprint", "7.3.1", raw, b"printer",
-            b"filament", b"process", creality_placed_stl=True), output)
-        sent = json.loads(session.return_value.post.call_args.kwargs["data"])
-        self.assertTrue(sent["creality_placed_stl"])
-        self.assertEqual(zlib.decompress(base64.b64decode(sent["model"])), raw)
-        self.assertEqual(sent["creality_model_raw_sha256"], hashlib.sha256(raw).hexdigest())
+        model = bytes(80) + struct.pack("<I12fH", 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0)
+        for threshold, streamed in ((1024 * 1024, False), (1, True)):
+            with (self.subTest(streamed=streamed),
+                  patch("core.slicer_worker_client._STREAM_MODEL_THRESHOLD", threshold)):
+                self.assertEqual(run_remote_job(
+                    uuid.uuid4(), "crealityprint", "7.3.1", model, b"printer",
+                    b"filament", b"process", creality_placed_stl=True), output)
+                body = session.return_value.post.call_args.kwargs["data"]
+                self.assertEqual(isinstance(body, _StreamedModelRequest), streamed)
+                sent = json.loads(b"".join(body) if streamed else body)
+                self.assertTrue(sent["creality_placed_stl"])
+                self.assertEqual(zlib.decompress(base64.b64decode(sent["model"])), model)
+                self.assertEqual(sent["creality_model_raw_sha256"], hashlib.sha256(model).hexdigest())
+                self.assertEqual(_decode_payload(sent)["model"], model)
+                with self.assertRaisesRegex(WorkerError, "integrity"):
+                    _decode_payload({**sent, "creality_model_raw_sha256": "0" * 64})
 
     def test_unconfigured_and_invalid_urls_are_rejected(self):
         with patch.dict("os.environ", {}, clear=True):

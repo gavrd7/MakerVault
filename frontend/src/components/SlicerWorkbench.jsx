@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../api";
+import {engineRequest, engineStatusUrl} from "../slicerEngineRequests";
 import { useSlicerJobPolling } from "./useSlicerJobPolling.js";
 import { sliceJobNativePercent, sliceJobProgressLabel } from "./slicerJobProgress.js";
 import { Modal } from "./Common";
@@ -1100,7 +1101,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       const [catalogue, native, lifecycle] = await Promise.all([
         apiFetch("/api/printing/slicer/engines/"),
         apiFetch("/api/printing/slicer/profiles/"),
-        apiFetch("/api/printing/slicer/engines/operations/").catch(() => null),
+        engineRequest(engineStatusUrl).catch(() => null),
       ]);
       if (lifecycle) setEngineLifecyclePending(
         (lifecycle.operations || []).some(operation =>
@@ -1130,10 +1131,27 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
   // Continue observing an in-flight engine operation if the manager modal
   // closes, then reconcile the installed version/capabilities on completion.
   useEffect(() => {
-    if (!engineLifecyclePending) return undefined;
-    const timer = window.setInterval(() => { refreshEngineInstallation(); }, 2500);
-    return () => window.clearInterval(timer);
-  }, [engineLifecyclePending, refreshEngineInstallation]);
+    if (!engineLifecyclePending || profileModal === "engines") return undefined;
+    const controller = new AbortController();
+    let timer;
+    const poll = async () => {
+      try {
+        const report = await engineRequest(engineStatusUrl,{signal:controller.signal});
+        if (controller.signal.aborted) return;
+        if (report.host_updater_connected && !(report.operations || []).some(operation =>
+          ["queued", "downloading", "verifying", "staged", "activating"].includes(operation.status))) {
+          setEngineLifecyclePending(false);
+          refreshEngineInstallation();
+          return;
+        }
+      } catch {
+        // Do not suggest retrying a mutation if a status read temporarily fails.
+      }
+      if (!controller.signal.aborted) timer = window.setTimeout(poll,2500);
+    };
+    timer = window.setTimeout(poll,2500);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [engineLifecyclePending, profileModal, refreshEngineInstallation]);
 
   function configureCuraPlate(recipe) {
     const unchangedPrinter = curaRecipe?.machine === recipe.machine &&
@@ -2764,7 +2782,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       : engines.find(row => row.key === form.engine && row.available)?.installed_version;
     if (!targetVersion) {
       try {
-        const inventory = await apiFetch("/api/printing/slicer/engines/operations/");
+        const inventory = await engineRequest(engineStatusUrl);
         const active = inventory.installed_versions?.[form.engine]?.find(row => row.active === true);
         if (inventory.host_updater_connected && active?.version) targetVersion = active.version;
         else {
@@ -3466,7 +3484,8 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     </Modal>}
     {profileModal === "engines" && <Modal title="Slicer engine installations"
       subtitle="Optional self-hosted engines" onClose={() => { setProfileModal(""); refreshEngineInstallation(); }} wide>
-      <SlicerEngineManager engines={engines} onChanged={refreshEngineInstallation} />
+      <SlicerEngineManager engines={engines} onChanged={refreshEngineInstallation}
+        onOperationQueued={() => setEngineLifecyclePending(true)} />
       <div style={{paddingTop:"0.75rem"}}>
         <a href="https://github.com/gavrd7/MakerVault/blob/main/docs/guide/3d-printing/slicer.md"
           target="_blank" rel="noopener noreferrer">

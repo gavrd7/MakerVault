@@ -1,4 +1,5 @@
 """Offline tests for the isolated browser engine-installer service."""
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -48,6 +49,59 @@ class ProfileMetadataTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     installer._profile_metadata(repo, resource)
         request.assert_not_called()
+
+
+class DownloadProgressTests(unittest.TestCase):
+    def test_download_reports_each_percentage_once_and_still_checks_bytes(self):
+        class ShortReadResponse(io.BytesIO):
+            def read(self, size=-1):
+                return super().read(min(size, 1024))
+
+        body = b"0" * (256 * 1024)
+        release = {
+            "bundle_url": "https://github.com/example/engine/releases/download/v1/engine.AppImage",
+            "bundle_sha256": hashlib.sha256(body).hexdigest(),
+            "asset_size": len(body),
+        }
+        with TemporaryDirectory() as tmp, patch.object(
+            installer.urllib.request, "build_opener",
+        ) as build_opener:
+            target = Path(tmp) / "runtime"
+            build_opener.return_value.open.return_value = ShortReadResponse(body)
+            progress = []
+            installer._download(release, target, progress.append)
+            self.assertEqual(progress, list(range(66)))
+            self.assertEqual(target.read_bytes(), body)
+
+            build_opener.return_value.open.return_value = ShortReadResponse(b"1" * len(body))
+            with self.assertRaisesRegex(ValueError, "failed SHA-256 verification"):
+                installer._download(release, Path(tmp) / "mismatch", lambda _: None)
+
+
+class ImmediateCompletionTests(unittest.TestCase):
+    def test_fast_worker_still_acknowledges_a_queued_install_or_uninstall(self):
+        def complete_immediately(op_id, *_args):
+            installer.OPERATIONS[op_id]["status"] = "completed"
+
+        class InlineThread:
+            def __init__(self, *, target, args, daemon):
+                self.args = args
+
+            def start(self):
+                complete_immediately(*self.args)
+
+        approved = {"engine": "prusaslicer", "version": "2.9.8", "bundle_sha256": "b" * 64}
+        with (patch.object(installer, "OPERATIONS", {}),
+              patch.object(installer, "_persist_operations"),
+              patch.object(installer, "Thread", InlineThread),
+              patch.object(installer, "catalogue_response", return_value={"releases": [approved]}),
+              patch.object(installer, "release_catalogue", side_effect=AssertionError("No network discovery during admission")),
+              patch.object(installer, "installed_versions", return_value={"prusaslicer": [approved]})):
+            for request in (lambda: installer.start_install("prusaslicer", "2.9.8", "b" * 64),
+                            lambda: installer.start_lifecycle("prusaslicer", "all", "uninstall")):
+                response = request()
+                self.assertEqual(response["status"], "queued")
+                self.assertEqual(installer.OPERATIONS[response["id"]]["status"], "completed")
 
 
 class InstallerTests(unittest.TestCase):

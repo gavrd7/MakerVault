@@ -719,6 +719,8 @@ def _preview_on_worker(selection, receipt, raw, *, cutters=(), infill=None, brus
             result.extend(chunk)
     data = json.loads(result)
     if response.status_code == 422:
+        if isinstance(data, dict) and data.get("reason") == "cura-filament-diameter":
+            raise CuraPlateRejected("Choose a Cura filament profile with the diameter required by the selected printer. This is separate from the nozzle size.")
         if isinstance(data, dict) and data.get("reason") == "cura-plate-process-profile":
             raise CuraPlateRejected("This signed Cura profile has not qualified for custom plate process settings. Use the profile defaults or another signed recipe.")
         if isinstance(data, dict) and data.get("reason") == "cura-exterior-surface-profile":
