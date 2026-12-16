@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
 from slicer_worker.engine_store_admin import _manifest, _write
 from slicer_worker.engine_store_lifecycle import (
@@ -42,6 +43,36 @@ class EngineLifecycleTests(TestCase):
         self.assertEqual({x["version"] for x in versions["orcaslicer"]}, {"2.4.2", "2.5.0"})
         self.assertEqual([x["version"] for x in versions["crealityprint"]], ["7.3.1"])
         self.assertTrue(next(x for x in versions["orcaslicer"] if x["version"] == "2.5.0")["active"])
+
+    def test_status_inventory_tolerates_rollback_snapshot_removed_during_read(self):
+        snapshot = self.store / "previous.json"
+        snapshot.write_text(json.dumps(_manifest(self.store)))
+        read_text = Path.read_text
+
+        def concurrently_removed(path, *args, **kwargs):
+            if path == snapshot:
+                path.unlink()
+            return read_text(path, *args, **kwargs)
+
+        with patch.object(Path, "read_text", concurrently_removed):
+            versions = installed_versions(self.store)
+        self.assertFalse(snapshot.exists())
+        self.assertTrue(any(row["active"] for row in versions["orcaslicer"]))
+        self.assertTrue(versions["crealityprint"][0]["active"])
+
+    def test_status_inventory_tolerates_engine_root_removed_during_iteration(self):
+        root = self.store / "versions" / "orcaslicer"
+        iterdir = Path.iterdir
+
+        def concurrently_removed(path):
+            if path == root:
+                raise FileNotFoundError(path)
+            return iterdir(path)
+
+        with patch.object(Path, "iterdir", concurrently_removed):
+            versions = installed_versions(self.store)
+        self.assertEqual(versions["orcaslicer"], [])
+        self.assertTrue(versions["crealityprint"][0]["active"])
 
     def test_downgrade_and_reupgrade_only_change_selected_engine(self):
         activate_installed(self.store, "orcaslicer", "2.4.2")
