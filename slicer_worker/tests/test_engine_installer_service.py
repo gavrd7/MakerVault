@@ -50,6 +50,32 @@ class ProfileMetadataTests(unittest.TestCase):
         request.assert_not_called()
 
 
+class ImmediateCompletionTests(unittest.TestCase):
+    def test_fast_worker_still_acknowledges_a_queued_install_or_uninstall(self):
+        def complete_immediately(op_id, *_args):
+            installer.OPERATIONS[op_id]["status"] = "completed"
+
+        class InlineThread:
+            def __init__(self, *, target, args, daemon):
+                self.args = args
+
+            def start(self):
+                complete_immediately(*self.args)
+
+        approved = {"engine": "prusaslicer", "version": "2.9.8", "bundle_sha256": "b" * 64}
+        with (patch.object(installer, "OPERATIONS", {}),
+              patch.object(installer, "_persist_operations"),
+              patch.object(installer, "Thread", InlineThread),
+              patch.object(installer, "catalogue_response", return_value={"releases": [approved]}),
+              patch.object(installer, "release_catalogue", side_effect=AssertionError("No network discovery during admission")),
+              patch.object(installer, "installed_versions", return_value={"prusaslicer": [approved]})):
+            for request in (lambda: installer.start_install("prusaslicer", "2.9.8", "b" * 64),
+                            lambda: installer.start_lifecycle("prusaslicer", "all", "uninstall")):
+                response = request()
+                self.assertEqual(response["status"], "queued")
+                self.assertEqual(installer.OPERATIONS[response["id"]]["status"], "completed")
+
+
 class InstallerTests(unittest.TestCase):
     def setUp(self):
         installer.RELEASE_CACHE["items"] = []
