@@ -71,8 +71,8 @@ ghcr.io/gavrd7/makervault:latest
 You normally do not need to add anything to `.env`. If you want to stay on a specific release until you deliberately upgrade, set:
 
 ```dotenv
-MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.9.4
-MAKERVAULT_SLICER_WORKER_IMAGE=ghcr.io/gavrd7/makervault-slicer:1.9.4
+MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.9.5
+MAKERVAULT_SLICER_WORKER_IMAGE=ghcr.io/gavrd7/makervault-slicer:1.9.5
 ```
 
 These settings pin the application and slicer images. They do not change your database or storage. MakerVault uses the published GHCR application image; no local build is part of the standard installation.
@@ -83,9 +83,9 @@ The standard stack includes a separate `makervault-slicer` container. **You don'
 
 The first-time setup helper generates a strong worker token and a **different** installer token alongside the application and database secrets. They are kept in your private `.env` and must not be shared.
 
-The v1.9.4 release workflow publishes the combined slicer image alongside the MakerVault application and embeds the reviewed slicer digest into the application image. For a pinned installation, use `ghcr.io/gavrd7/makervault-slicer:1.9.4`. By default, signed-in users can install and choose individual OrcaSlicer, Creality Print, Bambu Studio, PrusaSlicer, Snapmaker Orca, Elegoo Slicer, Anycubic Slicer Next and UltiMaker Cura engines through MakerVault. For the normal GHCR installation, no slicer image/digest environment variables are necessary. Advanced deployments can override image identities when using independently reviewed images; the approval check still requires matching immutable digests.
+The v1.9.5 release workflow publishes the combined slicer image alongside the MakerVault application and embeds the reviewed slicer digest into the application image. For a pinned installation, use `ghcr.io/gavrd7/makervault-slicer:1.9.5`. By default, signed-in users can install and choose individual OrcaSlicer, Creality Print, Bambu Studio, PrusaSlicer, Snapmaker Orca, Elegoo Slicer, Anycubic Slicer Next and UltiMaker Cura engines through MakerVault. For the normal GHCR installation, no slicer image/digest environment variables are necessary. Advanced deployments can override image identities when using independently reviewed images; the approval check still requires matching immutable digests.
 
-The older `makervault-slicer:0.1.0` image is **not** the combined worker/installer and must not be used in v1.9.4.
+The older `makervault-slicer:0.1.0` image is **not** the combined worker/installer and must not be used in v1.9.5.
 
 For persistent storage, `SLICER_ENGINE_STORAGE` can be a Docker volume name or an absolute host directory, just like `MEDIA_STORAGE`, `KEY_STORAGE`, `BACKUP_STORAGE`, `POSTGRES_STORAGE` and `REDIS_STORAGE`. The slicer folder must be owned by UID 10002 with no group/world write permission; see [storage options](storage.md#slicer-engine-store-permissions-important-for-custom-mounts). Use `sudo docker compose config --quiet` to validate the complete configuration without revealing secret values. See the [Slicer guide](../3d-printing/slicer.md) for native engine installation and safe print checks.
 
