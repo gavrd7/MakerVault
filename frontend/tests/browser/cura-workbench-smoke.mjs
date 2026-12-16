@@ -210,13 +210,18 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
       if (key in plateControls) {
         await selectCuraSettingsGroup(page, "Quality");
         const selector = page.getByRole("combobox", {name, exact: true});
-        if (key === "bottom_surface_pattern") assert.equal(await selector.locator('option[value="monotonic_lines"]').count(), 0);
-        await selector.selectOption(plateControls[key]);
+        await selector.click();
+        const list = page.getByRole("listbox", {name, exact: true});
+        if (key === "bottom_surface_pattern") assert.equal(await list.locator('[data-pattern-value="monotonic_lines"]').count(), 0);
+        await list.locator('[data-pattern-value="' + plateControls[key] + '"]').click();
+        assert.equal(await selector.locator("svg").count(), 1);
       }
     }
     if ("sparse_infill_pattern" in plateControls) {
       await selectCuraSettingsGroup(page, "Strength");
-      await page.getByRole("combobox", {name: "Sparse infill pattern", exact: true}).selectOption(plateControls.sparse_infill_pattern);
+      await page.getByRole("combobox", {name: "Sparse infill pattern", exact: true}).click();
+      await page.getByRole("listbox", {name: "Sparse infill pattern", exact: true})
+        .locator('[data-pattern-value="' + plateControls.sparse_infill_pattern + '"]').click();
     }
     if ("seam_position" in plateControls) {
       await selectCuraSettingsGroup(page, "Quality");
@@ -362,7 +367,7 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     for (const [key, name] of [["top_surface_pattern", "Top surface pattern"], ["bottom_surface_pattern", "Bottom surface pattern"]]) {
       if (key in plateControls) {
         await selectCuraSettingsGroup(page, "Quality");
-        assert.equal(await page.getByRole("combobox", {name, exact: true}).inputValue(), plateControls[key]);
+        assert.equal(await page.getByRole("combobox", {name, exact: true}).getAttribute("data-pattern-value"), plateControls[key]);
       }
     }
     for (const [key, name] of CURA_PLATE_INPUTS) {
@@ -373,7 +378,7 @@ async function workbenchFlow(page, origin, live = false, batch = false, archive 
     }
     if ("sparse_infill_pattern" in plateControls) {
       await selectCuraSettingsGroup(page, "Strength");
-      assert.equal(await page.getByRole("combobox", {name: "Sparse infill pattern", exact: true}).inputValue(), plateControls.sparse_infill_pattern);
+      assert.equal(await page.getByRole("combobox", {name: "Sparse infill pattern", exact: true}).getAttribute("data-pattern-value"), plateControls.sparse_infill_pattern);
     }
     if ("seam_position" in plateControls) {
       await selectCuraSettingsGroup(page, "Quality");
@@ -463,6 +468,7 @@ async function exercise(browser, origin, viewport, mobile) {
     let drafts = 0;
     let removalEnabled = false;
     let manualTree = false;
+    let plainPatterns = false;
     const treeControls = {adhesion: "none", auto_supports: false, support_structure: "tree"};
     const variantFields = {variant_path: "variants/ender3_04.inst.cfg",
       variant_quality_path: "quality/creality/ender3_04.inst.cfg"};
@@ -474,6 +480,8 @@ async function exercise(browser, origin, viewport, mobile) {
       plate_objects: [{...model, paint_asset_id: "paint"}], save_gcode_to_library: true,
       cura_offline: {selection: {...selection, ...variantFields}, receipt, nozzle, brush: treeBrush,
         plate_controls: treeControls}}};
+    const plainPatternJob = {...job, settings:{workflow:"interactive", plate_label:"Workbench plate",
+      plate_objects:[model], cura_offline:{selection:{...selection,...variantFields}, receipt,nozzle}}};
     let oldInstalled = true;
     const oldVersion = "5.13.0";
     const removals = [];
@@ -537,14 +545,14 @@ async function exercise(browser, origin, viewport, mobile) {
       if (p === "/api/printing/slicer/cura-preview/nozzles/" && method === "POST") {
         const {source_receipt, ...recipe} = request.postDataJSON();
         return json({engine: "cura", preview_only: true, source_receipt, selection: recipe,
-          nozzle_options: manualTree ? [{...variantFields, nozzle, process_defaults: {layer_height: .2}}] : []});
+          nozzle_options: (manualTree || plainPatterns) ? [{...variantFields, nozzle, process_defaults: {layer_height: .2}}] : []});
       }
       if (p === "/api/printing/slicer/cura-preview/placement/" && method === "POST") {
         posts.push([p, request.postDataJSON()]);
         return json({engine: "cura", machine, version, preview_only: true, source_receipt: receipt,
           bed: {size_mm: [235, 235], height_mm: 250, center_origin: false, offline_queue_available: true,
             negative_cutter_limit: 2, infill_modifier: true, brush_modes: ["seam", "support"],
-            ...(manualTree ? {object_walls: true} : {})}});
+            ...((manualTree || plainPatterns) ? {object_walls: true} : {})}});
       }
       if (p === "/api/printing/slicer/paint-assets/paint/" && manualTree) return json({
         paint: {support_paint: {version: 2, signature: "fixture", regions: [{slot: 0,
@@ -563,7 +571,7 @@ async function exercise(browser, origin, viewport, mobile) {
       }
       if (p === "/api/printing/slicer/jobs/" && method === "GET") return json({jobs: queued
         ? [{...job, id: "slice", status: "completed", output_asset: output, output_asset_id: output.id, gcode_in_library: true}, job]
-        : [manualTree ? treeJob : job]});
+        : [plainPatterns ? plainPatternJob : manualTree ? treeJob : job]});
       if (p === "/api/files/gcode/gcode/inspect/") return json(gcodeReport);
       if (p === "/api/files/gcode/gcode/layers/") return json({layers: []});
       if (p === "/api/files/gcode/gcode/layer/") return json({segments: gcodeReport.analysis.slicer_preview.segments});
@@ -652,6 +660,39 @@ async function exercise(browser, origin, viewport, mobile) {
       await page.unroute(heldPattern, hold);
     }
 
+    const verifyCuraPatterns = async () => {
+      plainPatterns = true;
+      queued = false;
+      await page.goto(origin + "/tests/browser/cura-workbench.html");
+      await page.getByText(/Cura plate loaded/).waitFor();
+      await page.getByRole("button", {name:"Reuse saved profiles", exact:true}).click();
+      await page.getByText("Saved signed Cura profiles restored. Review the plate before slicing.", {exact:true}).waitFor();
+      const settingsTab = page.getByRole("tab", {name:"Print Settings", exact:true});
+      if (await settingsTab.isVisible()) await settingsTab.click();
+      for (const [label, group, value] of [
+        ["Top surface pattern", "Quality", "monotonic_lines"],
+        ["Bottom surface pattern", "Quality", "concentric"],
+        ["Sparse infill pattern", "Strength", "trihexagon"],
+      ]) {
+        await selectCuraSettingsGroup(page, group);
+        const selector = page.getByRole("combobox", {name:label,exact:true});
+        await selector.click();
+        const list = page.getByRole("listbox", {name:label,exact:true});
+        const option = list.locator('[data-pattern-value="' + value + '"]');
+        assert.equal(await option.locator("svg").count(), 1);
+        await option.click();
+        assert.equal(await selector.getAttribute("data-pattern-value"), value);
+        await selector.click();
+        await list.getByRole("option", {name:"Profile default",exact:true}).click();
+        assert.equal(await selector.getAttribute("data-pattern-value"), "");
+      }
+      console.log(`Passed ${mobile ? "mobile" : "desktop"} Cura illustrated pattern controls`);
+    };
+    if (process.env.MAKERVAULT_CURA_PATTERN_ONLY === "1") {
+      await verifyCuraPatterns();
+      return;
+    }
+
     await workbenchFlow(page, origin);
     assert.equal(seen.has("/api/files/gcode/gcode/inspect/"), true);
     assert.deepEqual(posts.map(([path]) => path), [
@@ -725,6 +766,7 @@ async function exercise(browser, origin, viewport, mobile) {
     assert.deepEqual(surprises, []);
     assert.deepEqual(errors, []);
     console.log(`Passed ${mobile ? "mobile" : "desktop"} Cura manual raft paint draft controls`);
+    await verifyCuraPatterns();
   } finally {
     await context.close();
   }

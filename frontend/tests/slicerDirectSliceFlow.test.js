@@ -180,8 +180,8 @@ test("the Cura preview branch uses the active prepared plate without creating a 
   assert.match(scoped, /negative_cutter_limit/);
   assert.doesNotMatch(scoped.slice(scoped.indexOf('const result = await apiFetch("/api/printing/slicer/cura-preview/"')), /onOpenGcode|output_asset/);
   assert.match(source, /const displayedPlate = curaRecipe \? \{\s*\.\.\.curaRecipe\.bed/);
-  assert.match(prepare, /onClick=\{onSlice\}>Slice</);
-  assert.match(prepare, /\(!curaPreviewMode \|\| curaPreviewMode.batchAvailable\) && sliceMenuOpen/);
+  assert.match(prepare, /onSlice\?\.\(\); \}\}>Slice</);
+  assert.match(prepare, /const hasSliceMenu = !curaProjectPending && \(!curaPreviewMode \|\| curaPreviewMode\.batchAvailable\)/);
 });
 
 test("Cura keeps shared Workbench action names and describes preview-only slices separately", () => {

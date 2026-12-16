@@ -393,7 +393,8 @@ def _decode_payload(payload):
         if (not ((payload["engine"] in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"} and model_format == "3mf") or
                  (payload["engine"] == "crealityprint" and (
                     (model_format == "stl" and "creality_model_stls" in payload) or
-                    (model_format == "3mf" and payload.get("creality_native_project") is True))))
+                    (model_format == "3mf" and (payload.get("creality_native_project") is True
+                                                or payload.get("creality_native_project") == "expanded-v1")))))
                 or not isinstance(palette, list) or not 2 <= len(palette) <= 16
                 or (payload["engine"] == "anycubicslicernext" and len(palette) > 4
                     and not _anycubic_expanded_qualified(payload["engine_version"], full=len(palette) > 8))):
@@ -686,24 +687,26 @@ def _decode_payload(payload):
         files["independent_objects"] = count
     if "creality_native_project" in payload:
         from .creality_project_validation import (
-            PLAIN_CONTRACT, PLAIN_VERSIONS, validate_creality_project,
+            EXPANDED_CONTRACT, EXPANDED_PALETTES, PLAIN_CONTRACT,
+            is_expanded_creality_version, validate_creality_project,
         )
         mode = payload["creality_native_project"]
         plain = mode == PLAIN_CONTRACT
+        expanded = mode == EXPANDED_CONTRACT
+        count = len(files.get("filament_profiles", []))
+        version = payload["engine_version"]
         if (payload["engine"] != "crealityprint" or model_format != "3mf"
                 or "native_modifier_project" in payload
                 or "creality_model_stls" in payload or "creality_tool_ids" in payload
-                or (plain and (payload["engine_version"] not in PLAIN_VERSIONS
-                               or "filament_profiles" in payload))
-                or (not plain and (mode is not True
-                                   or len(files.get("filament_profiles", [])) != 2))):
+                or (plain and (not is_expanded_creality_version(version) or "filament_profiles" in payload))
+                or (expanded and (not is_expanded_creality_version(version) or count not in EXPANDED_PALETTES))
+                or (not plain and not expanded and (mode is not True or count != 2))):
             raise WorkerError("Invalid Creality project slicing contract.")
-        if plain:
-            validate_creality_project(files["model"], native_tool_count=1,
-                                      expected_version=payload["engine_version"])
-        else:
-            validate_creality_project(files["model"], native_tool_count=2)
-        files["creality_native_project"] = mode
+        validate_creality_project(
+            files["model"], native_tool_count=1 if plain else count,
+            expected_version=version if plain or expanded else None,
+            expanded=expanded)
+        files["creality_native_project"] = f"{mode}:{count}:{version}" if expanded else mode
     elif model_format == "3mf" and payload["engine"] == "prusaslicer":
         if not (files.get("prusa_offline_mmu") or files.get("prusa_offline_xl") or files.get("prusa_offline_colour") or
                 files.get("prusa_offline_xl_colour") or

@@ -569,15 +569,17 @@ def _is_k2(connection):
     return bool(re.search(r"\bK2(?:\b|$)", model.upper()))
 
 
-def _mapped_cfs_entries(connection, requirements, requested):
+def _mapped_cfs_entries(connection, requirements, requested, *, expanded=False):
     """Build validated tool-to-slot mappings from current native CFS telemetry."""
     context = creality_cfs_context(connection)
     if not _is_k2(connection):
         raise GcodeSubmissionError("Native CFS slot mapping currently supports K2 models only.", 409)
     if not context["verified"] or context["connected"] is not True:
         raise GcodeSubmissionError("Fresh CFS slot information is required before mapping.", 409)
-    if not isinstance(requirements, list) or not 1 <= len(requirements) <= 4:
-        raise GcodeSubmissionError("G-code must declare one to four material types for CFS mapping.", 409)
+    from .creality_gcode import MAX_CFS_TOOLS, cfs_wire_tool_id
+    limit = MAX_CFS_TOOLS if expanded else 4
+    if not isinstance(requirements, list) or not 1 <= len(requirements) <= limit:
+        raise GcodeSubmissionError(f"G-code must declare one to {limit} material types for CFS mapping.", 409)
     if not isinstance(requested, list) or len(requested) != len(requirements):
         raise GcodeSubmissionError("Select a CFS slot for each sliced filament.", 400)
     selections = {}
@@ -609,9 +611,9 @@ def _mapped_cfs_entries(connection, requirements, requested):
             raise GcodeSubmissionError(
                 "Multiple logical tools cannot target the same physical CFS bay.", 409)
         used_bays.add(bay)
-        if not 0 <= index <= 3:
-            raise GcodeSubmissionError("This K2 mapping supports slicer tools 0–3 only.", 409)
-        mapping.append({"id": "T1" + "ABCD"[index], "type": actual, "color": colour,
+        if not 0 <= index < limit:
+            raise GcodeSubmissionError(f"This K2 mapping supports slicer tools 0–{limit - 1} only.", 409)
+        mapping.append({"id": cfs_wire_tool_id(index), "type": actual, "color": colour,
                         "boxId": selected["box_id"], "materialId": selected["slot_id"]})
     return mapping
 
@@ -626,7 +628,8 @@ def _supervised_creality_test_preflight(connection, user, asset, payload):
     from .models import SliceJob, PrinterFilamentSlot
     from .slicer_creality_cfs_audit import (
         audit_creality_cfs_assignments, audit_creality_gcode_for_cfs,
-        creality_cfs_audit_objects, CrealityCfsAuditError,
+        creality_cfs_audit_objects, expanded_creality_cfs_audit_objects,
+        CrealityCfsAuditError,
     )
     if (payload.get("creality_supervised_test") is not True
             or payload.get("creality_test_confirmed") is not True
@@ -636,8 +639,20 @@ def _supervised_creality_test_preflight(connection, user, asset, payload):
             or not _is_k2(connection)
             or connection.adapter not in {"creality_local", "moonraker"}):
         raise GcodeSubmissionError(
-            "This Creality two-colour test requires explicit K2 supervised confirmation.", 409)
+            "This Creality colour test requires explicit K2 supervised confirmation.", 409)
     metadata = asset.metadata or {}
+    expanded = metadata.get("creality_expanded_offline") is True
+    if expanded:
+        receipt = metadata.get("creality_cfs_dispatch")
+        if metadata.get("generated_by") != "makervault-slicer" or not isinstance(receipt, dict):
+            raise GcodeSubmissionError("Reslice on this build to obtain a verified K2 tool-to-bay receipt.", 409)
+        printer = connection.printer
+        identifying_model = (getattr(getattr(printer, "catalog_model", None), "name", None)
+                             or printer.model)
+        actual = str(identifying_model).strip().lower().removeprefix("creality ").removesuffix(" combo")
+        expected = str(receipt.get("machine", "")).lower().removeprefix("creality ")
+        if actual not in {"k2", "k2 plus"} or actual != expected:
+            raise GcodeSubmissionError("The connected K2 model does not match this supervised stock slice.", 409)
     if (metadata.get("multi_material_test") is not True
             or metadata.get("engine") != "crealityprint"
             or metadata.get("printer_submission_verified") is not False
@@ -645,9 +660,11 @@ def _supervised_creality_test_preflight(connection, user, asset, payload):
             or str(payload.get("creality_test_sha256") or "") != str(asset.sha256)):
         raise GcodeSubmissionError("Selected test G-code identity was not confirmed.", 409)
     # Keep the initial physical validation deliberately small and reversible.
-    if not 0 < asset.file.size <= 2 * 1024 * 1024:
+    max_test_mib = 8 if expanded else 2
+    max_test_bytes = max_test_mib * 1024 * 1024
+    if not 0 < asset.file.size <= max_test_bytes:
         raise GcodeSubmissionError(
-            "Initial supervised CFS tests must use G-code at most 2 MiB.", 409)
+            f"Initial supervised CFS tests must use G-code at most {max_test_mib} MiB.", 409)
     job = SliceJob.objects.select_related("output_asset").filter(
         owner=user, printer_id=connection.printer_id,
         output_asset=asset, engine="crealityprint", status="completed",
@@ -661,8 +678,11 @@ def _supervised_creality_test_preflight(connection, user, asset, payload):
         # the persisted job or trusting the browser's submitted mapping.
         expanded_settings = expand_painted_settings(user, job.settings or {})
         saved_objects = expanded_settings.get("plate_objects") or []
-        objects = creality_cfs_audit_objects(
-            saved_objects, printer_id=job.printer_id)
+        if expanded:
+            objects = expanded_creality_cfs_audit_objects(
+                job, metadata["creality_cfs_dispatch"])
+        else:
+            objects = creality_cfs_audit_objects(saved_objects, printer_id=job.printer_id)
     except (CrealityCfsAuditError, ValueError, OSError) as exc:
         raise GcodeSubmissionError("Invalid saved CFS assignments: " + str(exc), 409) from exc
     job.settings = expanded_settings  # in-memory only; audit real painted paths
@@ -670,18 +690,20 @@ def _supervised_creality_test_preflight(connection, user, asset, payload):
         item.get("material_slot", {}).get("slot_id")
         for item in objects if isinstance(item, dict)
     ]
-    if len(ids) != 2 or any(not isinstance(value, str) for value in ids):
+    if len(ids) not in (range(3, 17) if expanded else (2,)) or any(not isinstance(value, str) for value in ids):
         raise GcodeSubmissionError("Incomplete saved CFS slot assignments.", 409)
     slots = list(PrinterFilamentSlot.objects.filter(
         printer_id=connection.printer_id, pk__in=ids, system="creality_cfs"))
     try:
         report = audit_creality_cfs_assignments(
             objects, slots, creality_cfs_context(connection),
-            printer_id=connection.printer_id,
+            printer_id=connection.printer_id, expanded=expanded,
         )
         with asset.file.storage.open(asset.file.name, "rb") as file:
-            raw = file.read(2 * 1024 * 1024 + 1)
-        report = audit_creality_gcode_for_cfs(job, report, raw)
+            raw = file.read(max_test_bytes + 1)
+        if len(raw) != asset.file.size or len(raw) > max_test_bytes:
+            raise CrealityCfsAuditError("Stored G-code size changed during the audit.")
+        report = audit_creality_gcode_for_cfs(job, report, raw, expanded=expanded)
     except (CrealityCfsAuditError, OSError, ValueError) as exc:
         raise GcodeSubmissionError("CFS supervised test preflight failed: " + str(exc), 409) from exc
     expected = [
@@ -1180,6 +1202,7 @@ def submit(connection, user, payload):
         raise GcodeSubmissionError("A unique submission ID is required.", 400) from exc
 
     asset = None
+    expanded_creality = False
     cura_target = None
     remote_path = str(payload.get("printer_path") or "").strip() if source == "printer" else ""
     if source == "printer" and not _valid_path(remote_path):
@@ -1222,6 +1245,7 @@ def submit(connection, user, payload):
                     "Complete manufacturer-specific toolchange verification first.", 409
                 )
             _supervised_creality_test_preflight(connection, user, asset, payload)
+            expanded_creality = (asset.metadata or {}).get("creality_expanded_offline") is True
         if (asset.metadata or {}).get("variable_layer_test") is True and not snapmaker_native_submission:
             raise GcodeSubmissionError(
                 "Variable layer-height test G-code is not approved for printer upload "
@@ -1334,7 +1358,9 @@ def submit(connection, user, payload):
         if use_mapped_cfs and not (report.get("filaments") or {}).get("usage_confident"):
             raise GcodeSubmissionError("Cannot reliably identify which filaments are actually printed. Use the original slicer mapping or upload only.", 409)
         if use_mapped_cfs:
-            mapping_entries = _mapped_cfs_entries(connection, (report.get("filaments") or {}).get("used_requirements"), payload.get("cfs_mapping"))
+            mapping_entries = _mapped_cfs_entries(
+                connection, (report.get("filaments") or {}).get("used_requirements"),
+                payload.get("cfs_mapping"), expanded=expanded_creality)
         verdict = compare_printer_metadata(report, connection.printer)
         if verdict["status"] == "mismatch":
             raise GcodeSubmissionError(verdict["reason"])
@@ -1365,7 +1391,11 @@ def submit(connection, user, payload):
         connection.refresh_from_db()
         _require_action_ready(connection, action, use_sliced_cfs=use_sliced_cfs, use_mapped_cfs=use_mapped_cfs)
         if use_mapped_cfs:
-            mapping_entries = _mapped_cfs_entries(connection, (report.get("filaments") or {}).get("used_requirements"), payload.get("cfs_mapping"))
+            mapping_entries = _mapped_cfs_entries(
+                connection, (report.get("filaments") or {}).get("used_requirements"),
+                payload.get("cfs_mapping"), expanded=expanded_creality)
+            if expanded_creality:
+                _supervised_creality_test_preflight(connection, user, asset, payload)
         base, headers = (None, None) if connection.adapter in {"flashforge", "creality_local"} else _printer_endpoint(connection)
         if connection.adapter == "prusa":
             _prusalink_capability_probe(connection, upload=(source == "makervault"))
@@ -1446,7 +1476,9 @@ def submit(connection, user, payload):
                 mapped_native_connection.refresh_from_db()
                 if connection.adapter == "creality_local":
                     connection.refresh_from_db()
-                mapping_entries = _mapped_cfs_entries(connection, (report.get("filaments") or {}).get("used_requirements"), payload.get("cfs_mapping"))
+                mapping_entries = _mapped_cfs_entries(
+                    connection, (report.get("filaments") or {}).get("used_requirements"),
+                    payload.get("cfs_mapping"), expanded=expanded_creality)
                 if asset is not None and (asset.metadata or {}).get("multi_material_test") is True:
                     # Re-check the exact owned slice and its selected CFS bays
                     # after the final telemetry refresh and file transfer.

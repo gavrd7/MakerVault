@@ -689,6 +689,34 @@ class CrealityPositionedPlateTests(SimpleTestCase):
         self.assertEqual(len(project["flush_volumes_vector"]), 8)
         self.assertEqual(project["filament_type"], ["PLA"] * 4)
 
+    def test_expanded_research_palette_binds_each_profile_without_padding(self):
+        from core.slicer_creality_project import _native_palette_settings
+        for count in (8, 16):
+            with self.subTest(count=count):
+                names = [f"Owned native slot {i}" for i in range(count)]
+                colours = [f"#{i:06X}" for i in range(count)]
+                project = {"filament_settings_id": names, "filament_colour": colours}
+                self.assertEqual(_native_palette_settings(
+                    project, [None] * count, palette_slots=count), count)
+                self.assertEqual(project["filament_settings_id"], names)
+                self.assertEqual(project["filament_colour"], colours)
+                self.assertEqual(project["filament_map"], ["1"] * count)
+                matrix = project["flush_volumes_matrix"]
+                self.assertEqual(len(matrix), count ** 2)
+                self.assertTrue(all((value == "0") == (i // count == i % count)
+                                    for i, value in enumerate(matrix)))
+
+    def test_wider_palette_rejects_incomplete_or_unsupported_dimensions(self):
+        from core.slicer_creality_project import _native_palette_settings
+        from core.slicer_profiles import SlicerProfileError
+        for count, width in ((2, 8), (4, 8), (8, 4), (12, 12), (16, 8)):
+            with self.subTest(count=count, width=width), self.assertRaises(SlicerProfileError):
+                _native_palette_settings({}, [None] * count, palette_slots=width)
+        with self.assertRaisesRegex(SlicerProfileError, "physical filament colour palette"):
+            _native_palette_settings({"filament_settings_id": ["slot"] * 8,
+                                      "filament_colour": ["#111111", "#222222"]},
+                                     [None] * 8, palette_slots=8)
+
     def test_reference_schema_required_cfs_keys(self):
         import json
         from core.slicer_creality_project import build_creality_project_candidate

@@ -96,6 +96,7 @@ from django.core.files.base import ContentFile
 from django.core.exceptions import ValidationError
 from .storage_usage import ensure_storage_capacity, StorageQuotaExceeded
 from .slicer_approval import approve_profiles_for_worker
+from .slicer_job_bulk import REMOVED_GCODE_HISTORY_MESSAGE
 from .slicer_execution import (
     SlicerExecutionError, verified_installation, validate_scheduling, queue_draft,
 )
@@ -166,6 +167,8 @@ def serialise(job, installed=None, temp_assets=None, *, list_view=False, cura_av
     return {
         "id": str(job.id),
         "status": job.status,
+        "removed_gcode_history": (job.status == "stale" and not job.output_asset_id
+                                  and job.message == REMOVED_GCODE_HISTORY_MESSAGE),
         "can_slice": can_slice,
         "progress": job.progress,
         "progress_phase": describe_phase(job),
@@ -200,6 +203,8 @@ def serialise(job, installed=None, temp_assets=None, *, list_view=False, cura_av
             "filename": (job.output_asset.metadata or {}).get("original_name") or job.output_asset.name,
             # Only the slice owner sees these test eligibility facts. Merely
             # receiving them does not authorise a print-start operation.
+            "creality_expanded_supervised": bool(
+                isinstance((job.output_asset.metadata or {}).get("creality_cfs_dispatch"), dict)),
             "creality_test_sha256": job.output_asset.sha256
                 if (job.engine == "crealityprint"
                     and (job.output_asset.metadata or {}).get("multi_material_test") is True
@@ -1713,13 +1718,15 @@ def jobs(request):
         # Cache each receipt check only for this response, never across
         # installation, removal or a later request.
         cura_availability = {}
-        return JsonResponse({
+        response = JsonResponse({
             "jobs": [serialise(job, installed, temp_assets=temporary_assets,
                                list_view=True, cura_availability=cura_availability) for job in saved_jobs],
             "worker_configured": bool(installed),
             "can_cancel": request.user.has_perm("core.change_slicejob"),
             "can_delete": request.user.has_perm("core.delete_slicejob"),
         })
+        response["Cache-Control"] = "private, no-store"
+        return response
     if not request.user.has_perm("core.add_fileasset"):
         return _error("You do not have permission to prepare slicing jobs.", 403)
     try:
@@ -2515,7 +2522,7 @@ def delete_profile(request, profile_id):
         # stale history with this exact message. It is no longer retryable:
         # no native preset needs to remain registered merely for that record.
         archived_slice = (Q(status="completed") |
-                          Q(status="stale", message="Private unsaved G-code removed; slice history retained."))
+                          Q(status="stale", message=REMOVED_GCODE_HISTORY_MESSAGE))
         if linked.exclude(archived_slice).exists():
             return _error(
                 "This profile is still required by an unsliced, active or retryable "

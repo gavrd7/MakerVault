@@ -415,7 +415,8 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
         if (not ((engine in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"} and model_format == "3mf") or
                  (engine == "crealityprint" and
                   ((model_format == "stl" and creality_model_stls is not None) or
-                   (model_format == "3mf" and creality_native_project is True))))
+                   (model_format == "3mf" and (creality_native_project is True
+                                             or creality_native_project == "expanded-v1")))))
                 or not isinstance(filament_profiles, (list, tuple))
                 or not 2 <= len(filament_profiles) <= 16
                 or (engine == "anycubicslicernext" and len(filament_profiles) > 4)):
@@ -493,13 +494,19 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
             raise SlicerWorkerError("Unsupported native Elegoo combined colour/support transport.")
         payload["elegoo_colour_support_project"] = True
     if creality_native_project:
+        from .slicer_creality_qualification import EXPANDED_PALETTES, is_expanded_creality_version
+
         plain = creality_native_project == "plain-v1"
+        expanded = creality_native_project == "expanded-v1"
         if (engine != "crealityprint" or model_format != "3mf"
                 or native_modifier_project or creality_model_stls is not None
                 or creality_tool_ids is not None
-                or (plain and (version not in {"7.3.1", "7.3.2"} or filament_profiles is not None))
-                or (not plain and (creality_native_project is not True
-                                   or filament_profiles is None or len(filament_profiles) != 2))):
+                or (plain and (not is_expanded_creality_version(version) or filament_profiles is not None))
+                or (expanded and (not is_expanded_creality_version(version) or filament_profiles is None
+                                  or len(filament_profiles) not in EXPANDED_PALETTES))
+                or (not plain and not expanded and (
+                    creality_native_project is not True
+                    or filament_profiles is None or len(filament_profiles) != 2))):
             raise SlicerWorkerError("Invalid Creality self-contained project contract.")
         payload["creality_native_project"] = creality_native_project
     if creality_model_stls is not None:

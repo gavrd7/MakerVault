@@ -164,7 +164,7 @@ Open **MakerVault Slicer** and select **View engine installations** (or its equi
 | Engine | Native integration |
 | --- | --- |
 | **OrcaSlicer 2.5.0 / reviewed 2.5.3** | Integrated native slicing, official profiles and supported painting; reviewed 2.5.3 compatibility AppImage with exact checksum, independent 2.5.0 rollback, and real K1/K2 G-code and modifier validation |
-| **Creality Print** | Integrated native slicing, Creality profiles and supported multi-material/painting functions |
+| **Creality Print** | Native slicing, Creality profiles and supported multi-material/painting; qualified expanded CFS plates are preview-only |
 | **Bambu Studio** | Integrated native slicing, native profile catalogues, multi-colour assignments and validated painting functions |
 | **PrusaSlicer** | Official GPG-verified Flathub/OSTree Linux application and GNOME runtime; existing installed versions remain supported. The prior 2.9.7 MMU/XL/INDX native test evidence, restrictions and material/tool audits are still version-specific. |
 | **Snapmaker Orca** | U1-oriented native slicing, shared profile management, paint/modifier and combined-feature software acceptance with engine/version-specific guards; U1 physical printing and toolchange behaviour remain unverified. |

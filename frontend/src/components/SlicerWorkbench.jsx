@@ -10,6 +10,7 @@ import GcodeViewerModal from "./GcodeViewerModal";
 import SlicerPlateEditor from "./SlicerPlateEditor";
 import SlicerExternalProjectReview from "./SlicerExternalProjectReview";
 import SlicerPrepareWorkspace from "./SlicerPrepareWorkspace";
+import {crealityExpandedPlainPlate} from "./slicerCrealityPlate.js";
 import {curaCataloguePrinterImage} from "./slicerPrinterCatalogueImage.js";
 import {movePrintablesPreservingVolumes} from "./slicerPlateVolumeTransfers.js";
 import {canonicalPlate, hydratePlateObjects, updateCanonicalPlate} from "./slicerPlateVolumes.js";
@@ -36,6 +37,15 @@ import {curaToolStandby} from "./slicerCuraStandby.js";
 
 const isOfflineCuraJob = job => job.engine === "cura" || !!job.settings?.cura_offline;
 const isCuraSubmissionBlocked = job => isOfflineCuraJob(job) && !job.output_asset?.cura_submission_available;
+
+const expandedCrealityTest = job => job.engine === "crealityprint" &&
+  job.settings?.multi_material_test === true && job.settings?.plate_objects?.length > 2 &&
+  job.output_asset?.creality_expanded_supervised === true &&
+  Number(job.output_asset.size_bytes) > 0 && Number(job.output_asset.size_bytes) <= 8 * 1024 * 1024;
+const isExpandedCrealityOffline = job => job.engine === "crealityprint" &&
+  job.settings?.multi_material_test === true && job.settings?.plate_objects?.length > 2 &&
+  !expandedCrealityTest(job);
+const isSlicerSubmissionBlocked = job => isCuraSubmissionBlocked(job) || isExpandedCrealityOffline(job);
 
 function SlicerJobThumbnail({ job }) {
   const [unavailable, setUnavailable] = useState(false);
@@ -1307,9 +1317,12 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
   useEffect(() => { refresh(); }, []);
 
   const deletableJobStatuses = ["draft", "failed", "cancelled", "stale", "completed"];
+  const isRemovedGcodeHistory = job => job.removed_gcode_history === true;
   const filteredSavedJobs = jobs.filter(job =>
     savedJobFilter === "drafts" ? job.status === "draft" :
     savedJobFilter === "slices" ? job.status === "completed" :
+    savedJobFilter === "failed" ? job.status === "failed" :
+    savedJobFilter === "removed_gcode_history" ? isRemovedGcodeHistory(job) :
     savedJobFilter === "other" ? !["draft", "completed"].includes(job.status) : true);
   const filteredSelectableJobs = filteredSavedJobs.filter(job => deletableJobStatuses.includes(job.status));
   const selectedSavedJobCount = selectedSavedJobIds.filter(id =>
@@ -1331,7 +1344,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       awaitingSlicePreviewRef.current = null;
     }
   }, [jobs, showDrafts]);
-  useSlicerJobPolling(jobs, setJobs, result => {
+  useSlicerJobPolling(busy ? [] : jobs, setJobs, result => {
     setWorkerConfigured(result.worker_configured === true);
     setMayCancel(result.can_cancel === true);
     setMayDeleteDraft(result.can_delete === true);
@@ -1367,6 +1380,8 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     }
     const target = mode === "drafts" ? "ALL saved, unsliced drafts (including older entries)" :
       mode === "slices" ? "ALL completed slicing entries (including older entries)" :
+      mode === "failed" ? "ALL failed slicing entries (including older entries)" :
+      mode === "removed_gcode_history" ? "ALL history entries left by removing unsaved G-code (including older entries)" :
       ids.length + " selected slicing entries";
     if (!window.confirm("Permanently remove " + target +
         "? Original models, G-code already added to the library, and private generated G-code files will be preserved. This cannot be undone.")) return;
@@ -1375,15 +1390,26 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       const result = await apiFetch("/api/printing/slicer/jobs/bulk-delete/", {
         method: "POST", body: {mode, ids},
       });
-      if (!Number.isInteger(result?.deleted) || !Array.isArray(result.deleted_ids))
+      if (!Number.isInteger(result?.deleted) || !Array.isArray(result.deleted_ids)
+          || result.deleted_ids.length !== result.deleted || result.files_preserved !== true)
         throw new Error("The server did not confirm bulk deletion.");
-      const next = await apiFetch("/api/printing/slicer/jobs/");
-      setJobs(next.jobs || []);
-      setMayDeleteDraft(next.can_delete === true);
-      setMayCancel(next.can_cancel === true);
+      const removed = new Set(result.deleted_ids);
+      setJobs(current => current.filter(job => !removed.has(job.id)));
       setSelectedSavedJobIds([]);
-      setNotice(result.deleted + " slicing entr" + (result.deleted === 1 ? "y" : "ies") +
-        " removed. Separately stored files were preserved.");
+      const emptyLabels = {drafts: "draft entries", slices: "completed entries", failed: "failed entries",
+        removed_gcode_history: "removed G-code history entries"};
+      setNotice(result.deleted === 0 && emptyLabels[mode]
+        ? "No " + emptyLabels[mode] + " matched in your full slicing history. Other entries were not removed."
+        : result.deleted + " slicing entr" + (result.deleted === 1 ? "y" : "ies") +
+          " removed. Separately stored files were preserved.");
+      try {
+        const next = await apiFetch("/api/printing/slicer/jobs/", {cache: "no-store"});
+        setJobs((next.jobs || []).filter(job => !removed.has(job.id)));
+        setMayDeleteDraft(next.can_delete === true);
+        setMayCancel(next.can_cancel === true);
+      } catch {
+        setError("Deletion was confirmed, but the list could not refresh. Use Refresh entries to update it.");
+      }
     } catch (err) {
       setError(err.message || "Bulk slicing entry removal failed.");
     } finally {
@@ -1475,8 +1501,10 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
 
   function requestPrint(job, action = "print") {
     if (job.status !== "completed" || !job.output_asset?.id) return;
-    if (isCuraSubmissionBlocked(job)) {
-      setError("This Cura slice does not match a verified submission target.");
+    if (isSlicerSubmissionBlocked(job)) {
+      setError(isExpandedCrealityOffline(job)
+        ? "This expanded Creality output is preview-only. A small, freshly sliced stock K2 job is needed for supervised submission."
+        : "This Cura slice does not match a verified submission target.");
       return;
     }
     const printer = printers.find(item => String(item.id) === String(job.printer?.id));
@@ -2066,11 +2094,15 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     if (crealityMaterialTest) {
       const singlePainted = plateObjects.length === 1 &&
         plateObjects[0].colour_paint?.regions?.length > 0;
-      const twoPlain = plateObjects.length === 2 &&
-        plateObjects.every(item => !(item.colour_paint?.regions || []).length &&
-          !Object.keys(item.colour_paint?.faces || {}).length);
-      if (!singlePainted && !twoPlain) {
-        setError("Creality CFS slicing supports two unpainted models or one colour-painted model.");
+      const plain = plateObjects.every(item => !(item.colour_paint?.regions || []).length &&
+        !Object.keys(item.colour_paint?.faces || {}).length);
+      const expanded = crealityExpandedPlainPlate(plateObjects);
+      if (!singlePainted && !(plateObjects.length === 2 && plain) && !expanded) {
+        setError("Use two assigned parts, one colour-painted model, or a qualified plain plate using 3–16 loaded CFS filaments.");
+        return;
+      }
+      if (expanded && flushSettings) {
+        setError("Expanded Creality slicing uses the native prime tower and flushing. Reset custom flushing before slicing.");
         return;
       }
     }
@@ -3774,7 +3806,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         <div className="slicerMobileJobActions">
           <button type="button" className="slicerMobileActionsToggle" aria-expanded={mobileActionsOpen}
             onClick={() => setMobileActionsOpen(value => !value)}>
-              {isCuraSubmissionBlocked(previewJob) ? "File actions" : <>File &amp; printer actions</>}
+              {isSlicerSubmissionBlocked(previewJob) ? "File actions" : <>File &amp; printer actions</>}
             </button>
         <div className={"formActions slicerMobileActionContents" + (mobileActionsOpen ? " mobileOpen" : "")}
           style={{ justifyContent: "flex-start" }}>
@@ -3783,7 +3815,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
           {previewJob.settings?.workflow !== "quick" && !previewJob.gcode_in_library && <button type="button" disabled={busy}
             onClick={() => saveOutputToLibrary(previewJob)}>Add G-code to library</button>}
           {previewJob.settings?.workflow !== "quick" && previewJob.gcode_in_library && <button type="button" onClick={onOpenGcode}>Open G-code library</button>}
-          {canPrint && !isCuraSubmissionBlocked(previewJob) && previewJob.settings?.workflow !== "quick" && <>
+          {canPrint && !isSlicerSubmissionBlocked(previewJob) && previewJob.settings?.workflow !== "quick" && <>
             <button type="button"
               onClick={() => requestPrint(previewJob, "upload")}>Upload to printer</button>
             <button type="button" className="primary"
@@ -3814,9 +3846,11 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
           <button type="button" disabled={busy} onClick={() => {
             setSelectSavedJobs(value => !value); setSelectedSavedJobIds([]);
           }}>{selectSavedJobs ? "Cancel selection" : "Select entries"}</button>
-          <button type="button" disabled={busy} onClick={() => bulkRemoveSavedJobs("drafts")}>Remove all drafts</button>
-          <button type="button" disabled={busy} onClick={() => bulkRemoveSavedJobs("slices")}>Remove all slices</button>
-          <button type="button" disabled={busy} onClick={removeAllUnsavedGcode}>Remove all unsaved G-code</button>
+          <button type="button" disabled={busy} onClick={() => bulkRemoveSavedJobs("drafts")}>Remove drafts</button>
+          <button type="button" disabled={busy} onClick={() => bulkRemoveSavedJobs("slices")}>Remove completed slices</button>
+          <button type="button" disabled={busy} onClick={() => bulkRemoveSavedJobs("failed")}>Remove failed slices</button>
+          <button type="button" disabled={busy} onClick={removeAllUnsavedGcode}>Remove unsaved G-code</button>
+          <button type="button" disabled={busy} onClick={() => bulkRemoveSavedJobs("removed_gcode_history")}>Clear removed G-code history</button>
         </>}
       </div>
       {selectSavedJobs && mayDeleteDraft && <div className="slicerSavedJobSelectionBar" role="group" aria-label="Select saved slicing entries">
@@ -3828,7 +3862,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
           onClick={() => setSelectedSavedJobIds([])}>Clear selection</button>
         <button type="button" disabled={busy || !selectedSavedJobCount}
           onClick={() => bulkRemoveSavedJobs("selected")}>Delete selected ({selectedSavedJobCount})</button>
-        <small className="slicerSavedJobSelectionHelp">Only inactive jobs can be selected. Selection covers the loaded list; remove-all buttons cover older entries too.</small>
+        <small className="slicerSavedJobSelectionHelp">Only inactive jobs can be selected. Selection covers the loaded list. Bulk cleanup includes older entries.</small>
       </div>}
       <h3>Saved slicing drafts and slices</h3>
       <div className="slicerSavedJobFilterRow">
@@ -3839,6 +3873,8 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
             <option value="all">All entries</option>
             <option value="drafts">Drafts (not sliced)</option>
             <option value="slices">Completed slices</option>
+            <option value="failed">Failed slices</option>
+            <option value="removed_gcode_history">Removed G-code history</option>
             <option value="other">Failed / inactive / active</option>
           </select>
         </label>
@@ -3860,8 +3896,10 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
               {job.settings.plate_label || "Plate 1"}: {job.settings.plate_objects.length} model instance{job.settings.plate_objects.length === 1 ? "" : "s"} · preparation-only
             </small>}
             <small>{job.spool?.name ? "Spool " + job.spool.name + " · " : ""}
-              {job.status === "completed" ? (isCuraSubmissionBlocked(job)
-                ? "G-code saved privately. Printer submission requires a matching single-tool profile."
+              {job.status === "completed" ? (isExpandedCrealityOffline(job)
+                ? "G-code saved privately for offline preview; this output is not eligible for supervised submission."
+                : expandedCrealityTest(job) ? "G-code ready for supervised K2 CFS testing."
+                : isCuraSubmissionBlocked(job) ? "G-code saved privately. Printer submission requires a matching single-tool profile."
                 : "G-code saved privately; inspect before printing") :
                 job.status === "draft" ? "Configuration saved; not sliced" :
                 (sliceJobProgressLabel(job) || job.message || "Waiting for job update")}</small>
@@ -3869,7 +3907,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
               <summary>Understand this slicing failure and how to fix it</summary>
               {job.engine === "crealityprint" && (/\[creality-cli-validation-error\]|CLI_VALIDATE_ERROR\s*\(-51\)|exit code 205|exit 205/i.test(job.message || "")) ? <>
                 <p><strong>Confirmed:</strong> Creality Print returned native CLI_VALIDATE_ERROR (-51, Linux exit 205) while validating MakerVault's generated 3MF.</p>
-                <p><strong>Next step:</strong> Investigate the embedded project settings and Creality's validation output. This code does not identify which parameter failed. Your two model positions and CFS assignments are saved; do not reimport the official presets or reposition the models to troubleshoot this adapter failure.</p>
+                <p><strong>Next step:</strong> Investigate the embedded project settings and Creality's validation output. This code does not identify which parameter failed. Your model positions and CFS assignments are saved; do not reimport the official presets or reposition the models to troubleshoot this adapter failure.</p>
               </> : job.engine === "crealityprint" && (job.message || "").includes("[creality-project-version-unsupported]") ? <>
                 <p><strong>Confirmed:</strong> Creality Print rejected the native project's generator/file version (-24, Linux exit 232).</p>
                 <p><strong>Next step:</strong> The MakerVault 3MF adapter must emit a generator version accepted by the installed engine. Reimporting filament profiles will not correct it.</p>
@@ -3931,7 +3969,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
             {mayCancel && (job.status === "draft" || job.status === "queued") && <button type="button" disabled={busy} onClick={() => cancelPending(job)}>Cancel {job.status === "queued" ? "queued slice" : "draft"}</button>}
             {job.status === "completed" && job.output_asset?.id &&
               <button type="button" onClick={() => setPreviewJobId(job.id)}>Preview G-code</button>}
-            {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset?.id && canPrint && !isCuraSubmissionBlocked(job) && <button type="button" className="primary" disabled={busy} onClick={() => requestPrint(job)}>Print from slicer</button>}
+            {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset?.id && canPrint && !isSlicerSubmissionBlocked(job) && <button type="button" className="primary" disabled={busy} onClick={() => requestPrint(job)}>Print from slicer</button>}
             {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset_id && !job.gcode_in_library &&
               <button type="button" disabled={busy} onClick={() => saveOutputToLibrary(job)}>Add G-code to library</button>}
             {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset_id && job.gcode_in_library &&
@@ -3943,7 +3981,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         onClick={() => setVisibleDraftCount(count => count + 15)}>
         Show older entries ({filteredSavedJobs.length - visibleDraftCount} remaining)
       </button>}
-      </div> : <p>No {savedJobFilter === "all" ? "slicing entries" : savedJobFilter} found.</p>}
+      </div> : <p>No {savedJobFilter === "all" ? "slicing entries" : savedJobFilter === "removed_gcode_history" ? "removed G-code history entries" : savedJobFilter} found.</p>}
       </>}
     </Modal>}
     {(externalPreview || (externalReport && externalReviewOpen)) && <SlicerExternalProjectReview

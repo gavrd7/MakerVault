@@ -337,15 +337,29 @@ async def _start_cfs_mapped(endpoint, remote_path, mapping):
         await asyncio.wait_for(ws.send(json.dumps(command, separators=(",", ":"))), timeout=5)
 
 
+MAX_CFS_TOOLS = 16
+
+
+def cfs_wire_tool_id(tool_index):
+    """Slicer tool IDs are independent of the destination box and material.
+
+    See CrealityPrintAgent::print_uploaded_file in OrcaSlicer 141f84ec4dda:
+    T1A…T1D, T2A…T2D, T3A…T3D, T4A…T4D.
+    """
+    if type(tool_index) is not int or not 0 <= tool_index < MAX_CFS_TOOLS:
+        raise ValueError("Invalid CFS tool index.")
+    return f"T{tool_index // 4 + 1}{'ABCD'[tool_index % 4]}"
+
+
 def start_cfs_mapped(connection, remote_path, mapping):
     safe = _safe_printer_file(remote_path)
-    if not safe or safe != remote_path or not isinstance(mapping, list) or not 1 <= len(mapping) <= 4:
+    if not safe or safe != remote_path or not isinstance(mapping, list) or not 1 <= len(mapping) <= MAX_CFS_TOOLS:
         raise CrealityGcodeError("Invalid mapped K2 print request.")
     used_tools, used_bays = set(), set()
     for item in mapping:
         if not isinstance(item, dict) or set(item) != {"id", "type", "color", "boxId", "materialId"}:
             raise CrealityGcodeError("Invalid CFS mapping entry.")
-        if (not isinstance(item["id"], str) or not re.fullmatch(r"T1[A-D]", item["id"])
+        if (not isinstance(item["id"], str) or not re.fullmatch(r"T[1-4][A-D]", item["id"])
                 or not isinstance(item["color"], str) or
                 not re.fullmatch(r"#[0-9A-Fa-f]{6}", item["color"])):
             raise CrealityGcodeError("Invalid sliced tool or filament colour.")

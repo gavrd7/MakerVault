@@ -4,10 +4,16 @@ The core model and per-object tool metadata use the existing restricted
 MakerVault 3MF validator. Embedded project config is allowlisted separately
 and is never interpreted as an executable command.
 """
+from hashlib import sha256
 import io
 import json
+import re
 import zipfile
 from xml.etree import ElementTree as ET
+
+from backend.core.slicer_creality_qualification import (
+    EXPANDED_MODEL_LIMIT, EXPANDED_PALETTES, is_expanded_creality_version,
+)
 
 from .runner import WorkerError
 from .resource_budget import model_input_budget, operation_memory_budget
@@ -24,18 +30,101 @@ BLOCKED = {"post_process", "post_process_script", "post_process_scripts",
 
 
 PLAIN_CONTRACT = "plain-v1"
-PLAIN_VERSIONS = frozenset({"7.3.1", "7.3.2"})
+EXPANDED_CONTRACT = "expanded-v1"
 IDENTITY = "1 0 0 0 1 0 0 0 1 0 0 0"
 
 
-def validate_creality_project(data, *, native_tool_count=2, expected_version=None):
+_CREALITY_LAYER_BEFORE = ";BEFORE_LAYER_CHANGE\n;[layer_z]\nG92 E0"
+_CREALITY_STOCK_START = "f94616654ca5109253301bda26ef11e25e4c000fa0618329e41c958f056534a0"
+# Stock filament G-code still runs from the embedded project. Do not
+# implicitly admit custom scripts via a verified machine's name or macros.
+_EXPANDED_SCRIPT_PROFILE = {
+    "Creality K2": (
+        _CREALITY_STOCK_START,
+        "77ff59a74058d02f887ca8176a75544a0b9345da5b754a0b7221d325fb039eaf",
+        _CREALITY_LAYER_BEFORE + "\n", ""),
+    "Creality K2 Plus": (
+        "442c5d24d05492473fcc5f5b634a70529f3d8eebecbb293f73446fa52ae2fde7",
+        "a8586f834aa3fce7475ce7827840f3af2285dfaf6e221c046625c213816398de",
+        _CREALITY_LAYER_BEFORE + "\n", ""),
+    "Creality Ender-3 V3 Mega": (
+        _CREALITY_STOCK_START,
+        "05718b1efc5ec3ca8858a7372df00452f1fd45af415cae79e046c23f3f5cfdc5",
+        _CREALITY_LAYER_BEFORE, ";AFTER_LAYER_CHANGE\n;[layer_z]"),
+}
+
+
+def _validate_expanded_scripts(project, model, count):
+    start, end, before, after = _EXPANDED_SCRIPT_PROFILE[model]
+    for field, digest in (("filament_start_gcode", start), ("filament_end_gcode", end)):
+        values = project.get(field)
+        if (not isinstance(values, list) or len(values) != count or any(
+                not isinstance(gcode, str) or sha256(gcode.encode("utf-8")).hexdigest() != digest
+                for gcode in values)):
+            raise WorkerError("Expanded Creality filament scripts must match the qualified stock scripts.")
+    if (project.get("before_layer_change_gcode") != before
+            or project.get("layer_change_gcode") != after
+            or project.get("machine_pause_gcode") != "PAUSE"):
+        raise WorkerError("Expanded Creality auxiliary scripts must match the qualified stock scripts.")
+    known_fields = {"machine_start_gcode", "machine_end_gcode", "change_filament_gcode",
+                    "filament_start_gcode", "filament_end_gcode", "before_layer_change_gcode",
+                    "layer_change_gcode", "machine_pause_gcode", "emit_machine_limits_to_gcode"}
+    if any(key.lower().endswith("_gcode") and key not in known_fields and value not in ("", [], None)
+           for key, value in project.items()):
+        raise WorkerError("Expanded Creality projects cannot add custom G-code scripts.")
+
+
+def _validate_expanded_settings(project, count, generator, identity, version):
+    from backend.core.slicer_creality_qualification import (
+        CrealityProfileQualificationError, expanded_creality_policy,
+    )
+    area = project.get("printable_area")
+    if (project["version"] != version
+            or identity.get("AppVersion") != version
+            or generator != ["Creality_Print V" + version]
+            or not isinstance(area, list) or len(area) != 4
+            or any(not isinstance(point, str) for point in area)
+            or project.get("exclude_object") != "1"
+            or project.get("gcode_label_objects") != "1"
+            or project.get("enable_prime_tower") != "1"
+            or project.get("filament_map") != ["1"] * count):
+        raise WorkerError("Unqualified expanded Creality placement settings.")
+    machine = {key: project[key] for key in (
+        "printer_model", "nozzle_diameter", "gcode_flavor", "bed_exclude_area",
+        "machine_start_gcode", "machine_end_gcode", "change_filament_gcode") if key in project}
+    if "multicolor_method" in project:
+        machine["multicolor_method"] = project["multicolor_method"]
+    machine["name"] = project.get("printer_settings_id")
+    machine["printable_area"] = ",".join(area)
+    try:
+        expanded_creality_policy(machine, version=version, count=count)
+    except CrealityProfileQualificationError as exc:
+        raise WorkerError(str(exc)) from None
+    _validate_expanded_scripts(project, machine["printer_model"], count)
+    colours = project.get("filament_colour")
+    matrix = project.get("flush_volumes_matrix")
+    if (not isinstance(colours, list) or len(colours) != count or any(
+            not isinstance(colour, str) or re.fullmatch(r"#[0-9a-fA-F]{6}", colour) is None
+            for colour in colours)
+            or not isinstance(matrix, list) or len(matrix) != count * count):
+        raise WorkerError("Incomplete expanded Creality palette or purge matrix.")
+
+
+def validate_creality_project(data, *, native_tool_count=2, expected_version=None, expanded=False):
     if not isinstance(data, bytes) or len(data) > model_input_budget():
         raise WorkerError("Invalid Creality native project size.")
+    if type(expanded) is not bool or (expanded and (
+            type(native_tool_count) is not int or native_tool_count not in EXPANDED_PALETTES
+            or not is_expanded_creality_version(expected_version))):
+        raise WorkerError("Invalid expanded Creality project mode.")
+    if not expanded and (type(native_tool_count) is not int or native_tool_count not in (1, 2)):
+        raise WorkerError("Unrecognised Creality native project tool count.")
     plain = native_tool_count == 1
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             parts = archive.infolist()
-            if (len(parts) not in (6, 7) or set(p.filename for p in parts) not in (
+            if (len(parts) not in (6, 7) or len({p.filename for p in parts}) != len(parts)
+                    or set(p.filename for p in parts) not in (
                     CORE_MEMBERS | {PROJECT_SETTINGS, CREALITY_META},
                     CORE_MEMBERS | {PROJECT_SETTINGS, CREALITY_META, LAYER_RANGES}) or
                     any(p.is_dir() or p.file_size <= 0 or
@@ -54,7 +143,6 @@ def validate_creality_project(data, *, native_tool_count=2, expected_version=Non
                 raise WorkerError("Unrecognised native Creality 3MF identity.")
             # CLI 7.3.x takes the project file version from the model
             # Application metadata, not only from creality.config.
-            import re
             model_root = ET.fromstring(archive.read("3D/3dmodel.model"))
             ns = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
             if model_root.tag != ns + "model":
@@ -65,9 +153,10 @@ def validate_creality_project(data, *, native_tool_count=2, expected_version=Non
             # actual per-triangle native paint selectors.
             object_count = len(model_root.findall(
                 "./" + ns + "resources/" + ns + "object"))
-            if plain:
+            if plain or expanded:
                 build = model_root.findall("./" + ns + "build/" + ns + "item")
-                if (not 1 <= object_count <= 200 or len(build) != object_count
+                if (not 1 <= object_count <= 200 or (expanded and not native_tool_count <= object_count <= EXPANDED_MODEL_LIMIT)
+                        or len(build) != object_count
                         or {item.get("objectid") for item in build} != {str(i + 1) for i in range(object_count)}
                         or any(item.get("transform") != IDENTITY for item in build)
                         or LAYER_RANGES in archive.namelist()):
@@ -90,11 +179,11 @@ def validate_creality_project(data, *, native_tool_count=2, expected_version=Non
                 raise WorkerError("Creality native project settings are invalid.")
             extra_blocked = {"post_processing", "post_processing_scripts",
                              "printhost_password", "printhost_authorization_type",
-                             "printer_agent", "printhost_ssl_ignore_revoke"} if plain else set()
+                             "printer_agent", "printhost_ssl_ignore_revoke"} if plain or expanded else set()
             if any(key.lower() in BLOCKED | extra_blocked for key in project):
                 raise WorkerError("Creality native project contains blocked settings.")
             names = project.get("filament_settings_id")
-            if plain and (project["version"] not in PLAIN_VERSIONS
+            if plain and (not is_expanded_creality_version(project["version"])
                           or (expected_version is not None and project["version"] != expected_version)
                           or identity.get("AppVersion") != project["version"]
                           or generator != ["Creality_Print V" + project["version"]]
@@ -106,7 +195,9 @@ def validate_creality_project(data, *, native_tool_count=2, expected_version=Non
                           or not isinstance(project.get("nozzle_diameter"), list)
                           or len(project["nozzle_diameter"]) != 1):
                 raise WorkerError("Invalid single-material Creality placement settings.")
-            counts = (1,) if plain else (native_tool_count, 4)
+            if expanded:
+                _validate_expanded_settings(project, native_tool_count, generator, identity, expected_version)
+            counts = (native_tool_count,) if plain or expanded else (native_tool_count, 4)
             if not isinstance(names, list) or len(names) not in counts or any(
                     not isinstance(name, str) or not 0 < len(name) <= 256 for name in names):
                 raise WorkerError("Creality native project filament palette is incomplete.")
@@ -133,6 +224,7 @@ def validate_creality_project(data, *, native_tool_count=2, expected_version=Non
                     or len(plates) != 1 or len(assemblies) > 1):
                 raise WorkerError("Creality native object metadata is inconsistent.")
             clean = ET.Element("config")
+            chosen = set()
             for record in records:
                 if record.tag != "object" or set(record.attrib) != {"id"}:
                     raise WorkerError("Unexpected Creality object identity.")
@@ -141,10 +233,15 @@ def validate_creality_project(data, *, native_tool_count=2, expected_version=Non
                           if row.get("key") == "extruder"]
                 if len(values) != 1:
                     raise WorkerError("Missing Creality object material assignment.")
-                if plain and (values[0].get("value") != "1"
+                selected = values[0].get("value")
+                if expanded:
+                    if selected not in {str(i + 1) for i in range(native_tool_count)}:
+                        raise WorkerError("Expanded Creality part uses a tool outside its palette.")
+                    chosen.add(selected)
+                if (plain or expanded) and ((plain and selected != "1")
                         or [(row.tag, row.get("key"), row.get("value")) for row in record
                             if row.tag != "part"] != [
-                            ("metadata", "extruder", "1"),
+                            ("metadata", "extruder", selected),
                             ("metadata", "name", "Model " + record.get("id", ""))]):
                     raise WorkerError("Invalid plain Creality object metadata.")
                 ET.SubElement(clone, "metadata", dict(values[0].attrib))
@@ -156,10 +253,12 @@ def validate_creality_project(data, *, native_tool_count=2, expected_version=Non
                 if parts and any(row.get("key") not in ("name", "matrix")
                                  for row in parts[0].findall("metadata")):
                     raise WorkerError("Unsupported native model-part metadata.")
-                if plain and (len(parts) != 1 or [row.attrib for row in parts[0]] != [
+                if (plain or expanded) and (len(parts) != 1 or [row.attrib for row in parts[0]] != [
                         {"key": "name", "value": "Model " + record.get("id", "")},
                         {"key": "matrix", "value": "1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"}]):
                     raise WorkerError("Creality plain plate cannot transform model parts.")
+            if expanded and chosen != {str(i + 1) for i in range(native_tool_count)}:
+                raise WorkerError("Expanded Creality palette contains an unused tool.")
             plate = plates[0]
             clean_plate = ET.SubElement(clean, "plate")
             for row in plate:

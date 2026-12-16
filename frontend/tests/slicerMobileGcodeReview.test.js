@@ -80,7 +80,7 @@ test("mobile detail and settings panels have explicit close controls", () => {
 test("upload and start retain existing conditions behind a mobile action toggle", () => {
   assert.match(workbench, /mobileActionsOpen/);
   assert.match(workbench, /File &amp; printer actions/);
-  assert.match(workbench, /canPrint && !isCuraSubmissionBlocked\(previewJob\) && previewJob\.settings\?\.workflow !== "quick"/);
+  assert.match(workbench, /canPrint && !isSlicerSubmissionBlocked\(previewJob\) && previewJob\.settings\?\.workflow !== "quick"/);
   assert.match(workbench, /requestPrint\(previewJob, "print"\)/);
   assert.match(workbench, /saveOutputToLibrary\(previewJob\)/);
   assert.match(workbench, /Download G-code/);
@@ -145,4 +145,12 @@ test("iOS ranges preserve endpoint travel while aligning thumb centres", () => {
   assert.doesNotMatch(mobileCss, /height: calc\(clamp\(290px, 43dvh, 450px\) \+ 150px\)/);
   assert.match(preview, /id="slice-step-slider"/);
   assert.match(preview, /id="slice-layer-slider"/);
+});
+
+test("expanded Creality previews only allow eligible supervised submission", () => {
+  assert.match(workbench, /isExpandedCrealityOffline = job => job\.engine === "crealityprint" &&\s*job\.settings\?\.multi_material_test === true && job\.settings\?\.plate_objects\?\.length > 2/);
+  assert.match(workbench, /isSlicerSubmissionBlocked = job => isCuraSubmissionBlocked\(job\) \|\| isExpandedCrealityOffline\(job\)/);
+  assert.match(workbench, /creality_expanded_supervised === true/);
+  assert.match(workbench, /!expandedCrealityTest\(job\)/);
+  assert.match(workbench, /A small, freshly sliced stock K2 job is needed for supervised submission/);
 });

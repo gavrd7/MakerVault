@@ -60,7 +60,8 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
   const supervisedTestEligible = source === "makervault" &&
     typeof current?.creality_test_sha256 === "string" &&
     /^[a-f0-9]{64}$/i.test(current.creality_test_sha256) &&
-    Number(current.size_bytes) > 0 && Number(current.size_bytes) <= 2 * 1024 * 1024;
+    Number(current.size_bytes) > 0 && Number(current.size_bytes) <=
+      (current.creality_expanded_supervised ? 8 : 2) * 1024 * 1024;
 
   async function load(refreshStatus = false) {
     // A broken printer-side file API must not hide perfectly valid MakerVault files.
@@ -81,6 +82,7 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
     const eligibleById = new Map(completed.map(job => [
       String(job.output_asset.id),
       { creality_test_sha256: job.output_asset.creality_test_sha256,
+        creality_expanded_supervised: job.output_asset.creality_expanded_supervised,
         size_bytes: job.output_asset.size_bytes },
     ]));
     const pendingFiles = completed
@@ -261,7 +263,7 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
       }
     }
     if (supervisedTest && !supervisedConfirmed) {
-      setError("Confirm that this is a supervised K2 two-colour hardware test."); return;
+      setError("Confirm that this is a supervised K2 CFS hardware test."); return;
     }
     if (snapmakerNative && !snapmakerAcknowledged) {
       setError("Confirm the Snapmaker U1 hardware and toolhead compatibility warning before uploading or printing."); return;
@@ -278,7 +280,7 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
       (mappingSummary ? "\n\nCFS mapping:\n" + mappingSummary : "") +
       (mappedCfs ? "\n\nK2 native start has no command acknowledgement. Check the selected filament on the printer." : "") +
 
-      (supervisedTest ? "\n\nSUPERVISED TEST: This will upload the G-code and start the physical printer. Stay with the K2 and verify both spools." : "") +
+      (supervisedTest ? "\n\nSUPERVISED TEST: This will upload the G-code and start the physical printer. Stay with the K2 and verify every selected spool." : "") +
       (snapmakerNative ? "\n\nUNVERIFIED SNAPMAKER U1: Native firmware and independent toolhead mapping have not been tested on physical hardware. Review the G-code and verify the selected printer before proceeding." : "") +
       "\n\nContinue?")) return;
     if (supervisedTest && window.prompt(
@@ -491,7 +493,7 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
     </div>}
       {supervisedTestEligible && source === "makervault" && action === "print" &&
         mappingMode === "mapped" && cfsMappedAvailable && <div className="settingsCallout">
-        <strong>Supervised K2 two-colour hardware test</strong>
+        <strong>Supervised K2 CFS hardware test</strong>
         <p>This small completed Creality slice is eligible for an explicitly authorised test.
           Its exact SHA-256 and saved model-to-CFS assignments will be checked against fresh
           printer telemetry before submission and again before print-start. No automatic retry is made.</p>

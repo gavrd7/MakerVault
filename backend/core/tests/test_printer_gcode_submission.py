@@ -106,6 +106,91 @@ class SupervisedCrealityTestPreflightTests(SimpleTestCase):
             _supervised_creality_test_preflight(printer, user, asset, payload)
 
 
+class ExpandedCrealityCfsDispatchTests(SimpleTestCase):
+    @patch("core.printer_gcode_submission.creality_cfs_context")
+    @patch("core.models.PrinterFilamentSlot.objects.filter")
+    @patch("core.models.SliceJob.objects.select_related")
+    def test_sixteen_tool_stock_plus_receipt_matches_four_units(self, jobs, rows, telemetry):
+        import hashlib
+        from core.printer_gcode_submission import _supervised_creality_test_preflight
+
+        colours = [f"#{i+1:06x}" for i in range(16)]
+        # Reverse physical bay order: T1A must not imply physical bay 1A.
+        physical = list(reversed(range(16)))
+        slots = [{
+            "box_id": i // 4 + 1, "slot_id": i % 4, "label": f"{i // 4 + 1}{'ABCD'[i % 4]}",
+            "material": "PLA", "color_hex": colour,
+        } for i, colour in zip(physical, colours)]
+        ids = [f"bay-{i}" for i in physical]
+        objects = [
+            {"color": colour, "material_slot": {"printer_id": "plus",
+             "slot_id": bay, "slot_index": i % 4}}
+            for colour, bay, i in zip(colours, ids, physical)
+        ]
+        rows.return_value = [
+            SimpleNamespace(pk=bay, printer_id="plus", system="creality_cfs",
+                            is_loaded=True, unit_index=i // 4, slot_index=i % 4)
+            for bay, i in zip(ids, physical)
+        ]
+        telemetry.return_value = {"verified": True, "connected": True, "slots": slots}
+        raw = ("; filament_type = " + ";".join(["PLA"] * 16)
+               + "\n; filament_colour = " + ";".join(colours)
+               + "\nM83\n" + "".join(f"T{i}\nG1 X{i+1} Y1 E0.2\n" for i in range(16))).encode()
+        sha = hashlib.sha256(raw).hexdigest()
+        receipt = {"schema": 1, "machine": "Creality K2 Plus", "engine_version": "7.3.2", "slots": ids,
+                   "colours": colours}
+        asset = SimpleNamespace(sha256=sha, metadata={
+            "engine": "crealityprint", "printer_id": "plus", "slice_job_id": "job",
+            "generated_by": "makervault-slicer", "printer_submission_verified": False,
+            "multi_material_test": True, "creality_expanded_offline": True,
+            "creality_cfs_dispatch": receipt,
+        }, file=SimpleNamespace(size=len(raw), name="test.gcode",
+             storage=SimpleNamespace(open=lambda *_: BytesIO(raw))))
+        job = SimpleNamespace(pk="job", engine="crealityprint", engine_version="7.3.2",
+                              status="completed", printer_id="plus", output_asset=asset,
+                              settings={"plate_objects": list(reversed(objects))})
+        jobs.return_value.filter.return_value.first.return_value = job
+        conn = SimpleNamespace(printer_id="plus", adapter="creality_local",
+                               printer=SimpleNamespace(model="Creality K2 Plus Combo", catalog_model=None))
+        user = SimpleNamespace(pk="owner")
+        selected = [{"tool_index": i, "slot_label": slot["label"]} for i, slot in enumerate(slots)]
+        payload = {"creality_supervised_test": True, "creality_test_confirmed": True,
+                   "cfs_mode": "mapped", "action": "print", "source": "makervault",
+                   "creality_test_sha256": sha, "cfs_mapping": selected}
+        report = _supervised_creality_test_preflight(conn, user, asset, payload)
+        self.assertEqual(report["verified_gcode_tools"], list(range(16)))
+        requirements = [{"tool_index": i, "material": "PLA"} for i in range(16)]
+        wire = _mapped_cfs_entries(conn, requirements, selected, expanded=True)
+        self.assertEqual([wire[i]["id"] for i in (0, 3, 4, 15)], ["T1A", "T1D", "T2A", "T4D"])
+        self.assertEqual((wire[0]["boxId"], wire[0]["materialId"]), (4, 3))
+        self.assertEqual((wire[-1]["boxId"], wire[-1]["materialId"]), (1, 0))
+        with self.assertRaises(GcodeSubmissionError):
+            _mapped_cfs_entries(conn, requirements, selected)
+        with patch("core.creality_gcode._start_cfs_mapped", new_callable=AsyncMock) as send:
+            from core.creality_gcode import start_cfs_mapped
+            conn.endpoint_url = "ws://printer.example:9999"
+            start_cfs_mapped(conn, "validation.gcode", wire)
+            send.assert_awaited_once_with(conn.endpoint_url, "validation.gcode", wire)
+
+        for changes in (
+            {"action": "upload"}, {"creality_test_confirmed": False},
+            {"cfs_mapping": selected[:-1]},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(GcodeSubmissionError):
+                _supervised_creality_test_preflight(conn, user, asset, {**payload, **changes})
+        conn.printer.model = "Creality K2 Pro"
+        with self.assertRaisesRegex(GcodeSubmissionError, "model does not match"):
+            _supervised_creality_test_preflight(conn, user, asset, payload)
+        conn.printer.model = "Creality K2 Plus"
+        telemetry.return_value["slots"] = slots[:-1]
+        with self.assertRaisesRegex(GcodeSubmissionError, "absent"):
+            _supervised_creality_test_preflight(conn, user, asset, payload)
+        telemetry.return_value["slots"] = slots
+        asset.metadata.pop("creality_cfs_dispatch")
+        with self.assertRaisesRegex(GcodeSubmissionError, "Reslice"):
+            _supervised_creality_test_preflight(conn, user, asset, payload)
+
+
 class SnapmakerU1NativeSubmissionTests(SimpleTestCase):
     """Allow only explicit owner-selected U1 transfer, not hardware certification."""
 
