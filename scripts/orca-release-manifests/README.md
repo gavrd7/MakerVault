@@ -21,3 +21,22 @@ The patch policy currently admits only the existing cut-retraction schema correc
 5. Separately qualify and register the exact binary URL/hash in MakerVault's existing engine catalogue as appropriate. The publication workflow does not change engine selection, install, rollback, production images or deployment.
 
 Existing 2.5.0/2.5.3 binary and historical source workflows/releases remain unchanged. Expensive candidate builds and publication are manual-only. The lightweight contract tests run on relevant pull requests.
+
+### 2.5.4-mv1 source supplement
+
+Use the **Verify Orca 2.5.4 candidate source supplement** workflow before
+publishing candidate run `49552136120`. It does not publish or build an engine.
+The original AppImage and source archive stay unchanged. The supplement matches
+the bundled Ubuntu runtime files against the exact package versions, captures
+Ubuntu sources and notices (including the build's static libspnav input), and
+pins uv's source, Cargo lock and binary-derived dependency evidence. The source
+and the small review-evidence artifact are separate.
+
+Review the evidence and the original build/link records together, including
+static sources, notices and any relinking requirements. Passing this workflow
+is not by itself a determination of complete corresponding source. The manual
+publisher additionally requires `supplement_run_id` and `supplement_sha`
+for 2.5.4-mv1 and checks that the supplement is bound to the same approved
+binary and original source archive. Do not substitute a newer package or a
+different candidate to silence a mismatch. Engine Manager registration remains
+a separate change after publishing and verifying the actual release assets.

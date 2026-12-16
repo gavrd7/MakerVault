@@ -11,6 +11,8 @@ ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = [
     ".github/workflows/orca-source-review.yml",
     ".github/workflows/orca-source-publish.yml",
+    ".github/workflows/orca-254-source-supplement.yml",
+    ".github/workflows/orca-future-publish.yml",
 ]
 
 
