@@ -14,7 +14,7 @@ For the basic host installation see [Install MakerVault](../getting-started/inst
 
 Native ARM64 slicer support may be added in a later release only after verified engine binaries and integration tests are available.
 
-**Prusa Linux distribution:** MakerVault's new installation path merged in PR #223 obtains the unmodified upstream PrusaSlicer application and its GNOME runtime directly from GPG-verified Flathub OSTree releases. The installer selects a publisher commit; the isolated worker executes the original Prusa binary through the matching GNOME dynamic loader, without a nested Flatpak sandbox or a custom MakerVault build. Existing Prusa engine versions are not replaced automatically. The reviewed OrcaSlicer 2.5.3 option is a separately published MakerVault compatibility AppImage; 2.5.0 remains available for rollback.
+**Prusa Linux distribution:** MakerVault's new installation path merged in PR #223 obtains the unmodified upstream PrusaSlicer application and its GNOME runtime directly from GPG-verified Flathub OSTree releases. The installer selects a publisher commit; the isolated worker executes the original Prusa binary through the matching GNOME dynamic loader, without a nested Flatpak sandbox or a custom MakerVault build. Existing Prusa engine versions are not replaced automatically.
 
 **Prusa-specific qualification:** The integrated native adapter maps the standard MakerVault model, filament, painting, modifiers and G-code controls into Prusa's native 3MF/INI and CLI flows. MMU (single-nozzle material changer) needs native logical tool selection and a verified wipe/prime tower; XL and INDX (independent heads) use their actual profile-derived head counts without an MMU wipe tower. Material colours in thumbnails are display metadata, not a substitute for the actual native tool assignment. The real 2.9.7 binary was exercised on independent painted models, multi-swatch patterns, painted density modifiers and simultaneous colour/support/seam/fuzzy effects. MMU object-specific variable-layer-height plus multiple materials remains blocked because the pinned native binary does not produce valid output for that combination. Actual physical PrusaLink upload/start and tool-pickup behaviour require separate device/firmware verification.
 
@@ -87,7 +87,6 @@ MakerVault **v1.7.3** includes merged [PRs #201, #202, #205, #206, #208, #214, #
 - **Creality single filament:** multi-model standard jobs use a validated, placed STL path without changing CFS/paint/modifier handling.
 - **Large G-code review:** complete-source streamed layer indexing and lossless batches, with **Retry remaining layers** after mobile transport failures, avoid dropping full-detail toolpaths. Heavy prints still require time and memory.
 - **Local model size:** Add models supports STL files and compressed 3MF archives up to 128 MiB each. Available server memory and geometry complexity still determine what can be prepared and sliced. The plain STL geometry ceiling is five million triangles when memory permits; dense binary STLs can hit the file-size cap sooner. For 3MF geometry imports, only geometry and its linked assets are expanded, with separate limits on the expanded data.
-- **External 3MF import:** use **Open project (.3mf)** from slicer setup or the interactive slicer. Review the detected plates, separate models, colours, compatible print settings and missing data before replacing the unsaved workspace. **Imported 3MF settings** lets you find named profiles in the selected engine's official catalogue, apply compatible print settings and explicitly map source filaments to loaded printer slots. Source colours are not physical slot assignments. Native MakerVault projects still restore directly. **Add models** is the geometry-only path for inserting a 3MF into an existing plate.
 - **Correct thumbnails and material display:** geometry-based isometric previews depict genuine cavities and cuts and signed surface paint, defaulting to actual assigned physical slot colour, then linked spool, then saved/native swatches. An explicit colour override changes **only** preview metadata, never the selected nozzle/material tool.
 - **Native engine management:** installer uses reviewed runtime identity and active installed version to resolve matching official profiles. Preserved engine storage and the four-container deployment are unchanged.
 
@@ -129,7 +128,7 @@ sudo docker compose up -d
 sudo docker compose ps
 ```
 
-**Important:** The release workflow publishes the separate combined GHCR slicer image before the main image, and bakes the reviewed slicer digest into the main application image. The slicer still requires verified native engine identities; it cannot be deployed securely with placeholder tokens or example checksums. The old standalone staging and production Compose overlays have been retired; existing staging operators must review their private settings and volumes before switching to this one-file deployment. Use the release-matched combined slicer image (for example, `makervault-slicer:1.9.2`); the older `0.1.0` image is incompatible. No manual slicer-image publishing or digest copy/paste is needed for normal installations. Do not substitute the older image or build one locally as part of routine installation.
+**Important:** The release workflow publishes the separate combined GHCR slicer image before the main image, and bakes the reviewed slicer digest into the main application image. The slicer still requires verified native engine identities; it cannot be deployed securely with placeholder tokens or example checksums. The old standalone staging and production Compose overlays have been retired; existing staging operators must review their private settings and volumes before switching to this one-file deployment. Use the release-matched combined slicer image (for example, `makervault-slicer:1.9.3`); the older `0.1.0` image is incompatible. No manual slicer-image publishing or digest copy/paste is needed for normal installations. Do not substitute the older image or build one locally as part of routine installation.
 
 ### Choose where slicer engines are stored
 
@@ -163,8 +162,8 @@ Open **MakerVault Slicer** and select **View engine installations** (or its equi
 
 | Engine | Native integration |
 | --- | --- |
-| **OrcaSlicer 2.5.0 / reviewed 2.5.3** | Integrated native slicing, official profiles and supported painting; reviewed 2.5.3 compatibility AppImage with exact checksum, independent 2.5.0 rollback, and real K1/K2 G-code and modifier validation |
-| **Creality Print** | Native slicing, Creality profiles and supported multi-material/painting; qualified expanded CFS plates are preview-only |
+| **OrcaSlicer 2.5.0 / reviewed 2.5.3 and 2.5.4** | Install the optional [reviewed 2.5.4 AppImage](https://github.com/gavrd7/MakerVault/releases/tag/orcaslicer-2.5.4-mv1) in Engine Manager for the stock K2 30 mm cut-retraction setting. It uses matching native profiles and leaves the active version and rollback versions in place. |
+| **Creality Print** | Native slicing, Creality profiles and supported multi-material/painting; supervised CFS submission for eligible stock K2/K2 Plus output; other expanded layouts may be preview-only |
 | **Bambu Studio** | Integrated native slicing, native profile catalogues, multi-colour assignments and validated painting functions |
 | **PrusaSlicer** | Official GPG-verified Flathub/OSTree Linux application and GNOME runtime; existing installed versions remain supported. The prior 2.9.7 MMU/XL/INDX native test evidence, restrictions and material/tool audits are still version-specific. |
 | **Snapmaker Orca** | U1-oriented native slicing, shared profile management, paint/modifier and combined-feature software acceptance with engine/version-specific guards; U1 physical printing and toolchange behaviour remain unverified. |
@@ -191,6 +190,10 @@ A network connection to the printer is **not** required merely to slice and save
 
 Add STL/3MF files from the Model Library or by uploading them. In the shared preparation workspace, inspect their arrangement and available scale, rotate, move and per-object settings. Use the object tree to select the model or part you want to edit.
 
+Use **Open project (.3mf)** to bring in a saved MakerVault project or a compatible project exported by another slicer. Review the detected plate, placement, separate parts, colours and compatible settings before replacing unsaved work. Parts imported as one assembly remain separately editable; their shared assembly is not treated as an overlap just because their bounding boxes touch or intersect.
+
+Use **Imported 3MF settings** to find compatible printer, process or filament profiles in the selected engine's official catalogue. Apply supported print settings and explicitly map source filaments to your chosen materials. Imported display colours do not select physical bays. Unsupported vendor settings, paint or modifiers may not carry over; review the import summary before slicing. Use **Add models** if you only want the geometry on your current plate.
+
 Use **New project / Reset slicer** for an empty plate without reselecting the engine, printer, nozzle, build plate type or native profiles. This discards unsaved models and plate edits, not saved drafts or library files. To switch engines, use the engine selector on **Slicer setup**.
 
 Depending on the engine, native process profiles and nozzle topology, the available controls include:
@@ -207,7 +210,7 @@ For Bambu Studio, real binary tests verified two-material output for distinct ob
 
 ## 5. Slice, review and save G-code
 
-Use the slicer's **Slice** action to produce G-code. Wait for the result and inspect the preview, output and available print metadata. The G-code viewer displays supported estimated duration, filament usage and nozzle/bed temperature information extracted from executable commands or labelled profile comments where appropriate.
+Choose **Slice** at the top next to the profile controls or at the bottom of the Workbench to produce G-code. Supported infill and layer patterns have preview icons beside their names. Wait for the result and inspect the preview, output and available print metadata. The G-code viewer displays supported estimated duration, filament usage and nozzle/bed temperature information extracted from executable commands or labelled profile comments where appropriate.
 
 While a slice is active, the Workbench and saved slice views show its current stage: **queued**, **preparing**, **generating G-code**, or **checking and saving**. Once the slice starts, the display includes elapsed time. Fast stages can pass between refreshes.
 
@@ -217,6 +220,8 @@ Check the printer identity, model position, materials/tools, layers, support pat
 
 You can save output to MakerVault's private **G-code Library**, review saved slice jobs and maintain your project/model assets. Slicing alone does **not** submit a job, start a printer, write the printer's material database or deduct physical filament.
 
+In **Saved Slicer Jobs**, **Remove failed slices** includes older pages of results. **Clear removed G-code history** only clears the retained records of already removed output. Neither action deletes saved library files or project drafts.
+
 ## 6. Open the printer monitor and submit a print
 
 The **Device** button opens the selected printer's existing live-monitor modal **over the slicer**. Closing it returns to the current slicer workspace without discarding your build-plate selections.
@@ -224,6 +229,12 @@ The **Device** button opens the selected printer's existing live-monitor modal *
 Printing is a separate, explicit workflow. Where a printer adapter and the selected G-code are compatible, choose a supported upload or print-start action, review the target printer and material/tool mapping, then confirm. The existing printer submission guards and telemetry checks still apply. Some adapters are monitoring-only, and proprietary multi-material commands may require additional physical validation.
 
 On a native Creality connection, an HTTP upload response only means the printer responded. MakerVault checks that the filename and byte count are visible in storage before sending a print-start command. If the receipt says **Printer file not verified**, no start command was sent. Check the printer's own files rather than immediately sending it again. A sent start command is not confirmation that the printer began the job.
+
+### Supervised Creality CFS printing
+
+Use a newly sliced, eligible Creality Print job for a matching **K2 or K2 Plus** on a native Creality connection. Stock profiles with supported Creality Print builds can slice 3–16 assigned materials, subject to loaded bays and printer configuration. A three-colour K2 print was tested on hardware; higher counts and K2 Plus were checked in software, not on physical printers.
+
+Before choosing **Review & start print**, confirm the printer is idle and review each proposed CFS bay and its loaded filament. MakerVault verifies the file and live mapping before sending a start command. Follow the on-screen review and type `START K2 TEST` when prompted to authorise one print-start. Watch the printer for acceptance. If acceptance is unclear, check the printer and its receipt before sending again. The expanded supervised route applies to G-code up to **8 MiB**. Older results need a fresh qualifying slice; unsupported layouts remain ineligible.
 
 See [printer controls](../integrations/printer-controls.md) and [printer compatibility](../integrations/printer-adapter-validation.md).
 
