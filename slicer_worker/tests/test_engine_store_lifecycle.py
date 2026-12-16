@@ -44,6 +44,35 @@ class EngineLifecycleTests(TestCase):
         self.assertEqual([x["version"] for x in versions["crealityprint"]], ["7.3.1"])
         self.assertTrue(next(x for x in versions["orcaslicer"] if x["version"] == "2.5.0")["active"])
 
+    def test_status_inventory_reads_selections_once_per_poll_and_keeps_legacy_versions(self):
+        # Legacy versions may have no identity file and fall back to the
+        # active or previous selection; neither source should be cached.
+        active_path = self.store / "active.json"
+        previous_path = self.store / "previous.json"
+        old = json.loads((Path(self.orca_old["binary"]).parent / IDENTITY).read_text())
+        (Path(self.orca_old["binary"]).parent / IDENTITY).unlink()
+        (Path(self.creality["binary"]).parent / IDENTITY).unlink()
+        previous_path.write_text(json.dumps({"schema_version": 1, "engines": {
+            "orcaslicer": {key: value for key, value in old.items() if key != "engine"},
+        }}))
+        reads = []
+        read_text = Path.read_text
+
+        def count_reads(path, *args, **kwargs):
+            if path in {active_path, previous_path}:
+                reads.append(path)
+            return read_text(path, *args, **kwargs)
+
+        with patch.object(Path, "read_text", count_reads):
+            versions = installed_versions(self.store)
+        self.assertEqual(reads, [active_path, previous_path])
+        self.assertEqual([(row["version"], row["active"]) for row in versions["orcaslicer"]],
+                         [("2.5.0", True), ("2.4.2", False)])
+        self.assertTrue(versions["crealityprint"][0]["active"])
+        previous_path.unlink()
+        self.assertEqual([row["version"] for row in installed_versions(self.store)["orcaslicer"]],
+                         ["2.5.0"])
+
     def test_status_inventory_tolerates_rollback_snapshot_removed_during_read(self):
         snapshot = self.store / "previous.json"
         snapshot.write_text(json.dumps(_manifest(self.store)))
