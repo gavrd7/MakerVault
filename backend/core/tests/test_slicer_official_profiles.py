@@ -89,14 +89,19 @@ class OfficialOrcaProfileTests(SimpleTestCase):
                                                  version="2.6.0")
 
     def test_orca_253_catalogue_and_import_use_immutable_upstream_commit(self):
+        self._assert_versioned_orca_profile_source("2.5.3", "40c05129f566f3aef354ef4f9a6b3761fc678365")
+
+    def test_orca_254_catalogue_and_import_use_the_candidate_upstream_commit(self):
+        self._assert_versioned_orca_profile_source("2.5.4", "74449c731fb5ebcbb13dd950aa2016feef83a76c")
+
+    def _assert_versioned_orca_profile_source(self, version, pinned):
         import core.slicer_official_profiles as official
-        pinned = "40c05129f566f3aef354ef4f9a6b3761fc678365"
         expected = ("printer", "Creality K2 0.4 nozzle",
                     "machine/Creality K2 0.4 nozzle.json")
         with patch("core.slicer_official_profiles._manifest", return_value=EXAMPLE):
             result = official.search_official_profiles(
-                "K2", "printer", vendor="Creality", version="2.5.3")
-        self.assertEqual(result["engine_version"], "2.5.3")
+                "K2", "printer", vendor="Creality", version=version)
+        self.assertEqual(result["engine_version"], version)
         self.assertEqual(result["ref"], pinned)
         self.assertEqual([item["name"] for item in result["profiles"]], [expected[1]])
         raw = b'{"name":"Creality K2 0.4 nozzle","type":"machine"}'
@@ -104,10 +109,10 @@ class OfficialOrcaProfileTests(SimpleTestCase):
               patch("core.slicer_official_profiles._get_json",
                     return_value=({"name": expected[1], "type": "machine"}, raw)) as fetch):
             self.assertEqual(official.fetch_official_profile(
-                *expected, vendor="Creality", version="2.5.3"), raw)
+                *expected, vendor="Creality", version=version), raw)
             self.assertIn("/" + pinned + "/", fetch.call_args.args[0])
         with self.assertRaises(OfficialProfileError):
-            official.available_official_vendors("2.5.4")
+            official.available_official_vendors("2.5.5")
 
     def test_version_specific_source_is_never_silently_relabelled(self):
         import core.slicer_official_profiles as official
