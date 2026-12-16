@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildCfsSelections, findSlicedRequirement } from "../src/utils/gcodeMapping.js";
+import { buildCfsSelections, crealityMappedStartKind, findSlicedRequirement } from "../src/utils/gcodeMapping.js";
 
 test("a single used slicer filament 3 still resolves to PLA for slot validation", () => {
   const used = [{ tool_index: 2, material: "PLA", color_hex: "#ffffff" }];
@@ -66,4 +66,23 @@ test("explicit CFS choices reserve their bays and an explicit clear stays clear"
   assert.deepEqual(buildCfsSelections(two, inventory, { 2: "1B" }), [
     { tool_index: 0, slot_label: "1C" }, { tool_index: 2, slot_label: "1B" },
   ]);
+});
+
+test("audited expanded Creality jobs use ordinary print review; legacy tests keep the extra prompt", () => {
+  const asset = { creality_test_sha256: "a".repeat(64), size_bytes: 2 * 1024 * 1024 };
+  assert.equal(crealityMappedStartKind(asset, "makervault"), "legacy-test");
+  assert.equal(crealityMappedStartKind(
+    { ...asset, creality_expanded_supervised: true, size_bytes: 8 * 1024 * 1024 }, "makervault"
+  ), "reviewed");
+  assert.equal(crealityMappedStartKind({ ...asset, creality_expanded_supervised: "true" }, "makervault"), "legacy-test");
+});
+
+test("the shortcut never treats uploaded, missing, or oversized G-code as a reviewed slice", () => {
+  const asset = { creality_test_sha256: "a".repeat(64), creality_expanded_supervised: true, size_bytes: 16000 };
+  for (const source of ["printer", "new"]) assert.equal(crealityMappedStartKind(asset, source), null);
+  for (const changes of [
+    { creality_test_sha256: null }, { size_bytes: 0 },
+    { size_bytes: Infinity }, { size_bytes: 8 * 1024 * 1024 + 1 },
+  ]) assert.equal(crealityMappedStartKind({ ...asset, ...changes }, "makervault"), null);
+  assert.equal(crealityMappedStartKind(null, "makervault"), null);
 });

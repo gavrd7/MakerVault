@@ -15,7 +15,7 @@ test("K2 print modal refreshes CFS before checking mapped-print availability", (
   assert.match(modal, /mapped_cfs_blockers/);
   assert.match(modal, /Refresh K2 CFS readiness \(read-only\)/);
   assert.match(modal, /!cfsMappedAvailable/);
-  assert.match(modal, /supervisedTestEligible && mappedCfs/);
+  assert.match(modal, /mappedCfs \? crealityStartKind : null/);
 });
 
 test("G-code toolpath uses right-handed printer coordinates, not a reflected axis swap", () => {
@@ -147,10 +147,10 @@ test("iOS ranges preserve endpoint travel while aligning thumb centres", () => {
   assert.match(preview, /id="slice-layer-slider"/);
 });
 
-test("expanded Creality previews only allow eligible supervised submission", () => {
+test("expanded Creality previews only allow eligible mapped submission", () => {
   assert.match(workbench, /isExpandedCrealityOffline = job => job\.engine === "crealityprint" &&\s*job\.settings\?\.multi_material_test === true && job\.settings\?\.plate_objects\?\.length > 2/);
   assert.match(workbench, /isSlicerSubmissionBlocked = job => isCuraSubmissionBlocked\(job\) \|\| isExpandedCrealityOffline\(job\)/);
   assert.match(workbench, /creality_expanded_supervised === true/);
-  assert.match(workbench, /!expandedCrealityTest\(job\)/);
-  assert.match(workbench, /A small, freshly sliced stock K2 job is needed for supervised submission/);
+  assert.match(workbench, /!expandedCrealityDispatchEligible\(job\)/);
+  assert.match(workbench, /Re-slice with a supported stock K2 or K2 Plus profile to check print eligibility/);
 });
