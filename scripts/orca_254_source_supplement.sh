@@ -104,6 +104,47 @@ objcopy --dump-section ".dep-v0=$tree/uv/uv-dep-v0.bin" "$work/uv-binary" "$work
 python3 scripts/orca_uv_auditable_evidence.py "$tree/uv/uv-dep-v0.bin" "$tree/uv/Cargo.lock" \
   "$tree/uv/crate-notice-inventory.json" "$tree/uv/crates" "$uv_version" "$tree/uv/uv-binary-dependency-evidence.json"
 cp -r docker/licenses/orca-dependency-notices "$tree/third-party-notices"
+# Exact embedded uv 0.13.7 has three additional archive-family crates
+# with no licence-named member. The checksum-pinned crate VCS metadata
+# identifies the same upstream checkout for all three.
+codec_rev=147d8d21524d5610e9488c93a7eac4a1cca7f3ab
+for notice in LICENSE-MIT LICENSE-APACHE; do
+  curl -fLsS --retry 3 --max-time 120 \
+    "https://raw.githubusercontent.com/astral-sh/astral-codec/$codec_rev/$notice" \
+    -o "$tree/third-party-notices/uv-astral-codec-0.0.15-$notice"
+done
+python3 - "$tree/third-party-notices/manifest.json" "$codec_rev" <<'MANIFEST'
+import json
+import sys
+from pathlib import Path
+
+manifest = Path(sys.argv[1])
+revision = sys.argv[2]
+data = json.loads(manifest.read_text())
+crates = [
+    {"name": name, "version": "0.0.15", "sha256": sha, "vcs": revision}
+    for name, sha in (
+        ("archive-trait", "999bf88cc483664cab77700ca2fdfb0415a73412abe284ef5bc2319d00938e00"),
+        ("tar-codec", "b9dad615e50d181afea4bafea23dacb8e33ed52dde06503813570634b932d467"),
+        ("tar-framing", "563e8181b47c9cdcce569eae3ad431eec71543d6269dd60c7bd2350f70bcd233"),
+    )
+]
+for filename, sha, blob in (
+    ("LICENSE-MIT", "860e3d7a86b84e6a7012c7a635fc64df475cebc6cce34dfeb73a5982ec58176c", "014835144877ea9c926d027ece3e1a26290cf481"),
+    ("LICENSE-APACHE", "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4", "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"),
+):
+    data["uv"].append({
+        "file": "uv-astral-codec-0.0.15-" + filename,
+        "sha256": sha,
+        "git_blob": blob,
+        "evidence": "verified-upstream-file",
+        "source_url": f"https://github.com/astral-sh/astral-codec/blob/{revision}/{filename}",
+        "crates": crates,
+    })
+manifest.write_text(json.dumps(data, indent=2) + "\n")
+MANIFEST
+python3 scripts/check_orca_dependency_notices.py --bundle "$tree/third-party-notices" \
+  --uv-evidence "$tree/uv/uv-binary-dependency-evidence.json" --crates "$tree/uv/crates"
 # Preserve package files, original notice texts and evidence, not runtime binaries.
 cp "$tree/evidence/"{supplement-identity.txt,candidate-identity.json,ubuntu-runtime.tsv,static-source.txt} supplement-evidence/
 cp "$tree/uv/uv-binary-dependency-evidence.json" supplement-evidence/

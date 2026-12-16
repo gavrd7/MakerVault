@@ -86,7 +86,8 @@ jobs:
             [[ "$supplement_tooling" =~ ^[a-f0-9]{40}$ ]]
             git fetch --no-tags origin "$supplement_tooling"
             for file in "$workflow" scripts/orca_254_source_supplement.sh scripts/orca_future_release.py \
-              scripts/orca_uv_crate_sources.py scripts/orca_uv_auditable_evidence.py; do
+              scripts/orca_uv_crate_sources.py scripts/orca_uv_auditable_evidence.py \
+              scripts/check_orca_dependency_notices.py docker/licenses/orca-dependency-notices/manifest.json; do
               git show "$supplement_tooling:$file" > approved-supplement-file
               cmp approved-supplement-file "$file"
             done
