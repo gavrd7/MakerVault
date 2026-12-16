@@ -405,7 +405,7 @@ def _profile_metadata(source, resource):
     if not isinstance(source, str) or source not in SUPPORTED.values() or not isinstance(resource, str) or len(resource) > 100:
         raise ValueError("Unsupported profile metadata source.")
     if not re.fullmatch(
-            r"(?:releases/tags/|git/ref/tags/)(?:v|version_)[0-9]+(?:\\.[0-9]+){2,3}|git/tags/[a-f0-9]{40}",
+            r"(?:releases/tags/|git/ref/tags/)(?:v|version_)[0-9]+(?:\.[0-9]+){2,3}|git/tags/[a-f0-9]{40}",
             resource):
         raise ValueError("Unsupported profile metadata resource.")
     with _request(f"https://api.github.com/repos/{source}/{resource}") as response:

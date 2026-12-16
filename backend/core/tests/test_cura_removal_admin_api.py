@@ -14,7 +14,7 @@ class CuraRemovalAdminTests(SimpleTestCase):
         self.factory = RequestFactory()
         policy = patch("core.slicer_engine_management_api.SlicerEngineAccessSettings.current",
                        return_value=SimpleNamespace(restrict_engine_management_to_admins=False))
-        policy.start()
+        self.policy = policy.start()
         self.addCleanup(policy.stop)
 
     def request(self, action="remove", version="5.14.0", admin=True, digest="0" * 64):
@@ -26,9 +26,19 @@ class CuraRemovalAdminTests(SimpleTestCase):
         return engine_operations(request)
 
     @patch("core.slicer_cura_removal.remove_version")
-    def test_non_admin_denied_even_with_open_management_policy(self, remove):
+    def test_non_admin_denied_when_management_is_restricted(self, remove):
+        self.policy.return_value.restrict_engine_management_to_admins = True
         self.assertEqual(self.request(admin=False).status_code, 403)
         remove.assert_not_called()
+
+    @patch("core.slicer_engine_management_api.installer_request", return_value={"cura_removal_enabled": True})
+    @patch("core.slicer_cura_removal.remove_version", return_value={"status": "removed"})
+    def test_non_admin_can_remove_when_management_is_open(self, remove, installer):
+        with patch.dict("os.environ", {"MAKERVAULT_CURA_REMOVAL_ENABLED": "1"}):
+            response = self.request(admin=False)
+        self.assertEqual(response.status_code, 200)
+        remove.assert_called_once_with("5.14.0")
+        installer.assert_called_once_with("GET", "/status")
 
     @patch("core.slicer_cura_removal.remove_version")
     def test_disabled_by_default(self, remove):

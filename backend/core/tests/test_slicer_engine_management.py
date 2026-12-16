@@ -79,6 +79,8 @@ class EngineManagementAPITests(TestCase):
                    "architecture": "linux/amd64", "notes": "Creality Print",
                    "asset_size": 191511032}
         def installer(method, path, payload=None):
+            if (method, path, payload) == ("POST", "/cura-profiles", {"engine": "cura", "action": "versions"}):
+                return {"engine": "cura", "status": "preview_only", "versions": []}
             if path == "/catalog":
                 return {"releases": [release]}
             if path == "/status":
@@ -158,6 +160,8 @@ class EngineManagementAPITests(TestCase):
     def test_installed_versions_are_visible_without_new_release_catalogue(self):
         self.client.force_login(self.user)
         def installer(method, path, payload=None):
+            if (method, path, payload) == ("POST", "/cura-profiles", {"engine": "cura", "action": "versions"}):
+                return {"engine": "cura", "status": "preview_only", "versions": []}
             if path == "/status":
                 return {"operations": [], "installed_versions": {
                     "orcaslicer": [
@@ -251,6 +255,8 @@ class EngineManagementAPITests(TestCase):
         operation_id = str(uuid.uuid4())
 
         def installer(method, path, payload=None):
+            if (method, path, payload) == ("POST", "/cura-profiles", {"engine": "cura", "action": "versions"}):
+                return {"engine": "cura", "status": "preview_only", "versions": []}
             if path == "/status":
                 return {"operations": []}
             if path == "/catalog":
@@ -319,7 +325,7 @@ class EngineManagementAPITests(TestCase):
 
     @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
     @patch("core.slicer_engine_management_api.installer_request")
-    def test_cura_signed_preview_is_admin_only_and_never_an_active_engine(self, installer):
+    def test_cura_signed_preview_respects_management_policy_and_never_becomes_an_active_engine(self, installer):
         import uuid
         op_id = str(uuid.uuid4())
         selected = {"version": "5.14.0", "candidate_only": True, "source_receipt_sha256": "b" * 64}
@@ -349,11 +355,21 @@ class EngineManagementAPITests(TestCase):
         def post(**overrides):
             return self.client.post(self.endpoint, data={**data, **overrides},
                                     content_type="application/json")
+        from core.models import SlicerEngineAccessSettings
+        policy = SlicerEngineAccessSettings.current()
+        self.assertFalse(policy.restrict_engine_management_to_admins)
         self.client.force_login(self.user)
+        self.assertTrue(self.client.get(self.endpoint).json()["cura_preview_install_available"])
+        policy.restrict_engine_management_to_admins = True
+        policy.save()
         self.assertFalse(self.client.get(self.endpoint).json()["cura_preview_install_available"])
         self.assertEqual(post().status_code, 403)
         self.assertEqual(post(action="activate").status_code, 403)
         self.client.force_login(self.admin)
+        self.assertTrue(self.client.get(self.endpoint).json()["cura_preview_install_available"])
+        policy.restrict_engine_management_to_admins = False
+        policy.save()
+        self.client.force_login(self.user)
         listing = self.client.get(self.endpoint).json()
         self.assertTrue(listing["cura_preview_install_available"])
         self.assertEqual(listing["cura_preview_selected_version"], "5.14.0")
@@ -390,7 +406,11 @@ class EngineManagementAPITests(TestCase):
 
     @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
     @patch("core.slicer_engine_management_api.installer_request")
-    def test_cura_preview_catalogue_is_only_read_on_explicit_admin_request(self, installer):
+    def test_cura_preview_catalogue_is_only_read_on_explicit_authorised_request(self, installer):
+        from core.models import SlicerEngineAccessSettings
+        policy = SlicerEngineAccessSettings.current()
+        policy.restrict_engine_management_to_admins = True
+        policy.save()
         endpoint = self.endpoint + "?catalogue=cura-preview"
         self.client.force_login(self.user)
         self.assertEqual(self.client.get(endpoint).status_code, 403)

@@ -125,8 +125,8 @@ def engine_operations(request):
     enabled = bool(os.environ.get("MAKERVAULT_SLICER_INSTALLER_URL"))
 
     if request.method == "GET" and request.GET.get("catalogue") == "cura-preview":
-        if not request.user.is_superuser:
-            return JsonResponse({"error": "Administrator access required."}, status=403)
+        if not can_manage:
+            return JsonResponse({"error": "Engine changes are restricted by this installation."}, status=403)
         try:
             if not enabled:
                 raise EngineInstallerUnavailable("Installer not configured.")
@@ -178,7 +178,7 @@ def engine_operations(request):
                     releases = []
                     catalogue_status = "unavailable"
         cura_versions, cura_selection = [], None
-        if connected and request.user.is_superuser:
+        if connected and can_manage:
             try:
                 from .slicer_cura_catalogue_api import cura_runtime_inventory
                 cura_versions, cura_selection = cura_runtime_inventory(installer_request)
@@ -203,12 +203,12 @@ def engine_operations(request):
             "github_token_configured": github_token_configured if request.user.is_superuser else False,
             "github_token_environment": github_token_environment if request.user.is_superuser else False,
             "installation_available": bool(connected and releases),
-            "cura_preview_install_available": request.user.is_superuser and cura_preview_available,
+            "cura_preview_install_available": can_manage and cura_preview_available,
             "cura_preview_versions": cura_versions,
             "cura_preview_selected_version": cura_selection,
-            "cura_removal_enabled": bool(request.user.is_superuser and connected and installer_cura_removal and connection.vendor == "postgresql" and cura_removal_enabled()),
-            "cura_pending_removals": list(CuraRuntimeGate.objects.filter(removal_token__isnull=False).values_list("version", flat=True)) if request.user.is_superuser else [],
-            "cura_preview_can_select": request.user.is_superuser and connected,
+            "cura_removal_enabled": bool(can_manage and connected and installer_cura_removal and connection.vendor == "postgresql" and cura_removal_enabled()),
+            "cura_pending_removals": list(CuraRuntimeGate.objects.filter(removal_token__isnull=False).values_list("version", flat=True)) if can_manage else [],
+            "cura_preview_can_select": can_manage and connected,
             "cura_preview_slice_allowed": bool(request.user.is_superuser and
                 cura_workbench_enabled()),
             "rollback_available": bool(connected and rollback_available),
@@ -240,8 +240,6 @@ def engine_operations(request):
     if any(not isinstance(x, str) for x in (engine, version, action, digest)):
         return JsonResponse({"error": "Invalid engine request."}, status=400)
     if engine == "cura" and action in {"remove", "reconcile"}:
-        if not request.user.is_superuser:
-            return JsonResponse({"error": "Administrator access required."}, status=403)
         if digest != "0" * 64 or not re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", version):
             return JsonResponse({"error": "Invalid Cura removal selection."}, status=400)
         if action == "remove" and not cura_removal_enabled():
@@ -265,8 +263,6 @@ def engine_operations(request):
         return JsonResponse({"error": "Unsupported engine operation."}, status=400)
     cura_preview = engine == "cura"
     if cura_preview:
-        if not request.user.is_superuser:
-            return JsonResponse({"error": "Administrator access required."}, status=403)
         if (action not in {"install", "update", "activate", "rollback"} or digest != "0" * 64
                 or not re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", version)):
             return JsonResponse({"error": "Only exact official Cura preview downloads and version selection are available."}, status=400)

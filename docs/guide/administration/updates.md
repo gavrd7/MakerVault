@@ -26,8 +26,8 @@ sudo docker compose exec -T makervault python manage.py v1_release_preflight
 If you pin the images in `.env`, update both image tags to the same published release before pulling. For example:
 
 ```dotenv
-MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.9.3
-MAKERVAULT_SLICER_WORKER_IMAGE=ghcr.io/gavrd7/makervault-slicer:1.9.3
+MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.9.4
+MAKERVAULT_SLICER_WORKER_IMAGE=ghcr.io/gavrd7/makervault-slicer:1.9.4
 ```
 
 ## Updating the four-container stack
@@ -64,6 +64,10 @@ Sign in, confirm the version, open a project, download a private file and inspec
 ## If an update fails
 
 Read the application logs first. Preserve the original backup and avoid repeated destructive experiments. If you need to return to an earlier version, restore the matching database, files, key and configuration with that earlier application version on a clean target. Older code may not understand an upgraded database.
+
+## After upgrading to v1.9.4
+
+Update **both the application and the slicer worker** to v1.9.4. Keep your existing engine store and open **Engines → Refresh** to see eligible releases. No engine needs to be reinstalled just because you upgraded. By default, signed-in users can manage engines, including Cura. An administrator can restrict that access in the administration panel under Slicer engine access settings.
 
 ## After upgrading to v1.9.3
 

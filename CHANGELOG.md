@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.9.4 — Slicer engine installation hotfix
+
+- Restore signed UltiMaker Cura installs on the combined slicer worker.
+- Fix official release matching for PrusaSlicer and for Creality Print, Bambu Studio, Snapmaker Orca and ElegooSlicer versions that need an upstream profile lookup. Existing installed engines are left in place.
+- Let signed-in users install and uninstall Cura under the same policy as the other engines. Administrators can still restrict engine changes; the restriction is off by default.
+- Update the application and slicer worker together. See the [upgrade instructions](docs/guide/administration/updates.md#after-upgrading-to-v194).
+
 ## v1.9.3 — Import slicer projects and print in more colours
 
 - Open a compatible external 3MF project with supported placements, separate editable parts, colours and print settings. Review missing information and map the imported materials before slicing. **Add models** remains the geometry-only option.
