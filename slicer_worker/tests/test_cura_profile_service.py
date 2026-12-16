@@ -106,10 +106,10 @@ class CuraProfileServiceTests(unittest.TestCase):
             self.search()
 
     def test_version_inventory_exposes_no_active_production_choice(self):
-        with patch.object(tested, "list_qualified_cura_versions",
-                          return_value=({"version": "5.14.0",
-                                         "status": "baseline_qualified",
-                                         "candidate_only": True},)):
+        with patch.object(tested, "read_qualified_cura_inventory",
+                          return_value=(({"version": "5.14.0",
+                                          "status": "baseline_qualified",
+                                          "candidate_only": True},), None)):
             result = tested.read_installed_cura_profiles(
                 self.store, {"engine": "cura", "action": "versions"},
             )

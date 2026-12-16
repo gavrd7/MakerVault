@@ -426,15 +426,25 @@ class EngineManagementAPITests(TestCase):
         listing = self.client.get(self.endpoint).json()
         self.assertTrue(listing["cura_preview_install_available"])
         self.assertEqual(listing["cura_preview_selected_version"], "5.14.0")
-        def stale_selection(method, path, payload=None):
-            result = respond(method, path, payload)
-            if payload == {"engine": "cura", "action": "preview-selection"}:
-                return {**result, "selection": {**selected, "source_receipt_sha256": "c" * 64}}
-            return result
-        installer.side_effect = stale_selection
-        stale = self.client.get(self.endpoint).json()
-        self.assertIsNone(stale["cura_preview_selected_version"])
-        self.assertEqual(stale["cura_preview_versions"][0]["version"], "5.14.0")
+        def combined_response(candidate):
+            def respond_with_selection(method, path, payload=None):
+                if payload == {"engine": "cura", "action": "preview-selection"}:
+                    raise AssertionError("Combined inventory must not fetch selection twice")
+                result = respond(method, path, payload)
+                if payload == {"engine": "cura", "action": "versions"}:
+                    return {**result, "selection": candidate}
+                return result
+            return respond_with_selection
+
+        for candidate, expected in (
+            (selected, "5.14.0"),
+            (None, None),
+            ({**selected, "source_receipt_sha256": "c" * 64}, None),
+        ):
+            installer.side_effect = combined_response(candidate)
+            snapshot = self.client.get(self.endpoint + "?view=status").json()
+            self.assertEqual(snapshot["cura_preview_selected_version"], expected)
+            self.assertEqual(snapshot["cura_preview_versions"][0]["version"], "5.14.0")
         installer.side_effect = respond
 
         self.assertFalse(listing["installation_available"])

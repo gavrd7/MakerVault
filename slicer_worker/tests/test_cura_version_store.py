@@ -146,6 +146,50 @@ class CuraPreviewSelectionTests(CuraVersionStoreTests):
         self.assertFalse((self.root / "active.json").exists())
 
     @patch.object(store, "verify_cura_source_receipt")
+    def test_profile_inventory_verifies_selected_version_once_per_request(self, verify):
+        import json
+        from slicer_worker.cura_profile_service import read_installed_cura_profiles
+
+        root = self.root / "cura-versions"
+        root.mkdir(mode=0o700)
+        with (patch.object(store, "_stage_official_cura_candidate", side_effect=self.stage),
+              patch.object(store, "qualify_cura_runtime", side_effect=self.qualify)):
+            for version in ("5.14.0", "5.15.0"):
+                store.publish_cura_version(root, version)
+        selected = store.select_cura_preview_version(root, "5.15.0")
+        payload = {"engine": "cura", "action": "versions"}
+        verify.reset_mock()
+        result = read_installed_cura_profiles(self.root, payload)
+        self.assertEqual(result["selection"], selected)
+        self.assertCountEqual([call.args[1] for call in verify.call_args_list],
+                              ["5.14.0", "5.15.0"])
+
+        (root / "preview-selection.json").write_text(json.dumps({
+            **selected, "source_receipt_sha256": "0" * 64,
+        }))
+        verify.reset_mock()
+        next_result = read_installed_cura_profiles(self.root, payload)
+        self.assertEqual(next_result["versions"], result["versions"])
+        self.assertIsNone(next_result["selection"])
+        self.assertCountEqual([call.args[1] for call in verify.call_args_list],
+                              ["5.14.0", "5.15.0"])
+        with self.assertRaises(WorkerError):
+            store.read_cura_preview_selection(root)
+
+        (root / "preview-selection.json").write_text(json.dumps(selected))
+        verified_payload = read_installed_cura_profiles(self.root, payload)
+        self.assertEqual(verified_payload["selection"], selected)
+
+        def invalid_receipt(runtime, version, **kwargs):
+            if version == "5.15.0":
+                raise WorkerError("receipt no longer verifies")
+
+        verify.side_effect = invalid_receipt
+        corrupted = read_installed_cura_profiles(self.root, payload)
+        self.assertIsNone(corrupted["selection"])
+        self.assertEqual(corrupted["versions"][1]["status"], "invalid")
+
+    @patch.object(store, "verify_cura_source_receipt")
     def test_tampered_selection_fails_closed(self, verify):
         import json
         with (patch.object(store, "_stage_official_cura_candidate", side_effect=self.stage),

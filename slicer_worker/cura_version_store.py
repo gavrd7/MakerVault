@@ -238,24 +238,54 @@ def select_cura_preview_version(root, version):
         return selection
 
 
+def _read_cura_preview_selection_record(root):
+    path = root / "preview-selection.json"
+    try:
+        if not path.exists() and not path.is_symlink():
+            return None
+        selection = json.loads(_read(path))
+    except (OSError, ValueError, TypeError) as exc:
+        raise WorkerError("Invalid Cura preview selection.") from exc
+    if (not isinstance(selection, dict) or set(selection) != {
+            "version", "source_receipt_sha256", "candidate_only",
+        } or selection.get("candidate_only") is not True
+        or not isinstance(selection.get("version"), str)
+        or not _VERSION.fullmatch(selection["version"])
+        or not isinstance(selection.get("source_receipt_sha256"), str)
+        or not _SHA.fullmatch(selection["source_receipt_sha256"])):
+        raise WorkerError("Invalid Cura preview selection.")
+    return selection
+
+
 def read_cura_preview_selection(root):
     """Return the explicit selection only while its source receipt still verifies."""
     root = _store(root, "0.0.0")
-    path = root / "preview-selection.json"
-    if not path.exists() and not path.is_symlink():
-        return None
-    try:
-        selection = json.loads(_read(path))
-        if (not isinstance(selection, dict) or set(selection) != {
-                "version", "source_receipt_sha256", "candidate_only",
-            } or selection.get("candidate_only") is not True):
-            raise WorkerError("Invalid Cura preview selection.")
-        _, report = read_qualified_cura_version(root, selection["version"])
+    selection = _read_cura_preview_selection_record(root)
+    if selection is not None:
+        try:
+            _, report = read_qualified_cura_version(root, selection["version"])
+        except (OSError, ValueError, TypeError) as exc:
+            raise WorkerError("Invalid Cura preview selection.") from exc
         if selection["source_receipt_sha256"] != report["source_receipt_sha256"]:
             raise WorkerError("Cura preview selection source changed.")
-        return selection
-    except (OSError, ValueError, TypeError) as exc:
-        raise WorkerError("Invalid Cura preview selection.") from exc
+    return selection
+
+
+def read_qualified_cura_inventory(root):
+    """Return freshly verified versions and a matching display-only selection."""
+    root = Path(root)
+    versions = list_qualified_cura_versions(root)
+    receipts = {row["version"]: row["source_receipt_sha256"]
+                for row in versions if row["status"] == "baseline_qualified"}
+    if receipts:
+        try:
+            selection = _read_cura_preview_selection_record(root)
+        except WorkerError:
+            # A malformed selection must not hide the independently verified inventory.
+            selection = None
+        if selection is not None and receipts.get(selection["version"]) == selection["source_receipt_sha256"]:
+            return versions, selection
+    return versions, None
 
 
 def retire_cura_version(root, version, expected_receipt, *, token=None):
