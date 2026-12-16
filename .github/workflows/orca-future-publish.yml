@@ -18,6 +18,14 @@ on:
         description: Approved source SHA-256
         required: true
         type: string
+      supplement_run_id:
+        description: Successful 2.5.4 source-supplement run (required for 2.5.4-mv1 only)
+        required: false
+        type: string
+      supplement_sha:
+        description: Approved supplement SHA-256 (required for 2.5.4-mv1 only)
+        required: false
+        type: string
       review_record:
         description: Public GitHub review record URL
         required: true
@@ -50,6 +58,8 @@ jobs:
           BINARY_SHA: ${{ inputs.binary_sha }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           RECORD: ${{ inputs.review_record }}
+          SUPPLEMENT_RUN: ${{ inputs.supplement_run_id }}
+          SUPPLEMENT_SHA: ${{ inputs.supplement_sha }}
         run: |
           set -euo pipefail
           [[ "$RELEASE" =~ ^[0-9]+\.[0-9]+\.[0-9]+-mv[1-9][0-9]*$ ]]
@@ -65,6 +75,35 @@ jobs:
           cmp approved-manifest.json "scripts/orca-release-manifests/$RELEASE.json"
           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "orca-candidate-$RELEASE" --dir candidate
           python3 scripts/orca_future_release.py verify "$RELEASE" "$tooling" candidate --binary-sha "$BINARY_SHA" --source-sha "$SOURCE_SHA"
+          if [[ "$RELEASE" == 2.5.4-mv1 ]]; then
+            [[ "$RUN_ID" == 49552136120 && "$SUPPLEMENT_RUN" =~ ^[0-9]+$ && "$SUPPLEMENT_SHA" =~ ^[a-f0-9]{64}$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SUPPLEMENT_RUN" > supplement-run.json
+            workflow=.github/workflows/orca-254-source-supplement.yml
+            jq -e --arg workflow "$workflow" --arg repo "$GITHUB_REPOSITORY" '
+              .conclusion == "success" and .path == $workflow and .head_repository.full_name == $repo and
+              (.event == "pull_request" or (.event == "workflow_dispatch" and .head_branch == "main"))' supplement-run.json
+            supplement_tooling=$(jq -er .head_sha supplement-run.json)
+            [[ "$supplement_tooling" =~ ^[a-f0-9]{40}$ ]]
+            git fetch --no-tags origin "$supplement_tooling"
+            for file in "$workflow" scripts/orca_254_source_supplement.sh scripts/orca_future_release.py \
+              scripts/orca_uv_crate_sources.py scripts/orca_uv_auditable_evidence.py; do
+              git show "$supplement_tooling:$file" > approved-supplement-file
+              cmp approved-supplement-file "$file"
+            done
+            supplement="orca-$RELEASE-source-supplement.tar.gz"
+            gh run download "$SUPPLEMENT_RUN" --repo "$GITHUB_REPOSITORY" --name "orca-$RELEASE-source-supplement" --dir supplemental
+            printf '%s  %s\n' "$SUPPLEMENT_SHA" "$supplement" > approved-supplement-sha
+            cmp approved-supplement-sha supplemental/SHA256SUMS
+            (cd supplemental && sha256sum -c SHA256SUMS)
+            tar -xOf "supplemental/$supplement" ./evidence/supplement-identity.txt > supplement-identity.txt
+            grep -Fx "candidate_run=$RUN_ID" supplement-identity.txt
+            grep -Fx "binary_sha256=$BINARY_SHA" supplement-identity.txt
+            grep -Fx "original_source_sha256=$SOURCE_SHA" supplement-identity.txt
+            cp "supplemental/$supplement" candidate/
+            cat approved-supplement-sha >> candidate/SHA256SUMS
+          else
+            [[ -z "$SUPPLEMENT_RUN" && -z "$SUPPLEMENT_SHA" ]]
+          fi
       - name: Stage verified assets in a draft, then publish together
         env:
           GH_TOKEN: ${{ github.token }}
