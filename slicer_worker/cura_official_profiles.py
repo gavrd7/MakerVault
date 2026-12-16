@@ -1,5 +1,6 @@
 """Installed, receipt-bound provider for MakerVault's shared profile catalogue."""
 import base64
+import re
 from functools import lru_cache
 from pathlib import PurePosixPath
 
@@ -18,6 +19,28 @@ _KIND = {"printer": ("definitions/", ".def.json", 1024 * 1024),
          "filament": ("materials/", ".xml.fdm_material", 512 * 1024),
          "process": ("quality/", ".inst.cfg", 256 * 1024)}
 _XML = "{http://www.ultimaker.com/material}"
+_DIAMETER = re.compile(r"[0-9](?:\.[0-9]{1,3})?")
+
+
+def _material_label(raw, stem):
+    root = ElementTree.fromstring(raw)
+    label = root.find(_XML + "metadata/" + _XML + "name")
+    if label is None:
+        return None
+    vendor = (label.findtext(_XML + "brand") or "Generic").strip()
+    name = (label.findtext(_XML + "label") or label.findtext(_XML + "material") or stem).strip()
+    title = name if vendor.casefold() in name.casefold() else f"{vendor} {name}"
+    # Show authored filament diameter, not nozzle size or an inference from
+    # the filename. Binding still checks the actual machine/tool combination.
+    prop = root.find(_XML + "properties")
+    entries = prop.findall(_XML + "diameter") if prop is not None else []
+    if len(entries) == 1:
+        diameter = (entries[0].text or "").strip()
+        if _DIAMETER.fullmatch(diameter) and 1 <= float(diameter) <= 4:
+            suffix = f" ({float(diameter):g} mm filament)"
+            if len(title) + len(suffix) <= 200:
+                title += suffix
+    return title, vendor
 
 
 @lru_cache(maxsize=9)
@@ -49,13 +72,10 @@ def _rows(runtime, version, receipt, kind):
                         continue
                     row.update(name=quality["name"], family=quality["definition"], vendor="")
                 else:
-                    label = ElementTree.fromstring(raw).find(_XML + "metadata/" + _XML + "name")
-                    if label is None:
+                    display = _material_label(raw, stem)
+                    if display is None:
                         continue
-                    vendor = (label.findtext(_XML + "brand") or "Generic").strip()
-                    name = (label.findtext(_XML + "label") or label.findtext(_XML + "material") or stem).strip()
-                    row.update(name=name if vendor.casefold() in name.casefold() else f"{vendor} {name}",
-                               vendor=vendor)
+                    row.update(name=display[0], vendor=display[1])
             except (ValueError, CuraDefinitionError, ElementTree.ParseError, DefusedXmlException):
                 continue
         if (isinstance(row.get("family", ""), str) and 0 < len(row["name"]) <= 200

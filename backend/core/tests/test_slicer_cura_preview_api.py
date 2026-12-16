@@ -589,6 +589,21 @@ class CuraPreviewResultTests(SimpleTestCase):
             _preview_on_worker(SELECTION, "a" * 64, STL)
 
 
+    @patch("core.slicer_cura_preview_api.approved_worker_image")
+    @patch("core.slicer_cura_preview_api.worker_settings", return_value=("http://worker", "a" * 40))
+    @patch("core.slicer_cura_preview_api._session")
+    def test_filament_diameter_rejection_is_not_reported_as_nozzle_failure(self, session, worker, image):
+        from core.slicer_cura_preview_api import CuraPlateRejected
+
+        digest = "sha256:" + "f" * 64
+        image.return_value = ("worker@" + digest, digest)
+        response = session.return_value.__enter__.return_value.post.return_value.__enter__.return_value
+        response.status_code = 422
+        response.iter_content.return_value = [b'{"reason":"cura-filament-diameter"}']
+        with self.assertRaisesRegex(CuraPlateRejected, "filament profile.*separate from the nozzle"):
+            _preview_on_worker(SELECTION, "a" * 64, STL)
+
+
 class CuraDualEvidenceTests(SimpleTestCase):
     def test_colour_support_tower_uses_the_exact_single_or_pair_capability(self):
         from core.slicer_cura_preview_api import _check_cura_colour_brush_options

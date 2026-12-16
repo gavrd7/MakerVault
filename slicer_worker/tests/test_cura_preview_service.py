@@ -61,6 +61,11 @@ class CuraPreviewTransportTests(unittest.TestCase):
         self.assertEqual(self.request(), (200, {"preview_only": True}))
         native.assert_called_once_with(SELECTION, "a" * 64, STL)
 
+    @patch.object(preview, "_slice", side_effect=preview.CuraFilamentDiameterError("private test detail"))
+    def test_diameter_rejection_returns_only_fixed_reason(self, native):
+        self.assertEqual(self.request(), (422, {"reason": "cura-filament-diameter"}))
+        native.assert_called_once()
+
     def test_manual_painted_raft_and_tree_have_distinct_strict_scopes(self):
         request = {key: value for key, value in WIRE.items() if key != "model"}
         request.update(scope=preview.NOZZLE_MANUAL_RAFT_SCOPE, models=[WIRE["model"]],

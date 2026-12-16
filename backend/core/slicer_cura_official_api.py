@@ -120,7 +120,7 @@ def official_cura_profiles(request):
         scope = "cura:" + receipt + ":" + hashlib.sha256(row["sub_path"].encode()).hexdigest()
         with transaction.atomic():
             query = dict(owner=request.user, engine="cura", engine_version=version,
-                         kind=kind, name=row["name"], source_scope=scope)
+                         kind=kind, source_scope=scope)
             profile = SlicerProfile.objects.filter(**query).first()
             created = profile is None
             if created:
@@ -133,7 +133,7 @@ def official_cura_profiles(request):
                 })
                 asset.file = ContentFile(raw, name="official-cura" + _SUFFIX[kind][1])
                 asset.save()
-                profile = SlicerProfile.objects.create(**query, file_asset=asset, status="candidate",
+                profile = SlicerProfile.objects.create(**query, name=row["name"], file_asset=asset, status="candidate",
                     provenance=("Signed Cura " + version + " · " + row["vendor"])[:200],
                     content_sha256=row["sha256"])
             elif profile.content_sha256 != row["sha256"]:

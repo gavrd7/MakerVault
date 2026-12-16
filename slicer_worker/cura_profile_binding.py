@@ -940,6 +940,10 @@ def _bind_nozzle_witness(resources, index, version, machine_id, trains, definiti
     )
 
 
+class CuraFilamentDiameterError(WorkerError):
+    """The signed material's physical diameter does not match the signed printer."""
+
+
 class CuraStandbyProfileError(WorkerError):
     """Standby cannot safely be applied to this signed tool/material stack."""
 
@@ -1044,7 +1048,7 @@ def _bind(runtime, version, machine_id, extruder_count, quality_path, material_p
         diameter = values.get("material_diameter")
         if (physical_diameter is None or diameter is None
                 or not math.isclose(physical_diameter, diameter, rel_tol=0, abs_tol=0.05)):
-            raise WorkerError("Cura material diameter does not match the verified printer.")
+            raise CuraFilamentDiameterError("Cura material diameter does not match the verified printer.")
         print_temp = _profile_number(values.get("material_print_temperature"), 100, 350)
         tools[tool] = {
             **_hotend_targets(definitions, train_definitions, print_temp),
