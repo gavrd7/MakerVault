@@ -962,6 +962,7 @@ def _download(release, destination, progress):
     })
     sha = hashlib.sha256()
     total = 0
+    last_progress = None
     with opener.open(req, timeout=35) as response, destination.open("xb") as output:
         while True:
             chunk = response.read(1024 * 1024)
@@ -972,7 +973,12 @@ def _download(release, destination, progress):
                 raise ValueError("Release exceeded its published size.")
             sha.update(chunk)
             output.write(chunk)
-            progress(min(65, int(total * 65 / release["asset_size"])))
+            percent = min(65, int(total * 65 / release["asset_size"]))
+            # A repeated percentage adds no information but would fsync the
+            # same operation journal while holding the shared progress lock.
+            if percent != last_progress:
+                progress(percent)
+                last_progress = percent
     if total != release["asset_size"] or sha.hexdigest() != release["bundle_sha256"]:
         raise ValueError("Official release download failed SHA-256 verification.")
 
