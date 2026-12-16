@@ -23,6 +23,31 @@ def release():
     }]
 
 
+class ProfileMetadataTests(unittest.TestCase):
+    @patch.object(installer, "_request")
+    def test_exact_official_release_and_tag_paths(self, request):
+        for repo, ref in (("prusa3d/PrusaSlicer", "version_2.9.8"),
+                          ("CrealityOfficial/CrealityPrint", "v7.3.2"),
+                          ("bambulab/BambuStudio", "v02.09.02.62")):
+            for prefix in ("releases/tags/", "git/ref/tags/"):
+                with self.subTest(repo=repo, ref=ref, prefix=prefix):
+                    request.return_value = io.BytesIO(b'{"tag_name":"ok","ignored":true}')
+                    self.assertEqual(installer._profile_metadata(repo, prefix + ref),
+                                     {"tag_name": "ok"})
+                    request.assert_called_with("https://api.github.com/repos/" + repo + "/" + prefix + ref)
+
+    @patch.object(installer, "_request")
+    def test_rejects_nonexact_or_untrusted_paths_without_network(self, request):
+        for repo, resource in (("prusa3d/PrusaSlicer", "releases/tags/version_2x9x8"),
+                               ("prusa3d/PrusaSlicer", "releases/tags/version_2.9.8?x=1"),
+                               ("prusa3d/PrusaSlicer", "releases/tags/../latest"),
+                               ("someone/PrusaSlicer", "releases/tags/version_2.9.8")):
+            with self.subTest(resource=resource):
+                with self.assertRaises(ValueError):
+                    installer._profile_metadata(repo, resource)
+        request.assert_not_called()
+
+
 class InstallerTests(unittest.TestCase):
     def setUp(self):
         installer.RELEASE_CACHE["items"] = []

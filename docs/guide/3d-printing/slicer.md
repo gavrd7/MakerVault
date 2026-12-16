@@ -42,7 +42,7 @@ Cura runs behind MakerVault’s existing Workbench. It uses the same profile bro
 
 ### Install and slice
 
-1. On a Linux AMD64 slicer deployment, have an administrator open **Engines** and install a verified, officially signed **UltiMaker Cura** version. Select the installed version. Use the same engine manager to update, switch back to an installed version or remove a version no queued or running job needs.
+1. On a Linux AMD64 slicer deployment, open **Engines** and install a verified, officially signed **UltiMaker Cura** version. Select the installed version. Use the same engine manager to update, switch back to an installed version or remove a version no queued or running job needs. Any signed-in user can manage engines by default; administrators can restrict engine changes in Settings.
 2. In **Prepare**, select Cura and use **Search official profiles** to choose a compatible printer, nozzle, filament and process. Choose the actual printer model, not a similarly named one. Compatible options depend on the installed version and selected profiles.
 3. Add your models, adjust the standard Workbench settings and select **Slice**. Review the thumbnail, estimates and toolpaths, then reopen the saved G-code from your private Library. Removing a runtime does not remove completed Library files. To re-slice a saved draft tied to a removed version, reinstall that version or explicitly select a compatible installed version and review its profiles.
 
@@ -240,7 +240,7 @@ See [printer controls](../integrations/printer-controls.md) and [printer compati
 
 ## 7. Update or remove engines safely
 
-Use the administrator's engine manager for individual engine lifecycle actions. Normal MakerVault application updates are **not** permission to replace every native slicer binary.
+Use Engine Manager for individual engine lifecycle actions. Normal MakerVault application updates are **not** permission to replace every native slicer binary.
 
 For application updates, retain the persistent engine volume. Read [Update MakerVault](../administration/updates.md). Never use `docker compose down -v`: it can remove database, media, encryption key and installed engine storage.
 
