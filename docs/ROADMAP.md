@@ -1,6 +1,6 @@
 # MakerVault roadmap
 
-_Reconciled for v1.9.4_
+_Reconciled for v1.9.5_
 
 **MakerVault integrates eight self-hosted native slicing engines.** Anycubic Slicer Next and UltiMaker Cura use the same Workbench as the earlier engines. Physical printer compatibility and print-start verification remain separate from native G-code qualification.
 
@@ -36,8 +36,9 @@ This roadmap separates delivered functionality, outstanding validation and futur
 | v1.9.0 | Opt-in workshop alerts, notification delivery history and administrator SMTP settings |
 | v1.9.1 | Personal appearance palettes and colour modes, desktop navigation icons, mobile layout polish and printer-profile build plate defaults |
 | v1.9.2 | Faster slicer startup and model preparation, progress reporting and verified K1 submission |
-| v1.9.4 | Engine installation hotfix: signed Cura packages, upstream profile matching and a consistent engine-management permission |
 | v1.9.3 | External 3MF project import, mapped Creality CFS submission for eligible K2/K2 Plus jobs, reviewed OrcaSlicer 2.5.4, and workbench controls |
+| v1.9.4 | Engine installation hotfix: signed Cura packages, upstream profile matching and a consistent engine-management permission |
+| v1.9.5 | More responsive Engine Manager, lower overhead for large slices and clearer Cura filament choices |
 
 ### Live printer monitoring
 

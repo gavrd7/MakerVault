@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.9.5 — Faster engine management and slicing
+
+- **Engine Manager opens faster.** See installed versions and install or uninstall progress without waiting for upstream release checks. A slow or failed refresh no longer hides the last known installed list.
+- **Less work before and after slicing.** Large model transfers use less app memory, Cura inventory avoids duplicate checks, and fallback thumbnails render faster without changing the G-code commands.
+- **Clearer Cura profile choices.** Official filament results distinguish sizes such as 1.75 mm and 2.85 mm, and incompatible filament diameters get a specific error instead of a generic slice failure.
+
+**Upgrading:** Update the MakerVault app and slicer worker together and keep your existing engine store. See the [upgrade instructions](docs/guide/administration/updates.md#after-upgrading-to-v195).
+
 ## v1.9.4 — Slicer engine installation hotfix
 
 - Restore signed UltiMaker Cura installs on the combined slicer worker.
