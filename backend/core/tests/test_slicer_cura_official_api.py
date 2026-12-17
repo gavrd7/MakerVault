@@ -83,6 +83,23 @@ class CuraOfficialProfilesTests(TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertFalse(SlicerProfile.objects.exists())
 
+    @patch("core.slicer_cura_official_api.installer_request", autospec=True)
+    def test_label_update_reuses_the_exact_signed_import(self, installer):
+        raw = b"<fdmmaterial/>"
+        selection = {**self.selection, "kind": "filament", "vendor": "Generic",
+                     "sub_path": "materials/generic_pla_175.xml.fdm_material"}
+        for name, expected in (("Generic PLA", 201), ("Generic PLA (1.75 mm filament)", 200)):
+            installer.return_value = {
+                "engine": "cura", "version": selection["engine_version"], "kind": "filament",
+                "source_receipt_sha256": RECEIPT,
+                "profile": {"name": name, "vendor": "Generic", "sub_path": selection["sub_path"],
+                            "sha256": hashlib.sha256(raw).hexdigest()},
+                "content": base64.b64encode(raw).decode(),
+            }
+            response = self.client.post(URL, {**selection, "name": name}, content_type="application/json")
+            self.assertEqual(response.status_code, expected, response.content)
+        self.assertEqual(SlicerProfile.objects.filter(owner=self.user).count(), 1)
+
     def test_signed_fixture_uses_ordinary_search_and_import(self):
         import os
         if not os.environ.get("MAKERVAULT_CURA_TEST_STORE"):

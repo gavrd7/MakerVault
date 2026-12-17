@@ -173,3 +173,18 @@ automatically; they are not approval tasks for end users.
   `slicer-engine-assets/manifest.json` and the previously staged Orca binary.
 
 Never run `docker compose down -v` while the engine volume is in use.
+
+### Engine Manager polling
+
+The browser reads installed versions and current operations through
+`GET /api/printing/slicer/engines/operations/?view=status`. That read never
+looks up upstream releases or official profile metadata. Use `?view=releases`
+for the independent release list; the combined response is retained for
+existing clients. Cura's signed release list remains separate.
+
+The modal checks status more often during an operation and retains the last
+known installed versions if status becomes unavailable. Release discovery can
+continue without blocking that progress. The browser will time out waiting for
+the installer but never automatically retry a mutating request. A queued
+operation acknowledgement represents admission, even if the worker finishes
+before the reply is delivered. The next status read reconciles its outcome.

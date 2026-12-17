@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { plateEnvelope, plateExtentWarning, plateFootprintsOverlap, autoArrangePlate, findFreeDuplicatePosition, plateModelMeasurement, measurementDistance, measurementCircle, measurementFormat } from "../src/components/slicerPlateGeometry.js";
+import { sharesPlateAssembly, plateEnvelope, plateExtentWarning, plateFootprintsOverlap, autoArrangePlate, findFreeDuplicatePosition, plateModelMeasurement, measurementDistance, measurementCircle, measurementFormat } from "../src/components/slicerPlateGeometry.js";
 const item = { x_mm: 0, y_mm: 0, rotation_deg: 0, scale_percent: 100 };
 const box = { width: 40, depth: 20 };
 test("lay-on-face tilt changes footprint and effective model height", () => {
@@ -263,4 +263,13 @@ test("auto-arrange falls back safely when a compact regular grid does not fit", 
     });
   }
   assert.equal(JSON.stringify(models), before);
+});
+
+test("only members of the same explicit assembly share envelope clearance", () => {
+  const first = {instance_id: "a", assembly_id: "assembly:original-1"};
+  assert.equal(sharesPlateAssembly(first, {...first, instance_id: "b"}), true);
+  assert.equal(sharesPlateAssembly(first, {assembly_id: "assembly:duplicate-1"}), false);
+  assert.equal(sharesPlateAssembly(first, {}), false);
+  assert.equal(sharesPlateAssembly({}, {}), false);
+  assert.equal(sharesPlateAssembly({assembly_id: "fake"}, {assembly_id: "fake"}), false);
 });

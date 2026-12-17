@@ -1,5 +1,43 @@
 # Changelog
 
+## v1.9.6 — Faster everyday views and more reliable maintenance
+
+- **Less waiting in everyday views.** The dashboard, storage summary, printing overview and model library do less repeated work. Opening a printed part from a link no longer loads the same details twice.
+- **A cleaner Engine Manager.** Installed versions no longer appear again in the available downloads list. Other versions are still shown.
+- **More resilient filament catalogue refreshes.** A manufacturer source that cannot be resolved is recorded and skipped without stopping the refresh.
+- **Legacy backup compatibility.** The optional host backup helper recognises the standard Docker Compose filenames, including the `docker-compose.yml` supplied with MakerVault. The managed Backup & Restore flow is unchanged.
+
+**Upgrading:** Update the app and slicer worker as a matching pair and keep your existing engine store. See the [upgrade instructions](docs/guide/administration/updates.md#after-upgrading-to-v196).
+
+## v1.9.5 — Faster engine management and slicing
+
+- **Engine Manager opens faster.** See installed versions and install or uninstall progress without waiting for upstream release checks. A slow or failed refresh no longer hides the last known installed list.
+- **Less work before and after slicing.** Large model transfers use less app memory, Cura inventory avoids duplicate checks, and fallback thumbnails render faster without changing the G-code commands.
+- **Clearer Cura profile choices.** Official filament results distinguish sizes such as 1.75 mm and 2.85 mm, and incompatible filament diameters get a specific error instead of a generic slice failure.
+
+**Upgrading:** Update the MakerVault app and slicer worker together and keep your existing engine store. See the [upgrade instructions](docs/guide/administration/updates.md#after-upgrading-to-v195).
+
+## v1.9.4 — Slicer engine installation hotfix
+
+- Restore signed UltiMaker Cura installs on the combined slicer worker.
+- Fix official release matching for PrusaSlicer and for Creality Print, Bambu Studio, Snapmaker Orca and ElegooSlicer versions that need an upstream profile lookup. Existing installed engines are left in place.
+- Let signed-in users install and uninstall Cura under the same policy as the other engines. Administrators can still restrict engine changes; the restriction is off by default.
+- Update the application and slicer worker together. See the [upgrade instructions](docs/guide/administration/updates.md#after-upgrading-to-v194).
+
+## v1.9.3 — Import slicer projects and print in more colours
+
+- Open a compatible external 3MF project with supported placements, separate editable parts, colours and print settings. Review missing information and map the imported materials before slicing. **Add models** remains the geometry-only option.
+- Slice stock Creality K2 and K2 Plus plates with up to 16 assigned materials on reviewed Creality Print builds. Eligible new jobs use the normal print review with verified CFS bay mapping, without an extra test checkbox or typed phrase. A physical three-colour K2 print passed; the wider 3–16 range was validated in software.
+- Download the reviewed OrcaSlicer 2.5.4 compatibility build in Engine Manager. It supports the stock K2 30 mm cut-retraction setting, and installing it does not replace your active engine.
+- Use the top **Slice** action, see icons for supported infill and layer patterns, and clean up failed slices or retained records of removed G-code separately.
+- Update the application and slicer worker together. See the [slicer guide](docs/guide/3d-printing/slicer.md) and [upgrade instructions](docs/guide/administration/updates.md).
+
+## v1.9.2 — Faster, clearer slicing
+
+- Speed up slicer startup and model loading, and keep the selected engine, printer and profiles when starting a new plate.
+- Show slicing stages and elapsed time for every engine, with native percentages where supported.
+- Reduce overhead when returning finished slices and verify K1 uploads before requesting a print start.
+
 ## v1.9.1 — Make MakerVault yours
 
 - Choose from seven colour palettes and independently select Light, Dark or Follow device. Preview changes before saving them to your account.

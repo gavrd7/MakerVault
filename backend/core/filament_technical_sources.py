@@ -11,7 +11,7 @@ from django.core.cache import cache
 from django.utils import timezone
 from pypdf import PdfReader
 
-from .importers import _host_is_public
+from .importers import ImporterError, _host_is_public
 from .model_values import fit_model_decimal
 
 
@@ -34,13 +34,21 @@ class FilamentTechnicalSourceError(ValueError):
 
 def _validate_source_url(raw_url: str) -> str:
     value = str(raw_url or "").strip()
-    parsed = urlparse(value)
+    try:
+        parsed = urlparse(value)
+        port = parsed.port
+    except ValueError as exc:
+        raise FilamentTechnicalSourceError("The filament technical source URL is not supported.") from exc
     if parsed.scheme != "https":
         raise FilamentTechnicalSourceError("Filament technical sources must use HTTPS.")
     host = (parsed.hostname or "").lower().rstrip(".")
-    if not host or parsed.port not in (None, 443) or parsed.username or parsed.password:
+    if not host or port not in (None, 443) or parsed.username or parsed.password:
         raise FilamentTechnicalSourceError("The filament technical source URL is not supported.")
-    if not _host_is_public(host):
+    try:
+        public_host = _host_is_public(host)
+    except ImporterError as exc:
+        raise FilamentTechnicalSourceError("The filament technical source host could not be resolved.") from exc
+    if not public_host:
         raise FilamentTechnicalSourceError("The filament technical source resolved to a private or reserved address.")
     return value
 

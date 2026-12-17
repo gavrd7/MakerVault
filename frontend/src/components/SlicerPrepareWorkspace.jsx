@@ -1,11 +1,13 @@
 import {curaPlateProcess, CURA_PLATE_PROCESS, CURA_EXTERIOR_SURFACES, CURA_SPARSE_INFILL_PATTERNS} from "./slicerCuraNozzle.js";
 import {CURA_COLOUR_SWATCHES, curaPaintedSwatches} from "./slicerCuraColour.js";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import SlicerPlateEditor from "./SlicerPlateEditor";
+import {crealityExpandedPlainPlate} from "./slicerCrealityPlate.js";
 import {addVariableLayerBand} from "./slicerVariableLayers.js";
 import {anycubicIndependentLayerSchedules} from "./slicerAnycubicLayers.js";
 import SlicerUiIcon from "./SlicerUiIcon";
+import SlicerPatternChoice, {isSlicerPatternField} from "./SlicerPatternChoice";
 import {BedIllustration} from "./SlicerBedTypePicker";
 import {NATIVE_TOOL_FEATURES, FEATURE_NAMES, usedNativeFeatures} from "./slicerEngineCompatibility";
 import SlicerFlushVolumes from "./SlicerFlushVolumes";
@@ -19,6 +21,11 @@ import { matchLoadedSlotProfiles, slotProfileSearchTerm, resolveSlotLibrarySpool
  * none are represented as supported until their model transformation and
  * native format round-trip have been implemented and tested.
  */
+const curaPatternOptions = (options, available) => [
+  {value:"", label:"Profile default"},
+  ...Object.entries(options).map(([value, label]) => ({value, label, disabled:!available})),
+];
+
 const TOOLS = [
   { name: "Add model", target: "import", icon: "add", group: "create" },
   { name: "Add plate", target: "add_plate", icon: "add-plate", group: "create" },
@@ -106,7 +113,8 @@ export default function SlicerPrepareWorkspace({
   const [assemblySelectionOpen, setAssemblySelectionOpen] = useState(false);
   const [bulkFilamentOpen, setBulkFilamentOpen] = useState(false);
   const [movePlateTarget,setMovePlateTarget]=useState("");
-  const [sliceMenuOpen,setSliceMenuOpen]=useState(false);
+  const [openSliceMenu, setOpenSliceMenu] = useState(null);
+  const sliceMenuId = useId();
   const [showAllPlates,setShowAllPlates]=useState(false);
   const selectSingle = id => { setSelectedId(id); setSelectedIds(id ? [id] : []); setSelectedModifierId(null); };
   const finishPainting = () => {
@@ -1139,6 +1147,11 @@ export default function SlicerPrepareWorkspace({
       !(item.fuzzy_skin_paint?.regions || []).length &&
       !(item.variable_layer_profile?.bands || []).length &&
       !Object.keys(item.process_overrides || {}).length);
+  const crealityExpandedShape = activeEngine === "crealityprint" && crealityExpandedPlainPlate(objects);
+  const crealityExpandedSettingsBlocked = crealityExpandedShape &&
+    flushSettings != null;
+  const crealityExpandedReady = crealityExpandedShape && nativeMultiMaterialBaseReady &&
+    !crealityExpandedSettingsBlocked;
   const crealityPaintReady = activeEngine === "crealityprint" &&
     objects.length === 1 && requiredMultiSlots.length === 2 &&
     nativeMultiMaterialBaseReady &&
@@ -1263,7 +1276,7 @@ export default function SlicerPrepareWorkspace({
         row.from_slot_id === from && row.to_slot_id === to &&
         row.volume_mm3 * flushSettings.multiplier >= 80 && row.volume_mm3 * flushSettings.multiplier <= 260)));
   const anycubicMultiReady = activeEngine === "anycubicslicernext" &&
-    (activeEngineVersion === "2.0.0.7" || anycubicNative3mfQualified) &&
+    anycubicNative3mfQualified &&
     nativeMultiMaterialBaseReady && (requiredMultiSlots.length <= 4 ||
       (anycubicExpandedMaterialsQualified && requiredMultiSlots.length <= (anycubicFullMaterialsQualified ? 16 : 8) &&
         objects.every(item => !item.modifier_volumes?.length &&
@@ -1282,13 +1295,25 @@ export default function SlicerPrepareWorkspace({
     (objects.length === 1 || anycubicIndependentSupportReady || !objects.some(item =>
       item.support_paint?.regions?.length || item.seam_paint?.regions?.length ||
       item.fuzzy_skin_paint?.regions?.length || item.variable_layer_profile?.bands?.length) ||
-      ((activeEngineVersion === "2.0.0.7" || anycubicNative3mfQualified) &&
+      (anycubicNative3mfQualified &&
         objects.length === 2 && objects.every(item =>
         item.colour_paint?.regions?.length && !item.support_paint?.regions?.length &&
         (!Object.keys(item.process_overrides || {}).length || anycubicObjectInfillReady)) &&
         (!anycubicIndependentLayers ||
          String(processOverrides.enable_prime_tower ?? "") === "0")));
-  const multiMaterialReadyForExport = anycubicMultiReady || snapmakerMultiReady || snapmakerPaintReady ||
+  const elegooCanvasSlotCountSupported = (
+    [2, 4].includes(requiredMultiSlots.length) && objects.length === requiredMultiSlots.length
+  ) || (objects.length === 4 && requiredMultiSlots.length === 3);
+  const elegooPlainCanvasReady = activeEngine === "elegooslicer" &&
+    activeEngineVersion === "1.5.3.5" && nativeToolTopology?.qualified_plain_canvas_plate === true &&
+    nativeMultiMaterialBaseReady && elegooCanvasSlotCountSupported &&
+    flushSettings == null && primeTower == null && objects.every(item =>
+      !item.modifier_volumes?.length && !item.negative_volumes?.length &&
+      !item.variable_layer_profile?.bands?.length &&
+      !Object.keys(item.process_overrides || {}).length &&
+      ["colour_paint", "support_paint", "seam_paint", "fuzzy_skin_paint"].every(key =>
+        !item[key]?.regions?.length && !Object.keys(item[key]?.faces || {}).length));
+  const multiMaterialReadyForExport = elegooPlainCanvasReady || anycubicMultiReady || snapmakerMultiReady || snapmakerPaintReady ||
     activeEngine === "orcaslicer"
     && assignedSlots.length === objects.length
     && assignedSlots.every(slot => String(slot.printer_id) === String(printerId))
@@ -1319,7 +1344,7 @@ export default function SlicerPrepareWorkspace({
   // Only model/paint-assigned slots participate. A loaded but unused CFS
   // bay requires no native preset and must never disable Slice.
   const materialRoutingPending = requiredMultiSlots.length > 1
-    ? !(multiMaterialReadyForExport || crealityTwoStlReady || crealityPaintReady)
+    ? !(multiMaterialReadyForExport || crealityTwoStlReady || crealityPaintReady || crealityExpandedReady)
     : assignedSlots.length > 0 ? !(hasSingleSlot && singleSlotProfileMatches) : false;
   const prusaPaintedSlots=[...new Set(objects.flatMap(object=>
     object.colour_paint?.regions?.map(region=>region.slot)||[]))];
@@ -1627,17 +1652,35 @@ export default function SlicerPrepareWorkspace({
         ? "Prusa MMU/XL/INDX requires two to 200 tool-assigned models, or one qualified painted MMU/XL model with T0 base."
         : "Complete the Prusa native tool editor, assign all model tools and owned filament presets, and specify an MMU tower and purge matrix when required."
       : "";
+  const crealityImportedMaterialLimit = activeEngine === "crealityprint" &&
+    requiredMultiSlots.length > 1 && (objects.length > 2 || requiredMultiSlots.length > 2) && !crealityExpandedShape
+    ? `This plate uses ${objects.length} models and ${requiredMultiSlots.length} assigned filaments. Expanded Creality slicing needs plain parts with assignments to a qualified set of 3–16 loaded filaments. Parts can share a filament.`
+    : "";
+  const elegooRuntimeUnavailable = activeEngine === "elegooslicer" &&
+    nativeToolTopology?.native_runtime_unavailable === true;
   const sliceBlockReason = draftBlockReason ||
+    (elegooRuntimeUnavailable ? nativeToolTopology.reason : "") ||
     bedBlockReason ||
     prusaNativeBlockReason ||
+    crealityImportedMaterialLimit ||
+    (crealityExpandedSettingsBlocked ? "Expanded Creality preview uses native flushing. Reset custom flushing before slicing." : "") ||
     paintingRoutingNotice ||
     crealityExperimentalPaintReason ||
     nativeEditReason ||
     (!activePlateReady ? "Select a plate containing models to slice." : "") ||
     (conflictsBlockSlice ? "Resolve build-plate conflicts or wait for models to finish loading before slicing." : "") ||
+    (activeEngine === "anycubicslicernext" && requiredMultiSlots.length > 1 && !anycubicNative3mfQualified
+      ? "The active Anycubic installation has no verified native 3MF qualification. Check the installed version in Engine Manager before changing profiles."
+      : "") ||
     (activeEngine === "anycubicslicernext" && flushSettings != null && !anycubicTowerFlushReady ? "Anycubic manual purge needs an exact reviewed runtime, two plain assigned models, a 60 mm tower, an explicit multiplier and both effective directional volumes of 80–260 mm³." : "") ||
     (activeEngine === "snapmakerorca" && flushSettings != null ? "Clear the shared-nozzle flushing settings for Snapmaker independent toolheads." : "") ||
     (flushSettings != null && !(multiMaterialReadyForExport || crealityTwoStlReady || crealityPaintReady) ? "Custom flushing requires at least two assigned filaments with matching native profiles. Configure the loaded slot profiles before slicing." : "") ||
+    (activeEngine === "elegooslicer" && requiredMultiSlots.length > 1 && !elegooPlainCanvasReady &&
+      nativeToolTopology?.status === "unavailable" ? nativeToolTopology.reason : "") ||
+    (activeEngine === "elegooslicer" && nativeToolTopology?.qualified_plain_canvas_plate === true &&
+      requiredMultiSlots.length > 1 && !elegooCanvasSlotCountSupported
+      ? `This plate has ${objects.length} parts and uses ${requiredMultiSlots.length} distinct filament slots. MakerVault’s Elegoo CANVAS slicing supports two plain parts using two slots, or four plain parts using three or four slots.`
+      : "") ||
     (prusaMaterialRoutingPending ? (missingToolProfile
       ? "An assigned model uses a CFS slot without a matching native filament preset. Set its Profile before slicing."
       : "This plate has multiple assigned materials but its selected engine or model edits are not supported for native slicing.")
@@ -1809,26 +1852,21 @@ export default function SlicerPrepareWorkspace({
           </label>;
         })}
         {group === "Quality" && Object.entries(CURA_EXTERIOR_SURFACES).map(([surface, {label, options}]) =>
-          (curaPreviewMode.adaptiveAvailable || curaPreviewMode.exterior?.[surface]) && <label key={surface}>
-            {label}
-            <select aria-label={label} value={curaPreviewMode.exterior?.[surface] || ""} disabled={busy || !canEdit}
-              onChange={event => onCuraExterior?.(surface, event.target.value)}>
-              <option value="">Profile default</option>
-              {Object.entries(options).map(([value, name]) =>
-                <option key={value} value={value} disabled={!curaPreviewMode.adaptiveAvailable}>{name}</option>)}
-            </select>
+          (curaPreviewMode.adaptiveAvailable || curaPreviewMode.exterior?.[surface]) && <div key={surface} className="slicerNativeSettingField slicerPatternSettingField">
+            <span>{label}</span>
+            <SlicerPatternChoice label={label} value={curaPreviewMode.exterior?.[surface] || ""} disabled={busy || !canEdit}
+              options={curaPatternOptions(options, curaPreviewMode.adaptiveAvailable)}
+              onChange={value => onCuraExterior?.(surface, value)} />
             {!curaPreviewMode.adaptiveAvailable && <small>Choose Profile default to use this Cura configuration.</small>}
-          </label>)}
-        {group === "Strength" && (curaPreviewMode.adaptiveAvailable || curaPreviewMode.sparseInfillPatternBlocked) && <label>
-          Sparse infill pattern
-          <select aria-label="Sparse infill pattern" value={curaPreviewMode.sparseInfillPattern} disabled={busy || !canEdit}
-            onChange={event => onCuraSparseInfillPattern?.(event.target.value)}>
-            <option value="">Profile default</option>
-            {Object.entries(CURA_SPARSE_INFILL_PATTERNS).map(([value, label]) =>
-              <option key={value} value={value} disabled={!curaPreviewMode.adaptiveAvailable}>{label}</option>)}
-          </select>
-          {curaPreviewMode.sparseInfillPatternBlocked && <small>Choose Profile default to use this Cura configuration.</small>}
-        </label>}
+          </div>)}
+        {group === "Strength" && (curaPreviewMode.adaptiveAvailable || curaPreviewMode.sparseInfillPatternBlocked) &&
+          <div className="slicerNativeSettingField slicerPatternSettingField">
+            <span>Sparse infill pattern</span>
+            <SlicerPatternChoice label="Sparse infill pattern" value={curaPreviewMode.sparseInfillPattern || ""} disabled={busy || !canEdit}
+              options={curaPatternOptions(CURA_SPARSE_INFILL_PATTERNS, curaPreviewMode.adaptiveAvailable)}
+              onChange={value => onCuraSparseInfillPattern?.(value)} />
+            {curaPreviewMode.sparseInfillPatternBlocked && <small>Choose Profile default to use this Cura configuration.</small>}
+          </div>}
         {group === "Quality" && (curaPreviewMode.adaptiveAvailable || curaPreviewMode.seamPositionBlocked) && <label>
           Seam position
           <select aria-label="Seam position" value={curaPreviewMode.seamPosition} disabled={busy || !canEdit}
@@ -2067,8 +2105,10 @@ export default function SlicerPrepareWorkspace({
               <div key={section} className="slicerNativeSettingSection">
                 <h5>{section}</h5>
                 {visibleNativeFields.filter(([, spec]) => (spec.section || "Other") === section)
-                  .map(([key, spec]) => (
-                  <label key={key} className="slicerNativeSettingField">
+                  .map(([key, spec]) => {
+                  const illustrated = !!spec.options && isSlicerPatternField(key);
+                  const Row = illustrated ? "div" : "label";
+                  return <Row key={key} className={"slicerNativeSettingField" + (illustrated ? " slicerPatternSettingField" : "")}>
                     <span>{spec.label} {spec.unit ? "(" + spec.unit + ")" : ""}
                       {settingsSearch.trim() && <small> · {spec.category}</small>}
                       {editingOverrides[key] !== undefined && <small className="slicerSettingModified">Modified</small>}
@@ -2078,6 +2118,11 @@ export default function SlicerPrepareWorkspace({
                         disabled={!canEdit || busy || (editingObject && !selectedObject) || (snapmakerIndependentLayers && key === "enable_prime_tower")}
                         checked={!(snapmakerIndependentLayers && key === "enable_prime_tower") && String(editingOverrides[key] ?? (editingObject ? inheritedValue(key, spec) : spec.current)) === "1"}
                         onChange={event => updateNativeChoice(key, event.target.checked ? "1" : "0")} />
+                    ) : illustrated ? (
+                      <SlicerPatternChoice label={spec.label} options={spec.options}
+                        disabled={!canEdit || busy || (editingObject && !selectedObject)}
+                        value={editingOverrides[key] ?? (editingObject ? inheritedValue(key, spec) : spec.current)}
+                        onChange={value => updateNativeChoice(key, value)} />
                     ) : spec.options ? (
                       <select aria-label={spec.label}
                         disabled={!canEdit || busy || (editingObject && !selectedObject)}
@@ -2099,8 +2144,8 @@ export default function SlicerPrepareWorkspace({
                         })}
                         aria-label={spec.label} />
                     )}
-                  </label>
-                ))}
+                  </Row>;
+                })}
               </div>
             ))}
             {visibleNativeFields.length === 0 &&
@@ -2611,6 +2656,50 @@ export default function SlicerPrepareWorkspace({
       <div className="slicerToolbarDescriptor" role="status" aria-live="off">{toolDescriptor || "\u00a0"}</div>
     </div>
   );
+  const sliceDisabled = busy || !!curaProjectPending || (curaPreviewMode
+    ? curaPreviewMode.nozzleBlocked || curaPreviewMode.objectOverridesBlocked || !activePlateReady ||
+      conflictsBlockSlice || objects.length > 12 || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)
+    : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending ||
+      !!bedBlockReason || elegooRuntimeUnavailable || !!crealityImportedMaterialLimit || crealityExpandedSettingsBlocked ||
+      (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending);
+  const hasSliceMenu = !curaProjectPending && (!curaPreviewMode || curaPreviewMode.batchAvailable);
+  const sliceMenuDisabled = busy || (curaPreviewMode ? !projectHasModels
+    : !!bedBlockReason || !plateReady || !profilesReady || !workerConfigured);
+  const batchSliceDisabled = busy || (curaPreviewMode ? !projectHasModels
+    : !!bedBlockReason || !projectHasModels || objectSettingsPending || projectRoutingPending);
+  const sliceAction = position => {
+    const top = position === "top";
+    const open = hasSliceMenu && !sliceMenuDisabled && openSliceMenu === position;
+    const menuId = sliceMenuId + "-" + position;
+    return <div className={"slicerSliceSplit" + (hasSliceMenu ? "" : " slicerSliceSplitSingle")}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget))
+          setOpenSliceMenu(value => value === position ? null : value);
+      }}
+      onKeyDown={event => {
+        if (event.key !== "Escape" || !open) return;
+        event.stopPropagation();
+        setOpenSliceMenu(null);
+        event.currentTarget.querySelector("[aria-haspopup=menu]")?.focus();
+      }}>
+      <button type="button" className="primary" aria-label={top ? "Slice from top" : undefined}
+        aria-describedby={bedBlockReason && !draftBlockReason ? "slicer-workbench-slice-status" : undefined}
+        disabled={sliceDisabled}
+        onClick={() => { setOpenSliceMenu(null); onSlice?.(); }}>Slice</button>
+      {hasSliceMenu && <button type="button" aria-label={top ? "Top slice options" : "More slicing options"}
+        aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
+        disabled={sliceMenuDisabled}
+        onClick={() => setOpenSliceMenu(value => value === position ? null : position)}>▾</button>}
+      {open && <div id={menuId} className="slicerSliceMenu" role="menu">
+        <button type="button" role="menuitem" disabled={sliceDisabled}
+          onClick={() => { setOpenSliceMenu(null); onSlice?.(); }}>Slice active plate</button>
+        <button type="button" role="menuitem" disabled={batchSliceDisabled}
+          onClick={() => { setOpenSliceMenu(null); onSliceAll?.(); }}>
+          Slice all plates ({plates.filter(plate => plate.objects.length).length})
+        </button>
+      </div>}
+    </div>;
+  };
   return <section className="panel printingSection slicerPrepareWorkspace"
     aria-label="Interactive slicer Prepare workspace">
     <div className="slicerPrepareHeader">
@@ -2620,9 +2709,12 @@ export default function SlicerPrepareWorkspace({
         <p>Engine: {engine || "Not selected"} · Printer: {printer || "Not selected"} ·
           Native profiles remain engine-specific.</p>
       </div>
-      <button type="button" className="slicerChangeProfiles" onClick={onChangeProfiles}>
-        <SlicerUiIcon name="others" /> Change profiles
-      </button>
+      <div className="slicerPrepareHeaderActions">
+        <button type="button" className="slicerChangeProfiles" onClick={onChangeProfiles}>
+          <SlicerUiIcon name="others" /> Change profiles
+        </button>
+        {sliceAction("top")}
+      </div>
     </div>
     <nav className="slicerMobilePaneTabs" role="tablist" aria-label="Mobile slicer workspace">
       {[
@@ -3320,9 +3412,11 @@ export default function SlicerPrepareWorkspace({
             : <button type="button" onClick={onChangeProfiles}>Check profiles and engine</button>}
         </p>}
       </div>
-      {activeEngine === "crealityprint" && (crealityTwoStlReady || crealityPaintReady) &&
+      {activeEngine === "crealityprint" && (crealityTwoStlReady || crealityPaintReady || crealityExpandedReady) &&
         <p className="slicerActionStatus" role="status">
-          {crealityPaintReady
+          {crealityExpandedReady
+            ? `Creality Print will slice ${objects.length} positioned parts with ${requiredMultiSlots.length} filaments for preview only.`
+            : crealityPaintReady
             ? "Creality Print will test one colour-painted object with two assigned CFS filaments in a native 3MF project. Check both colours in the sliced G-code preview before attempting any print."
             : "Creality Print will slice both positioned models using the native 3MF project."}
         </p>}
@@ -3459,29 +3553,7 @@ export default function SlicerPrepareWorkspace({
           <button type="button" disabled={busy} onClick={onSaveCuraPlates}
             title="Save separate drafts, one per plate. This does not export a project.">Save all plates as drafts</button>
         )}
-        <div className="slicerSliceSplit">
-          <button type="button" className="primary"
-            aria-describedby={bedBlockReason && !draftBlockReason ? "slicer-workbench-slice-status" : undefined}
-            disabled={curaProjectPending || (curaPreviewMode ? curaPreviewMode.nozzleBlocked || curaPreviewMode.objectOverridesBlocked || !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)
-              : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || !!bedBlockReason || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending)}
-            onClick={onSlice}>Slice</button>
-          {!curaProjectPending && (!curaPreviewMode || curaPreviewMode.batchAvailable) && <button type="button" aria-label="More slicing options"
-            aria-haspopup="menu" aria-expanded={sliceMenuOpen}
-            disabled={curaPreviewMode ? busy || !projectHasModels : !!bedBlockReason || !plateReady || !profilesReady || !workerConfigured}
-            onClick={()=>setSliceMenuOpen(value=>!value)}>▾</button>}
-          {!curaProjectPending && (!curaPreviewMode || curaPreviewMode.batchAvailable) && sliceMenuOpen && <div className="slicerSliceMenu" role="menu">
-            <button type="button" role="menuitem"
-              disabled={curaPreviewMode
-                ? busy || !activePlateReady || conflictsBlockSlice || objects.length > 12 || !curaToolsReady
-                : !!bedBlockReason || !activePlateReady || conflictsBlockSlice || objectSettingsPending || (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending}
-              onClick={()=>{setSliceMenuOpen(false);onSlice?.();}}>Slice active plate</button>
-            <button type="button" role="menuitem"
-              disabled={curaPreviewMode ? busy || !projectHasModels : !!bedBlockReason || !projectHasModels || objectSettingsPending || projectRoutingPending}
-              onClick={()=>{setSliceMenuOpen(false);onSliceAll?.();}}>
-              Slice all plates ({plates.filter(plate=>plate.objects.length).length})
-            </button>
-          </div>}
-        </div>
+        {sliceAction("bottom")}
       </div>
     </div>
   </section>;

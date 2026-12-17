@@ -14,15 +14,18 @@ import os
 from urllib.parse import urlsplit
 import uuid
 import re
-import zlib
 
 import requests
+from urllib3.exceptions import HTTPError as Urllib3Error
 
 
 MAX_REQUEST_MODEL = 32 * 1024 * 1024
 MAX_REQUEST_PROFILE = 1024 * 1024
 MAX_RESPONSE = 90 * 1024 * 1024
 MAX_GCODE = 64 * 1024 * 1024
+_STREAM_MODEL_THRESHOLD = 1024 * 1024
+# Base64 encodes complete three-byte groups, except at the end of the model.
+_MODEL_CHUNK_BYTES = 192 * 1024
 
 
 from .slicer_failure_messages import REASONS, explain_worker_failure
@@ -101,10 +104,73 @@ def health():
         session.close()
 
 
-def _encode(raw, limit):
+def read_native_progress(job_id):
+    """Optional, bounded read; older workers or unavailable telemetry return None."""
+    session = None
+    try:
+        identifier = str(uuid.UUID(str(job_id)))
+        url, token = worker_settings()
+        session = _session()
+        with session.get(
+            url + "/v1/jobs/" + identifier + "/progress",
+            headers={"Authorization": "Bearer " + token},
+            timeout=(0.4, 0.7), allow_redirects=False, stream=True,
+        ) as response:
+            if response.status_code != 200:
+                return None
+            raw = response.raw.read(1025, decode_content=True)
+            if len(raw) > 1024:
+                return None
+            data = json.loads(raw)
+    except (requests.RequestException, Urllib3Error, OSError, ValueError):
+        return None
+    finally:
+        if session is not None:
+            session.close()
+    if not isinstance(data, dict):
+        return None
+    index, count, plate, total = (data.get(key) for key in (
+        "plate_index", "plate_count", "plate_percent", "total_percent",
+    ))
+    if not all(type(value) is int for value in (index, count, plate, total)):
+        return None
+    if not (1 <= count <= 200 and 0 <= index <= count and 0 <= plate <= 100 and 0 <= total <= 100):
+        return None
+    return {"plate_index": index, "plate_count": count, "plate_percent": plate, "total_percent": total}
+
+
+
+def _validate_input(raw, limit):
     if not isinstance(raw, bytes) or not raw or len(raw) > limit:
         raise SlicerWorkerError("Slicing input is missing or too large.")
+
+
+def _encode(raw, limit):
+    _validate_input(raw, limit)
     return base64.b64encode(raw).decode("ascii")
+
+
+class _StreamedModelRequest:
+    """Send the existing JSON contract without building its large model string.
+
+    Requests uses the exact length rather than chunked transfer encoding.
+    The worker retains its original request and model limits and decoders.
+    """
+
+    def __init__(self, payload, model):
+        self.model = model
+        self.prefix = json.dumps(payload, separators=(",", ":")).encode()[:-1] + b',"model":"'
+        self.suffix = b'"}'
+
+    def __len__(self):
+        return len(self.prefix) + 4 * ((len(self.model) + 2) // 3) + len(self.suffix)
+
+    def __iter__(self):
+        yield self.prefix
+        view = memoryview(self.model)
+        for start in range(0, len(view), _MODEL_CHUNK_BYTES):
+            yield base64.b64encode(view[start:start + _MODEL_CHUNK_BYTES])
+        yield self.suffix
 
 
 def run_remote_job(job_id, engine, version, model, printer_profile, filament_profile, process_profile, *, timeout_seconds=900, native_timeout_seconds=300, orca_streamed_plate=False, creality_placed_stl=False, model_format="stl", filament_profiles=None,
@@ -155,10 +221,10 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
         from .slicer_resource_budget import input_model_budget
         limit = input_model_budget()
     url, token = worker_settings()
+    model_wire = zlib.compress(model, level=6) if creality_placed_stl else model
+    _validate_input(model_wire, limit)
     payload = {
         "job_id": canonical_id, "engine": engine, "engine_version": version,
-        "model": _encode(zlib.compress(model, level=6) if creality_placed_stl else model,
-                         limit),
         "printer_profile": _encode(printer_profile, MAX_REQUEST_PROFILE),
         "filament_profile": _encode(filament_profile, MAX_REQUEST_PROFILE),
         "process_profile": _encode(process_profile, MAX_REQUEST_PROFILE),
@@ -378,7 +444,8 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
         if (not ((engine in {"orcaslicer", "bambustudio", "snapmakerorca", "elegooslicer", "anycubicslicernext"} and model_format == "3mf") or
                  (engine == "crealityprint" and
                   ((model_format == "stl" and creality_model_stls is not None) or
-                   (model_format == "3mf" and creality_native_project is True))))
+                   (model_format == "3mf" and (creality_native_project is True
+                                             or creality_native_project == "expanded-v1")))))
                 or not isinstance(filament_profiles, (list, tuple))
                 or not 2 <= len(filament_profiles) <= 16
                 or (engine == "anycubicslicernext" and len(filament_profiles) > 4)):
@@ -456,13 +523,19 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
             raise SlicerWorkerError("Unsupported native Elegoo combined colour/support transport.")
         payload["elegoo_colour_support_project"] = True
     if creality_native_project:
+        from .slicer_creality_qualification import EXPANDED_PALETTES, is_expanded_creality_version
+
         plain = creality_native_project == "plain-v1"
+        expanded = creality_native_project == "expanded-v1"
         if (engine != "crealityprint" or model_format != "3mf"
                 or native_modifier_project or creality_model_stls is not None
                 or creality_tool_ids is not None
-                or (plain and (version not in {"7.3.1", "7.3.2"} or filament_profiles is not None))
-                or (not plain and (creality_native_project is not True
-                                   or filament_profiles is None or len(filament_profiles) != 2))):
+                or (plain and (not is_expanded_creality_version(version) or filament_profiles is not None))
+                or (expanded and (not is_expanded_creality_version(version) or filament_profiles is None
+                                  or len(filament_profiles) not in EXPANDED_PALETTES))
+                or (not plain and not expanded and (
+                    creality_native_project is not True
+                    or filament_profiles is None or len(filament_profiles) != 2))):
             raise SlicerWorkerError("Invalid Creality self-contained project contract.")
         payload["creality_native_project"] = creality_native_project
     if creality_model_stls is not None:
@@ -483,12 +556,17 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
         payload["creality_tool_ids"] = list(creality_tool_ids)
     elif creality_tool_ids is not None:
         raise SlicerWorkerError("Creality tool IDs require multi-STL models.")
+    if len(model_wire) >= _STREAM_MODEL_THRESHOLD and creality_model_stls is None:
+        body = _StreamedModelRequest(payload, model_wire)
+    else:
+        payload["model"] = base64.b64encode(model_wire).decode("ascii")
+        body = json.dumps(payload, separators=(",", ":")).encode()
     session = _session()
     response = None
     try:
         response = session.post(
             url + "/v1/slice",
-            data=json.dumps(payload, separators=(",", ":")).encode(),
+            data=body,
             headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
                      **({"X-MakerVault-Streamed-Orca": "v1"} if orca_streamed_plate else {})},
             stream=True, timeout=(3, max(timeout_seconds, native_timeout_seconds + 60)), allow_redirects=False,

@@ -27,36 +27,48 @@ def _engine_root(store, engine):
     return root
 
 
+def _optional_inventory_record(path, maximum):
+    """Read a bounded sidecar that may disappear during an uninstall."""
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > maximum:
+            return {}
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (FileNotFoundError, ValueError, TypeError):
+        return {}
+
+
+def _inventory_selections(store):
+    active = _manifest(store)["engines"]
+    data = _optional_inventory_record(Path(store) / "previous.json", 16384)
+    previous = data.get("engines") if data.get("schema_version") == 1 else None
+    return active, previous if isinstance(previous, dict) else {}
+
+
 def _approved_versions(store, engine):
-    """Return only versions with trusted, recorded runtime SHA-256."""
     root = _engine_root(store, engine)
-    active = _manifest(store)["engines"].get(engine)
-    previous_file = Path(store) / "previous.json"
-    previous = None
-    if previous_file.is_file() and not previous_file.is_symlink() and previous_file.stat().st_size <= 16384:
-        try:
-            data = json.loads(previous_file.read_text(encoding="utf-8"))
-            if data.get("schema_version") == 1 and isinstance(data.get("engines"), dict):
-                previous = data["engines"].get(engine)
-        except (ValueError, UnicodeError, TypeError):
-            pass
+    active, previous = _inventory_selections(store)
+    return _approved_runtime_rows(root, engine, active.get(engine), previous.get(engine))
+
+
+def _approved_runtime_rows(root, engine, active, previous):
+    """Return only versions with trusted, recorded runtime SHA-256."""
     results = []
     if not root.is_dir():
         return results
-    for directory in root.iterdir():
+    try:
+        directories = list(root.iterdir())
+    except FileNotFoundError:
+        return results
+    for directory in directories:
         version = directory.name
         if not VERSION_RE.fullmatch(version) or version in {".", ".."} or directory.is_symlink() or not directory.is_dir():
             continue
         row = None
-        identity = directory / IDENTITY
-        if identity.is_file() and not identity.is_symlink() and identity.stat().st_size <= 4096:
-            try:
-                candidate = json.loads(identity.read_text(encoding="utf-8"))
-                if (candidate.get("engine") == engine and candidate.get("version") == version
-                        and set(candidate) == {"engine", "version", "binary", "binary_sha256"}):
-                    row = candidate
-            except (ValueError, UnicodeError, TypeError):
-                pass
+        candidate = _optional_inventory_record(directory / IDENTITY, 4096)
+        if (candidate.get("engine") == engine and candidate.get("version") == version
+                and set(candidate) == {"engine", "version", "binary", "binary_sha256"}):
+            row = candidate
         if row is None:
             for known in (active, previous):
                 if known and known.get("version") == version:
@@ -80,19 +92,18 @@ def _approved_versions(store, engine):
                 "active": bool(active and active.get("version") == version)}
         if engine == "anycubicslicernext":
             origin = directory / "anycubic-origin.json"
-            if origin.is_file() and not origin.is_symlink() and origin.stat().st_size <= 4096:
-                try:
-                    provenance = json.loads(origin.read_text(encoding="utf-8"))
-                    if provenance.get("source") in {
-                            "official-anycubic-apt", "community-anycubic-appimage"}:
-                        item["source"] = provenance["source"]
-                        if provenance["source"] == "community-anycubic-appimage":
-                            from .anycubic_community_policy import REVIEWED_ARCHIVES
-                            provider = provenance.get("provider")
-                            if REVIEWED_ARCHIVES.get((provider, version), (None,))[0] == provenance.get("archive_sha256"):
-                                item["provider"] = provider
-                except (OSError, ValueError, TypeError):
-                    pass
+            try:
+                provenance = _optional_inventory_record(origin, 4096)
+                if provenance.get("source") in {
+                        "official-anycubic-apt", "community-anycubic-appimage"}:
+                    item["source"] = provenance["source"]
+                    if provenance["source"] == "community-anycubic-appimage":
+                        from .anycubic_community_policy import REVIEWED_ARCHIVES
+                        provider = provenance.get("provider")
+                        if REVIEWED_ARCHIVES.get((provider, version), (None,))[0] == provenance.get("archive_sha256"):
+                            item["provider"] = provider
+            except (OSError, ValueError, TypeError):
+                pass
         results.append(item)
     return sorted(results, key=lambda row: row["version"], reverse=True)
 
@@ -132,7 +143,14 @@ def preserve_active_identities(store):
 
 
 def installed_versions(store):
-    return {engine: _approved_versions(store, engine) for engine in sorted(SUPPORTED)}
+    # Take fresh selections once per response, not once per engine. Directory
+    # validation and per-version identity checks still apply to every entry.
+    roots = {engine: _engine_root(store, engine) for engine in sorted(SUPPORTED)}
+    active, previous = _inventory_selections(store)
+    return {
+        engine: _approved_runtime_rows(root, engine, active.get(engine), previous.get(engine))
+        for engine, root in roots.items()
+    }
 
 
 def activate_installed(store, engine, version):

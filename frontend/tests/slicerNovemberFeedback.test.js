@@ -78,9 +78,13 @@ test("saved slicing jobs support draft/slice filters and explicit bulk cleanup",
   assert.match(setup, /Completed slices/);
   assert.match(setup, /Select all filtered/);
   assert.match(setup, /Delete selected \(\{selectedSavedJobCount\}\)/);
-  assert.match(setup, /Remove all drafts/);
-  assert.match(setup, /Remove all slices/);
-  assert.match(setup, /Remove all unsaved G-code/);
+  assert.match(setup, /Remove drafts/);
+  assert.match(setup, /Remove completed slices/);
+  assert.match(setup, /bulkRemoveSavedJobs\("failed"\)\}>Remove failed slices/);
+  assert.match(setup, /<option value="failed">Failed slices<\/option>/);
+  assert.match(setup, /"ALL failed slicing entries \(including older entries\)"/);
+
+  assert.match(setup, /Remove unsaved G-code/);
   assert.match(setup, /printing\/slicer\/jobs\/bulk-delete\//);
   assert.match(setup, /printing\/slicer\/jobs\/remove-unsaved-gcode\//);
   assert.match(setup, /if \(!window\.confirm\(/);
@@ -108,7 +112,7 @@ test("saved draft status filter sits below the actions and right aligned above e
   const entries = setup.indexOf('{filteredSavedJobs.length ? <div className="printingStack">');
   assert.ok(toolbar >= 0 && filter > toolbar && entries > filter);
   const toolbarContents = setup.slice(toolbar, filter);
-  assert.match(toolbarContents, /Remove all unsaved G-code/);
+  assert.match(toolbarContents, /Remove unsaved G-code/);
   assert.doesNotMatch(toolbarContents, /Filter saved drafts and slices/);
   assert.match(setup.slice(filter, entries), /Filter saved drafts and slices/);
 });

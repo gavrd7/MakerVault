@@ -12,7 +12,7 @@ import re
 from .cura_manifest_builder import _unique_object, _no_nonfinite
 from .cura_resource_manifest import read_cura_resource_manifest
 from .cura_version_store import (
-    list_qualified_cura_versions, read_qualified_cura_version,
+    read_qualified_cura_inventory, read_qualified_cura_version,
     read_cura_preview_selection,
 )
 from .runner import WorkerError
@@ -203,10 +203,11 @@ def read_installed_cura_profiles(engine_store, payload):
         try:
             root.lstat()
         except FileNotFoundError:
-            versions = ()
+            versions, selection = (), None
         else:
-            versions = list_qualified_cura_versions(root)
-        return {"engine": "cura", "status": "preview_only", "versions": versions}
+            versions, selection = read_qualified_cura_inventory(root)
+        return {"engine": "cura", "status": "preview_only", "versions": versions,
+                "selection": selection}
     if payload.get("action") == "preview-selection":
         if set(payload) != {"engine", "action"}:
             raise WorkerError("Invalid Cura preview selection request.")

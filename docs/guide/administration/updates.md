@@ -26,8 +26,8 @@ sudo docker compose exec -T makervault python manage.py v1_release_preflight
 If you pin the images in `.env`, update both image tags to the same published release before pulling. For example:
 
 ```dotenv
-MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.9.1
-MAKERVAULT_SLICER_WORKER_IMAGE=ghcr.io/gavrd7/makervault-slicer:1.9.1
+MAKERVAULT_IMAGE=ghcr.io/gavrd7/makervault:1.9.6
+MAKERVAULT_SLICER_WORKER_IMAGE=ghcr.io/gavrd7/makervault-slicer:1.9.6
 ```
 
 ## Updating the four-container stack
@@ -64,6 +64,26 @@ Sign in, confirm the version, open a project, download a private file and inspec
 ## If an update fails
 
 Read the application logs first. Preserve the original backup and avoid repeated destructive experiments. If you need to return to an earlier version, restore the matching database, files, key and configuration with that earlier application version on a clean target. Older code may not understand an upgraded database.
+
+## After upgrading to v1.9.6
+
+Update the **application and slicer worker together**. Keep your existing engine store; installed engines do not need to be downloaded again. The managed [Backup & restore](backup.md) workflow is unchanged. If you use the legacy host backup helper instead, it now accepts the standard Compose filenames, including `docker-compose.yml`.
+
+## After upgrading to v1.9.5
+
+Update the **application and slicer worker together** and keep your existing engine store. Installed versions appear independently of upstream release checks in Engine Manager. No engines need to be reinstalled for this upgrade.
+
+If a Cura filament name appears in more than one diameter, choose the diameter required by the signed printer profile. This is separate from nozzle size. Leave the nozzle on **Profile default** unless you need a compatible alternative.
+
+## After upgrading to v1.9.4
+
+Update **both the application and the slicer worker** to v1.9.4. Keep your existing engine store and open **Engines → Refresh** to see eligible releases. No engine needs to be reinstalled just because you upgraded. By default, signed-in users can manage engines, including Cura. An administrator can restrict that access in the administration panel under Slicer engine access settings.
+
+## After upgrading to v1.9.3
+
+Update the application and slicer worker together and keep the existing engine store. In Engine Manager, refresh available releases to download **OrcaSlicer 2.5.4**. Choose it explicitly after installation if you want to switch; existing versions remain available for rollback.
+
+Re-slice affected Creality plates to get output eligible for mapped CFS submission. Older G-code is not changed by the upgrade. Review the current CFS bay mapping before confirming a print-start.
 
 ## After upgrading to v1.9.0
 

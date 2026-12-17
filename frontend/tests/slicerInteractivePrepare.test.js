@@ -51,7 +51,8 @@ test("measurement, centre and focus toolbar actions are functional and guarded",
   assert.match(editor, /data-slicer-action="center"/);
   assert.match(editor, /data-slicer-action="focus"/);
   assert.match(editor, /applySelectedTransform\(\{ x_mm: 0, y_mm: 0 \}/);
-  assert.match(editor, /height: box.max.z - box.min.z/);
+  assert.match(editor, /setDimensions\(current =>/);
+  assert.match(read("slicerPlateMeshData.js"), /height: box.max.z - box.min.z/);
   assert.match(editor, /aria-label="Selected model measurements"/);
 });
 test("surface picking measures triangle vertices and edges without editing slice geometry", () => {

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "../api";
 import { createSubmissionId } from "../utils/submissionId";
-import { buildCfsSelections, findSlicedRequirement } from "../utils/gcodeMapping";
+import { buildCfsSelections, crealityMappedStartKind, findSlicedRequirement } from "../utils/gcodeMapping";
 import { Modal } from "./Common";
 
 export default function PrinterStartGcodeModal({ printer, connection, canEdit, onConfigureMoonraker, onClose, onChanged, onSubmissionConfirmed, onSubmissionDispatched, initialAsset = null, initialAction = "upload" }) {
@@ -57,10 +57,7 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
   const matches = (requirement, slot) => sameMaterial(requirement.material, slot.material);
   const cfsSelections = buildCfsSelections(requirements, cfs, cfsAssignments);
   const current = files.find(f => String(f.id) === String(assetId)) || (initialAsset && String(initialAsset.id) === String(assetId) ? initialAsset : null);
-  const supervisedTestEligible = source === "makervault" &&
-    typeof current?.creality_test_sha256 === "string" &&
-    /^[a-f0-9]{64}$/i.test(current.creality_test_sha256) &&
-    Number(current.size_bytes) > 0 && Number(current.size_bytes) <= 2 * 1024 * 1024;
+  const crealityStartKind = crealityMappedStartKind(current, source);
 
   async function load(refreshStatus = false) {
     // A broken printer-side file API must not hide perfectly valid MakerVault files.
@@ -81,6 +78,7 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
     const eligibleById = new Map(completed.map(job => [
       String(job.output_asset.id),
       { creality_test_sha256: job.output_asset.creality_test_sha256,
+        creality_expanded_supervised: job.output_asset.creality_expanded_supervised,
         size_bytes: job.output_asset.size_bytes },
     ]));
     const pendingFiles = completed
@@ -237,7 +235,8 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
     const mappedCfs = operation === "print" && mappingMode === "mapped" && cfsMappedAvailable && requirements.length > 0 && !usageUnknown && (source === "printer" ? !!printerInspection : !!assetId);
     const originalSelected = operation === "print" && mappingMode === "original" && cfs?.connected === true;
     const slicedCfs = originalSelected && cfsSlicedAvailable;
-    const supervisedTest = supervisedTestEligible && mappedCfs;
+    const mappedCrealityKind = mappedCfs ? crealityStartKind : null;
+    const legacyCrealityTest = mappedCrealityKind === "legacy-test";
     if (originalSelected && !cfsSlicedAvailable) {
       setError(cfsOriginalSupported
         ? "Original slicer mapping is supported, but the printer is not ready. Refresh its status after the current print finishes."
@@ -260,8 +259,8 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
         }
       }
     }
-    if (supervisedTest && !supervisedConfirmed) {
-      setError("Confirm that this is a supervised K2 two-colour hardware test."); return;
+    if (legacyCrealityTest && !supervisedConfirmed) {
+      setError("Confirm that this is a supervised K2 CFS hardware test."); return;
     }
     if (snapmakerNative && !snapmakerAcknowledged) {
       setError("Confirm the Snapmaker U1 hardware and toolhead compatibility warning before uploading or printing."); return;
@@ -276,12 +275,12 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
     if (!window.confirm("Printer: " + printer.name + "\nFile: " + name + "\nAction: " +
       (operation === "print" ? "START PRINT" : "UPLOAD ONLY, no printing") +
       (mappingSummary ? "\n\nCFS mapping:\n" + mappingSummary : "") +
-      (mappedCfs ? "\n\nK2 native start has no command acknowledgement. Check the selected filament on the printer." : "") +
+      (mappedCfs && mappedCrealityKind !== "reviewed" ? "\n\nK2 native start has no command acknowledgement. Check the selected filament on the printer." : "") +
 
-      (supervisedTest ? "\n\nSUPERVISED TEST: This will upload the G-code and start the physical printer. Stay with the K2 and verify both spools." : "") +
+      (legacyCrealityTest ? "\n\nSUPERVISED TEST: This will upload the G-code and start the physical printer. Stay with the K2 and verify every selected spool." : "") +
       (snapmakerNative ? "\n\nUNVERIFIED SNAPMAKER U1: Native firmware and independent toolhead mapping have not been tested on physical hardware. Review the G-code and verify the selected printer before proceeding." : "") +
       "\n\nContinue?")) return;
-    if (supervisedTest && window.prompt(
+    if (legacyCrealityTest && window.prompt(
       "Supervised Creality K2 test: type START K2 TEST to authorise a single physical print-start."
     ) !== "START K2 TEST") return;
     setBusy(true); setError(""); setReceipt(null);
@@ -307,9 +306,11 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
           cfs_mode: mappedCfs ? "mapped" : slicedCfs ? "use_sliced" : null,
           cfs_acknowledged: slicedCfs,
           cfs_mapping: mappedCfs ? selections : [],
-          creality_supervised_test: supervisedTest,
-          creality_test_confirmed: supervisedTest && supervisedConfirmed,
-          creality_test_sha256: supervisedTest ? current.creality_test_sha256 : null,
+          // Keep the wire fields for the same server-side G-code/CFS audit.
+          // For reviewed slices this confirmation is the normal print review above.
+          creality_supervised_test: mappedCrealityKind !== null,
+          creality_test_confirmed: mappedCrealityKind === "reviewed" || (legacyCrealityTest && supervisedConfirmed),
+          creality_test_sha256: mappedCrealityKind ? current.creality_test_sha256 : null,
           snapmaker_unverified_acknowledged: snapmakerNative && snapmakerAcknowledged,
         },
       });
@@ -322,7 +323,9 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
                    result.submission?.message?.startsWith("Print-start sent without acknowledgement; awaiting live job verification")) {
           setNotice("Print command sent. Checking the printer's live status for the selected file; no further print command will be sent.");
         } else {
-          setError("Printer outcome is uncertain. Inspect the printer before trying anything else.");
+          setError(result.submission?.message?.startsWith("Printer file not verified:")
+            ? "The upload was not verified. No print-start command was sent."
+            : "Printer outcome is uncertain. Inspect the printer before trying anything else.");
         }
       }
       // A temporary UI refresh failure must not turn a confirmed submission
@@ -487,9 +490,9 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
           ? "The original slicer assignments are retained." + (!cfsSlicedAvailable ? " Wait until the printer is ready before starting." : "")
           : "Original mapping requires a supported printer connection; you can still choose loaded CFS slots manually."}</small>
     </div>}
-      {supervisedTestEligible && source === "makervault" && action === "print" &&
+      {crealityStartKind === "legacy-test" && action === "print" &&
         mappingMode === "mapped" && cfsMappedAvailable && <div className="settingsCallout">
-        <strong>Supervised K2 two-colour hardware test</strong>
+        <strong>Supervised K2 CFS hardware test</strong>
         <p>This small completed Creality slice is eligible for an explicitly authorised test.
           Its exact SHA-256 and saved model-to-CFS assignments will be checked against fresh
           printer telemetry before submission and again before print-start. No automatic retry is made.</p>
@@ -548,7 +551,9 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
       <small>Progress is indeterminate because the printer adapter does not report bytes transferred. The stage text reflects server-side checks. Do not submit another job while this operation is running.</small>
     </div>}
     {receipt && <div className="settingsCallout" role="status">
-      <strong>{receipt.status === "unknown" && (receipt.message?.startsWith("Awaiting native Creality start verification") || receipt.message?.startsWith("Print-start sent without acknowledgement; awaiting live job verification"))
+      <strong>{receipt.status === "unknown" && receipt.message?.startsWith("Printer file not verified:")
+        ? "Printer file not verified — no start sent"
+        : receipt.status === "unknown" && (receipt.message?.startsWith("Awaiting native Creality start verification") || receipt.message?.startsWith("Print-start sent without acknowledgement; awaiting live job verification"))
         ? "Print command sent — checking live status"
         : receipt.status === "started" && receipt.message?.startsWith("Print-start command accepted; awaiting live job verification")
           ? "Print command accepted — checking live status"

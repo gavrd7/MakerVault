@@ -1,0 +1,56 @@
+name: Verify Orca 2.5.4 candidate source supplement
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/orca-254-source-supplement.yml'
+      - 'scripts/orca_254_source_supplement.sh'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  supplement:
+    if: github.repository == 'gavrd7/MakerVault'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact build and prepare sources without publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=49552136120
+          tooling=8b453cbfd70f2f22b4194a2d0f8d59feeae079c2
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$tooling" --arg repo "$GITHUB_REPOSITORY" '
+            .head_sha == $sha and .head_branch == "main" and .head_repository.full_name == $repo
+            and .event == "workflow_dispatch" and .conclusion == "success"
+            and .path == ".github/workflows/orca-future-build.yml"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16899621063" | jq -e --arg sha "$tooling" '
+            .name == "orca-candidate-2.5.4-mv1" and .expired == false
+            and .workflow_run.id == 49552136120 and .workflow_run.head_sha == $sha
+            and .digest == "sha256:fe90e877413203bbe2d428e6e60f8e9d1d5123c88545d6383a848bcb17f1cdae"'
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name orca-candidate-2.5.4-mv1 --dir candidate
+          python3 scripts/orca_future_release.py verify 2.5.4-mv1 "$tooling" candidate \
+            --binary-sha 1e4c69aa2f3a18b601a289616df93a996cc863535896d54d0d750ab98c21555f \
+            --source-sha be5775a190060b98ee2f5af72bd70b745a1071ccdba9e214e4563bd5fc97f90b
+      - name: Match runtime files and package supplemental source
+        run: bash scripts/orca_254_source_supplement.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orca-2.5.4-mv1-source-supplement
+          path: supplement-output/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orca-2.5.4-mv1-supplement-evidence
+          path: supplement-evidence/
+          if-no-files-found: error
+          retention-days: 14

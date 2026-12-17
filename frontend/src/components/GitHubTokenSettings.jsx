@@ -13,7 +13,7 @@ export function GitHubTokenSettings({state: suppliedState, onChanged}) {
   useEffect(()=>{
     if (suppliedState) return;
     let active = true;
-    apiFetch(endpoint).then(result=>{if(active)setLocalState(result);})
+    apiFetch(endpoint + "?view=status").then(result=>{if(active)setLocalState(result);})
       .catch(err=>{if(active)setError(err.message);});
     return ()=>{active=false;};
   },[suppliedState]);

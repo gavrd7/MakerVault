@@ -144,16 +144,18 @@ test("retrying a slice revalidates its current plate without leaving interactive
   assert.match(prepare, /plateIssues\.signature !== JSON\.stringify\(objects\)/);
 });
 
-test("fresh slicer project resets session-only models, volumes, profiles and tool state", () => {
+test("new slicer project resets plate state without wiping the current setup", () => {
+  const reset = source.slice(source.indexOf("const resetSlicerWorkspace ="), source.indexOf("const update ="));
   assert.match(source, /New project \/ Reset slicer/);
-  assert.match(source, /setProjectPlates\(\[\{id:"plate-1",name:"Plate 1",objects:\[\],volumes:\[\]\}\]\)/);
-  assert.match(source, /setForm\(\{\.\.\.initialForm\}\)/);
-  assert.match(source, /setProcessOverrides\(\{\}\)/);
-  assert.match(source, /setFlushSettings\(null\)/);
-  assert.match(source, /setSlotFilamentProfiles\(\[\]\)/);
-  assert.match(source, /setWorkspaceEpoch\(epoch => epoch \+ 1\)/);
+  assert.match(reset, /setProjectPlates\(\[\{id:"plate-1",name:"Plate 1",objects:\[\],volumes:\[\]\}\]\)/);
+  assert.match(reset, /setForm\(current => \(\{ \.\.\.current, input_asset_id: "" \}\)\)/);
+  assert.match(reset, /setProcessOverrides\(\{\}\)/);
+  assert.match(reset, /setFlushSettings\(null\)/);
+  assert.match(reset, /setSlotFilamentProfiles\(\[\]\)/);
+  assert.match(reset, /setWorkspaceEpoch\(epoch => epoch \+ 1\)/);
+  assert.doesNotMatch(reset, /setEditorOpen|setNativePlate|setMaterialProfileMatches|setCuraRecipe|manuallyChosenProfiles/);
   assert.match(source, /SlicerPrepareWorkspace key=\{workspaceEpoch\}/);
-  assert.match(source, /Saved drafts, files and profiles are not deleted/);
+  assert.match(reset, /The selected engine, printer and profiles will stay the same/);
 });
 
 test("six slicer workspace actions render as a flat grid with no nested project-action columns", () => {
@@ -178,8 +180,8 @@ test("the Cura preview branch uses the active prepared plate without creating a 
   assert.match(scoped, /negative_cutter_limit/);
   assert.doesNotMatch(scoped.slice(scoped.indexOf('const result = await apiFetch("/api/printing/slicer/cura-preview/"')), /onOpenGcode|output_asset/);
   assert.match(source, /const displayedPlate = curaRecipe \? \{\s*\.\.\.curaRecipe\.bed/);
-  assert.match(prepare, /onClick=\{onSlice\}>Slice</);
-  assert.match(prepare, /\(!curaPreviewMode \|\| curaPreviewMode.batchAvailable\) && sliceMenuOpen/);
+  assert.match(prepare, /onSlice\?\.\(\); \}\}>Slice</);
+  assert.match(prepare, /const hasSliceMenu = !curaProjectPending && \(!curaPreviewMode \|\| curaPreviewMode\.batchAvailable\)/);
 });
 
 test("Cura keeps shared Workbench action names and describes preview-only slices separately", () => {

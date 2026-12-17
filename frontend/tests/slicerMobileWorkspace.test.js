@@ -245,3 +245,11 @@ test("mobile Add model picker escapes the horizontally scrolling toolbar", () =>
   assert.match(css, /max-height:min\(85dvh,650px\)!important/);
   assert.match(css, /z-index:13000/);
 });
+
+
+test("the header and footer reuse the same Slice action and readiness", () => {
+  const prepare = editor;
+  assert.ok(prepare.includes('sliceAction("top")'));
+  assert.ok(prepare.includes('sliceAction("bottom")'));
+  assert.ok(prepare.includes("disabled={sliceDisabled}"));
+});

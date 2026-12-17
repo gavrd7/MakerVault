@@ -15,7 +15,7 @@ test("K2 print modal refreshes CFS before checking mapped-print availability", (
   assert.match(modal, /mapped_cfs_blockers/);
   assert.match(modal, /Refresh K2 CFS readiness \(read-only\)/);
   assert.match(modal, /!cfsMappedAvailable/);
-  assert.match(modal, /supervisedTestEligible && mappedCfs/);
+  assert.match(modal, /mappedCfs \? crealityStartKind : null/);
 });
 
 test("G-code toolpath uses right-handed printer coordinates, not a reflected axis swap", () => {
@@ -80,7 +80,7 @@ test("mobile detail and settings panels have explicit close controls", () => {
 test("upload and start retain existing conditions behind a mobile action toggle", () => {
   assert.match(workbench, /mobileActionsOpen/);
   assert.match(workbench, /File &amp; printer actions/);
-  assert.match(workbench, /canPrint && !isCuraSubmissionBlocked\(previewJob\) && previewJob\.settings\?\.workflow !== "quick"/);
+  assert.match(workbench, /canPrint && !isSlicerSubmissionBlocked\(previewJob\) && previewJob\.settings\?\.workflow !== "quick"/);
   assert.match(workbench, /requestPrint\(previewJob, "print"\)/);
   assert.match(workbench, /saveOutputToLibrary\(previewJob\)/);
   assert.match(workbench, /Download G-code/);
@@ -145,4 +145,12 @@ test("iOS ranges preserve endpoint travel while aligning thumb centres", () => {
   assert.doesNotMatch(mobileCss, /height: calc\(clamp\(290px, 43dvh, 450px\) \+ 150px\)/);
   assert.match(preview, /id="slice-step-slider"/);
   assert.match(preview, /id="slice-layer-slider"/);
+});
+
+test("expanded Creality previews only allow eligible mapped submission", () => {
+  assert.match(workbench, /isExpandedCrealityOffline = job => job\.engine === "crealityprint" &&\s*job\.settings\?\.multi_material_test === true && job\.settings\?\.plate_objects\?\.length > 2/);
+  assert.match(workbench, /isSlicerSubmissionBlocked = job => isCuraSubmissionBlocked\(job\) \|\| isExpandedCrealityOffline\(job\)/);
+  assert.match(workbench, /creality_expanded_supervised === true/);
+  assert.match(workbench, /!expandedCrealityDispatchEligible\(job\)/);
+  assert.match(workbench, /Re-slice with a supported stock K2 or K2 Plus profile to check print eligibility/);
 });

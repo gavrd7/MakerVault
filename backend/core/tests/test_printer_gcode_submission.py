@@ -106,6 +106,91 @@ class SupervisedCrealityTestPreflightTests(SimpleTestCase):
             _supervised_creality_test_preflight(printer, user, asset, payload)
 
 
+class ExpandedCrealityCfsDispatchTests(SimpleTestCase):
+    @patch("core.printer_gcode_submission.creality_cfs_context")
+    @patch("core.models.PrinterFilamentSlot.objects.filter")
+    @patch("core.models.SliceJob.objects.select_related")
+    def test_sixteen_tool_stock_plus_receipt_matches_four_units(self, jobs, rows, telemetry):
+        import hashlib
+        from core.printer_gcode_submission import _supervised_creality_test_preflight
+
+        colours = [f"#{i+1:06x}" for i in range(16)]
+        # Reverse physical bay order: T1A must not imply physical bay 1A.
+        physical = list(reversed(range(16)))
+        slots = [{
+            "box_id": i // 4 + 1, "slot_id": i % 4, "label": f"{i // 4 + 1}{'ABCD'[i % 4]}",
+            "material": "PLA", "color_hex": colour,
+        } for i, colour in zip(physical, colours)]
+        ids = [f"bay-{i}" for i in physical]
+        objects = [
+            {"color": colour, "material_slot": {"printer_id": "plus",
+             "slot_id": bay, "slot_index": i % 4}}
+            for colour, bay, i in zip(colours, ids, physical)
+        ]
+        rows.return_value = [
+            SimpleNamespace(pk=bay, printer_id="plus", system="creality_cfs",
+                            is_loaded=True, unit_index=i // 4, slot_index=i % 4)
+            for bay, i in zip(ids, physical)
+        ]
+        telemetry.return_value = {"verified": True, "connected": True, "slots": slots}
+        raw = ("; filament_type = " + ";".join(["PLA"] * 16)
+               + "\n; filament_colour = " + ";".join(colours)
+               + "\nM83\n" + "".join(f"T{i}\nG1 X{i+1} Y1 E0.2\n" for i in range(16))).encode()
+        sha = hashlib.sha256(raw).hexdigest()
+        receipt = {"schema": 1, "machine": "Creality K2 Plus", "engine_version": "7.3.2", "slots": ids,
+                   "colours": colours}
+        asset = SimpleNamespace(sha256=sha, metadata={
+            "engine": "crealityprint", "printer_id": "plus", "slice_job_id": "job",
+            "generated_by": "makervault-slicer", "printer_submission_verified": False,
+            "multi_material_test": True, "creality_expanded_offline": True,
+            "creality_cfs_dispatch": receipt,
+        }, file=SimpleNamespace(size=len(raw), name="test.gcode",
+             storage=SimpleNamespace(open=lambda *_: BytesIO(raw))))
+        job = SimpleNamespace(pk="job", engine="crealityprint", engine_version="7.3.2",
+                              status="completed", printer_id="plus", output_asset=asset,
+                              settings={"plate_objects": list(reversed(objects))})
+        jobs.return_value.filter.return_value.first.return_value = job
+        conn = SimpleNamespace(printer_id="plus", adapter="creality_local",
+                               printer=SimpleNamespace(model="Creality K2 Plus Combo", catalog_model=None))
+        user = SimpleNamespace(pk="owner")
+        selected = [{"tool_index": i, "slot_label": slot["label"]} for i, slot in enumerate(slots)]
+        payload = {"creality_supervised_test": True, "creality_test_confirmed": True,
+                   "cfs_mode": "mapped", "action": "print", "source": "makervault",
+                   "creality_test_sha256": sha, "cfs_mapping": selected}
+        report = _supervised_creality_test_preflight(conn, user, asset, payload)
+        self.assertEqual(report["verified_gcode_tools"], list(range(16)))
+        requirements = [{"tool_index": i, "material": "PLA"} for i in range(16)]
+        wire = _mapped_cfs_entries(conn, requirements, selected, expanded=True)
+        self.assertEqual([wire[i]["id"] for i in (0, 3, 4, 15)], ["T1A", "T1D", "T2A", "T4D"])
+        self.assertEqual((wire[0]["boxId"], wire[0]["materialId"]), (4, 3))
+        self.assertEqual((wire[-1]["boxId"], wire[-1]["materialId"]), (1, 0))
+        with self.assertRaises(GcodeSubmissionError):
+            _mapped_cfs_entries(conn, requirements, selected)
+        with patch("core.creality_gcode._start_cfs_mapped", new_callable=AsyncMock) as send:
+            from core.creality_gcode import start_cfs_mapped
+            conn.endpoint_url = "ws://printer.example:9999"
+            start_cfs_mapped(conn, "validation.gcode", wire)
+            send.assert_awaited_once_with(conn.endpoint_url, "validation.gcode", wire)
+
+        for changes in (
+            {"action": "upload"}, {"creality_test_confirmed": False},
+            {"cfs_mapping": selected[:-1]},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(GcodeSubmissionError):
+                _supervised_creality_test_preflight(conn, user, asset, {**payload, **changes})
+        conn.printer.model = "Creality K2 Pro"
+        with self.assertRaisesRegex(GcodeSubmissionError, "model does not match"):
+            _supervised_creality_test_preflight(conn, user, asset, payload)
+        conn.printer.model = "Creality K2 Plus"
+        telemetry.return_value["slots"] = slots[:-1]
+        with self.assertRaisesRegex(GcodeSubmissionError, "absent"):
+            _supervised_creality_test_preflight(conn, user, asset, payload)
+        telemetry.return_value["slots"] = slots
+        asset.metadata.pop("creality_cfs_dispatch")
+        with self.assertRaisesRegex(GcodeSubmissionError, "Reslice"):
+            _supervised_creality_test_preflight(conn, user, asset, payload)
+
+
 class SnapmakerU1NativeSubmissionTests(SimpleTestCase):
     """Allow only explicit owner-selected U1 transfer, not hardware certification."""
 
@@ -1217,8 +1302,14 @@ class NativeGcodeAdapterTests(SimpleTestCase):
         verify.return_value = {"path": "mv_ghost.gcode", "size_bytes": 1200}
         result = _verify_creality_upload(native, "mv_ghost.gcode", 1200)
         self.assertEqual(result["size_bytes"], 1200)
-        verify.assert_called_once_with(moon, "mv_ghost.gcode", 1200)
+        verify.assert_called_once_with(moon, "mv_ghost.gcode", 1200, attempts=3)
         self.assertEqual(filtered.call_args.kwargs["printer_id"], "one-printer")
+        verify.side_effect = GcodeSubmissionError("Not listed in Moonraker storage.", 502)
+        with patch("core.creality_gcode.list_files") as native_list:
+            with self.assertRaisesRegex(GcodeSubmissionError, "No print-start command was issued"):
+                _verify_creality_upload(native, "mv_ghost.gcode", 1200)
+            native_list.assert_not_called()
+        verify.side_effect = None
         moon.status = "disconnected"
         with patch("core.creality_gcode.list_files", return_value=[
             {"path": "mv_ghost.gcode", "size_bytes": 1200}
@@ -1227,6 +1318,30 @@ class NativeGcodeAdapterTests(SimpleTestCase):
                 _verify_creality_upload(native, "mv_ghost.gcode", 1200)["size_bytes"], 1200
             )
             native_list.assert_called_once_with(native)
+
+    @patch("time.sleep")
+    @patch("core.printer_gcode_submission.list_printer_gcodes")
+    @patch("core.printer_gcode_submission.PrinterConnection.objects.filter")
+    def test_native_upload_readback_retries_only_configured_moonraker_storage(self, filtered, browse, pause):
+        native = connection("creality_local")
+        native.printer_id = "one-printer"
+        moon = connection("moonraker")
+        filtered.return_value.order_by.return_value = [moon]
+        desired = {"path": "mv_ghost.gcode", "size_bytes": 1200}
+        with patch("core.creality_gcode.list_files") as native_browse:
+            browse.side_effect = [[], GcodeSubmissionError("Listing unavailable.", 502), [desired]]
+            self.assertEqual(_verify_creality_upload(native, "mv_ghost.gcode", 1200), desired)
+            self.assertEqual(browse.call_count, 3)
+            self.assertEqual(pause.call_count, 2)
+            for rows, expected_reads in (([], 3), ([{**desired, "size_bytes": 1199}], 1),
+                                         ([desired, desired], 1)):
+                browse.reset_mock()
+                browse.side_effect = None
+                browse.return_value = rows
+                with self.assertRaisesRegex(GcodeSubmissionError, "No print-start command was issued"):
+                    _verify_creality_upload(native, "mv_ghost.gcode", 1200)
+                self.assertEqual(browse.call_count, expected_reads)
+            native_browse.assert_not_called()
 
     @patch("time.sleep")
     @patch("core.printer_gcode_submission.PrinterConnection.objects.filter")
@@ -1278,6 +1393,8 @@ class NativeGcodeAdapterTests(SimpleTestCase):
         with self.assertRaisesRegex(GcodeSubmissionError, "size-not-reported") as caught:
             _verify_creality_upload(native, "mv_ghost.gcode", 1200)
         self.assertNotIn("mv_ghost.gcode", str(caught.exception))
+        self.assertIn("No print-start command was issued.", str(caught.exception))
+        self.assertNotIn("upload was accepted", str(caught.exception))
         self.assertEqual(browse.call_count, 3)
 
     @patch("core.creality_gcode.asyncio.run")
@@ -1447,6 +1564,51 @@ class NativeGcodeAdapterTests(SimpleTestCase):
         printer.endpoint_url = "ws://user:secret@k2.local:9999"
         with self.assertRaises(Exception):
             _http_root(printer)
+
+
+
+class CrealitySubmissionReadbackTests(SimpleTestCase):
+    def test_unverified_new_upload_never_uses_a_prelisting_or_dispatches_a_start(self):
+        from contextlib import ExitStack, nullcontext
+        from uuid import uuid4
+        from core.printer_gcode_submission import submit
+
+        native = connection("creality_local")
+        native.printer_id = uuid4()
+        native.printer = SimpleNamespace()
+        native.refresh_from_db = Mock()
+        owner = SimpleNamespace(pk=uuid4())
+        asset = SimpleNamespace(pk=uuid4(), sha256="0" * 64, metadata={"extension": ".gcode"},
+            file=SimpleNamespace(size=10, name="sample", storage=SimpleNamespace(open=lambda *_: BytesIO(b"sample"))))
+        row = SimpleNamespace(pk=uuid4(), save=Mock())
+        prefix = "core.printer_gcode_submission."
+        with ExitStack() as stack:
+            def local(name, **kwargs):
+                return stack.enter_context(patch(prefix + name, **kwargs))
+            local("transaction.atomic", side_effect=nullcontext)
+            local("Printer.objects.select_for_update")
+            local("FileAsset.objects.filter").return_value.first.return_value = asset
+            local("PrinterGcodeSubmission.objects.filter", return_value=Mock(**{
+                "first.return_value": None, "filter.return_value.exists.return_value": False,
+            }))
+            local("PrinterGcodeSubmission.objects.create", return_value=row)
+            local("_require_action_ready")
+            local("inspect_asset", return_value={"analysis": {}})
+            local("compare_printer_metadata", return_value={"status": "match", "blocking": False})
+            local("_receipt", side_effect=lambda value: value)
+            local("list_printer_gcodes", side_effect=AssertionError("premature storage listing"))
+            stack.enter_context(patch("core.printer_connectivity.poll_connection"))
+            upload = stack.enter_context(patch("core.creality_gcode.upload_only"))
+            start = stack.enter_context(patch("core.creality_gcode.start_single_spool"))
+            def readback(*_):
+                upload.assert_called_once()
+                raise GcodeSubmissionError("Printer file not verified. No print-start command was issued.", 502)
+            local("_verify_creality_upload", side_effect=readback)
+            result = submit(native, owner, {"source": "makervault", "action": "print", "confirmed": True,
+                "request_id": str(uuid4()), "file_asset_id": str(asset.pk)})
+        self.assertEqual(result.status, "unknown")
+        self.assertIn("No print-start command was issued", result.message)
+        start.assert_not_called()
 
 
 class PendingPrinterSubmissionStatusTests(SimpleTestCase):

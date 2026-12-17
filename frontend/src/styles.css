@@ -2490,15 +2490,16 @@ main,section,article,form,.panel,.pagePanel,.catalogueLayout,.printingPage,.sett
 }
 .slicerSavedJobRow>.cameraSourceIdentity{min-width:0}
 
-/* Keep the bulk operations on their own distinct rows, with enough
-   space for readable buttons rather than overlapping the primary toolbar. */
+/* Compact history actions fit the existing desktop toolbar; on
+   narrower viewports wrap in equal columns without horizontal scrolling. */
 .settingsActions.slicerSavedJobToolbar{
-  display:flex;flex-wrap:wrap;gap:12px;
+  display:flex;flex-wrap:wrap;gap:8px;
   justify-content:flex-start;align-items:stretch;
 }
 .slicerSavedJobToolbar>button{
-  flex:1 1 150px;min-width:145px;
-  white-space:normal;
+  box-sizing:border-box;flex:1 1 0;min-width:0;min-height:42px;
+  padding:7px 8px;font-size:.84rem;line-height:1.25;
+  white-space:normal;overflow-wrap:anywhere;
 }
 .slicerSavedJobSelectionBar{
   display:flex;flex-wrap:wrap;align-items:center;
@@ -2543,12 +2544,11 @@ main,section,article,form,.panel,.pagePanel,.catalogueLayout,.printingPage,.sett
 }
 @media(max-width:700px){
   .settingsActions.slicerSavedJobToolbar{
-    display:flex!important;
-    flex-wrap:wrap;
+    display:grid!important;
+    grid-template-columns:repeat(2,minmax(0,1fr));
   }
-  .settingsActions.slicerSavedJobToolbar>button{
-    flex:1 1 145px;width:auto;
-  }
+  .settingsActions.slicerSavedJobToolbar>button{width:100%}
+  .slicerSavedJobToolbar>button:last-child:nth-child(odd){grid-column:1/-1}
   .slicerSavedJobSelectionBar>button{
     flex:1 1 145px;
   }
@@ -4133,6 +4133,10 @@ a:focus-visible,
 .slicerPrepareWorkspace *, .slicerPrepareWorkspace *::before,.slicerPrepareWorkspace *::after{box-sizing:border-box}
 .slicerPrepareHeader{align-items:center;margin-bottom:18px}
 .slicerPrepareHeader>div{flex:1 1 320px;min-width:0}
+.slicerPrepareHeader>.slicerPrepareHeaderActions{
+  display:flex;align-items:stretch;justify-content:flex-end;flex:0 1 auto;gap:8px;max-width:100%;
+}
+.slicerPrepareHeaderActions .slicerSliceMenu{top:calc(100% + 5px);bottom:auto}
 .slicerPrepareHeader h3{margin:7px 0 9px;line-height:1.3}
 .slicerPrepareHeader p{line-height:1.55;overflow-wrap:anywhere}
 .slicerChangeProfiles{display:inline-flex;align-items:center;gap:8px;min-height:42px;flex:0 0 auto}
@@ -4206,7 +4210,11 @@ a:focus-visible,
 @media(max-width:550px){
   .slicerPrepareWorkspace{padding:14px!important}
   .slicerPrepareTools button{flex-basis:40px;width:40px;min-width:40px;height:40px;min-height:40px}
-  .slicerPrepareHeader .slicerChangeProfiles{width:100%;justify-content:center}
+  .slicerPrepareHeader>.slicerPrepareHeaderActions{
+    flex:1 1 100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+  .slicerPrepareHeader .slicerChangeProfiles{width:100%;min-width:0;justify-content:center;white-space:normal}
+  .slicerPrepareHeader .slicerChangeProfiles svg{flex-shrink:0}
   .slicerResultVisibility{grid-template-columns:minmax(0,1fr)}
 }
 
@@ -7957,6 +7965,7 @@ a:focus-visible,
 
 /* Mobile slicer usability: give Slice its own bounded split control.
    Generic settingsActions button flex must not enlarge the dropdown trigger. */
+.slicerPrepareHeaderActions > .slicerSliceSplit,
 .slicerPrepareActions .settingsActions > .slicerSliceSplit {
   box-sizing:border-box;
   display:grid;
@@ -7965,22 +7974,29 @@ a:focus-visible,
   min-width:170px;
   max-width:100%;
 }
+.slicerPrepareHeaderActions .slicerSliceSplit > button.primary,
 .slicerPrepareActions .slicerSliceSplit > button.primary {
   box-sizing:border-box;
   min-width:0;width:100%;flex:none;
   border-radius:8px 0 0 8px;
   padding:8px 12px;
 }
+.slicerPrepareHeaderActions .slicerSliceSplit > button:nth-child(2),
 .slicerPrepareActions .slicerSliceSplit > button:nth-child(2) {
   box-sizing:border-box;flex:none;
   width:42px;min-width:42px;max-width:42px;
   padding:6px;line-height:1;
   font-size:1rem;
 }
+.slicerPrepareHeaderActions .slicerSliceSplit > button{min-height:42px}
+.slicerPrepareHeaderActions > .slicerSliceSplit.slicerSliceSplitSingle,
+.slicerPrepareActions .settingsActions > .slicerSliceSplit.slicerSliceSplitSingle{grid-template-columns:minmax(0,1fr)}
+.slicerSliceSplit.slicerSliceSplitSingle > button.primary{border-radius:8px}
 @media(max-width:650px){
+  .slicerPrepareHeaderActions > .slicerSliceSplit{flex:none;min-width:0;width:100%}
+  .slicerPrepareHeaderActions .slicerSliceMenu{left:auto;right:0;max-width:min(190px,100vw - 28px);box-sizing:border-box}
   .slicerPrepareActions .settingsActions > .slicerSliceSplit{
     flex:1 1 100%;width:100%;
-    grid-template-columns:minmax(0,1fr) 42px;
   }
   .slicerPrepareActions .slicerSliceMenu {
     left:0;right:0;max-width:100%;box-sizing:border-box;
@@ -8889,3 +8905,33 @@ a:focus-visible,
   min-height:34px;
   padding:6px 11px;
 }
+
+/* Illustrated infill/surface selectors stay inside the scrollable settings rail,
+   rather than clipping a floating popup on narrow screens. */
+.slicerNativeSettingField.slicerPatternSettingField{grid-template-columns:minmax(0,1fr);gap:5px}
+.slicerPatternChoice{min-width:0;display:grid;gap:4px}
+.slicerPatternChoice>.slicerPatternTrigger,
+.slicerPatternOptions>[role="option"]{
+  display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:7px;
+  min-width:0;min-height:38px;padding:5px 8px;text-align:left;font:inherit;
+  color:var(--mv-ui-title,#e4edf7);background:var(--mv-ui-control,#111c29);
+}
+.slicerPatternChoice>.slicerPatternTrigger{
+  width:100%;border:1px solid var(--mv-ui-border,#43566d);border-radius:6px;
+}
+.slicerPatternChoice>.slicerPatternTrigger:focus-visible{
+  outline:2px solid var(--mv-ui-accent,#a78bfa);outline-offset:1px;
+}
+.slicerPatternTrigger>span,.slicerPatternOptions>[role="option"]>span{overflow-wrap:anywhere}
+.slicerPatternOptions{
+  max-height:min(16rem,40vh);overflow:auto;overscroll-behavior:contain;
+  border:1px solid var(--mv-ui-border,#43566d);border-radius:6px;background:var(--mv-ui-control,#111c29);
+}
+.slicerPatternOptions>[role="option"]{cursor:pointer}
+.slicerPatternOptions>[role="option"]:hover,.slicerPatternOptions>.slicerPatternOptionActive{
+  background:var(--mv-ui-hover,#273453);
+}
+.slicerPatternOptions>[aria-selected="true"]{box-shadow:inset 2px 0 var(--mv-ui-accent,#a78bfa)}
+.slicerPatternOptions>[aria-disabled="true"]{opacity:.6;cursor:default}
+.slicerPatternTile{display:block;width:24px;height:24px;color:inherit}
+.slicerPatternChevron{text-align:center}

@@ -12,6 +12,7 @@ from pathlib import Path
 from decimal import Decimal, InvalidOperation
 
 from django.contrib.auth.decorators import login_required
+from django.core import signing
 from django.http import JsonResponse, HttpResponse
 from django.urls import reverse
 from django.db import IntegrityError, transaction
@@ -37,7 +38,7 @@ from .slicer_support_painting import validate_support_paint
 from .slicer_semantic_painting import validate_semantic_paint
 from .slicer_variable_layers import validate_variable_layer_profile
 from .slicer_paint_assets import store_paint, load_paint, expand_painted_item, expand_painted_settings, PAINT_FIELDS
-from .slicer_mesh import inspect_stl, MeshInspectionError, MAX_INSPECTION_BYTES
+from .slicer_mesh import inspect_stl, validate_stl, MeshInspectionError, MAX_INSPECTION_BYTES
 from .slicer_resource_budget import (
     input_model_budget, source_input_budget, memory_budget, project_archive_budget)
 from .slicer_bed import inspect_orca_plate, inspect_creality_plate, inspect_bambu_plate
@@ -95,6 +96,7 @@ from django.core.files.base import ContentFile
 from django.core.exceptions import ValidationError
 from .storage_usage import ensure_storage_capacity, StorageQuotaExceeded
 from .slicer_approval import approve_profiles_for_worker
+from .slicer_job_bulk import REMOVED_GCODE_HISTORY_MESSAGE
 from .slicer_execution import (
     SlicerExecutionError, verified_installation, validate_scheduling, queue_draft,
 )
@@ -124,6 +126,8 @@ def _job_source_ids(job):
 
 
 def serialise(job, installed=None, temp_assets=None, *, list_view=False, cura_availability=None):
+    from .slicer_progress import describe_phase
+
     # The batch lookup is only used for the authenticated user's list view.
     # The single-job endpoint retains its owner-scoped database lookup.
     source_ids = _job_source_ids(job)
@@ -163,8 +167,11 @@ def serialise(job, installed=None, temp_assets=None, *, list_view=False, cura_av
     return {
         "id": str(job.id),
         "status": job.status,
+        "removed_gcode_history": (job.status == "stale" and not job.output_asset_id
+                                  and job.message == REMOVED_GCODE_HISTORY_MESSAGE),
         "can_slice": can_slice,
         "progress": job.progress,
+        "progress_phase": describe_phase(job),
         "gcode_in_library": bool(job.output_asset_id and job.output_asset.category == "gcode"),
         "engine": job.engine,
         "engine_version": job.engine_version,
@@ -196,6 +203,8 @@ def serialise(job, installed=None, temp_assets=None, *, list_view=False, cura_av
             "filename": (job.output_asset.metadata or {}).get("original_name") or job.output_asset.name,
             # Only the slice owner sees these test eligibility facts. Merely
             # receiving them does not authorise a print-start operation.
+            "creality_expanded_supervised": bool(
+                isinstance((job.output_asset.metadata or {}).get("creality_cfs_dispatch"), dict)),
             "creality_test_sha256": job.output_asset.sha256
                 if (job.engine == "crealityprint"
                     and (job.output_asset.metadata or {}).get("multi_material_test") is True
@@ -802,22 +811,27 @@ def upload_temporary_mesh(request):
     try:
         ensure_storage_capacity(request.user, size)
         data = uploaded.read(input_model_budget() + 1)
-        inspect_stl(data)
+        if len(data) != size:
+            raise ValueError("STL upload size changed during validation.")
+        validate_stl(data)
+        checksum = hashlib.sha256(data).hexdigest()
+        del data
+        uploaded.seek(0)
     except StorageQuotaExceeded:
         return _error("Insufficient private storage for a temporary slicing input.", 413)
     except (MeshInspectionError, ValueError) as exc:
         return _error(str(exc))
     asset = FileAsset(
         owner=request.user, category="mesh", name=filename,
-        sha256=hashlib.sha256(data).hexdigest(),
+        sha256=checksum,
         metadata={
             "extension": ".stl", "original_name": filename,
-            "size_bytes": len(data), "slicer_temporary": True,
+            "size_bytes": size, "slicer_temporary": True,
             "uploaded_from": "slicer",
         },
     )
     try:
-        asset.file.save(filename, ContentFile(data), save=False)
+        asset.file.save(filename, uploaded, save=False)
         asset.full_clean()
         asset.save()
     except (ValidationError, OSError, ValueError) as exc:
@@ -841,10 +855,89 @@ def _cleanup_temporary_job_sources(job):
     return None
 
 
+def _external_project_import(request, uploaded, stream, archive):
+    from .slicer_external_3mf import inspect_external_3mf
+
+    token = request.POST.get("external_import_token")
+    checksum = hashlib.sha256(stream.getbuffer()).hexdigest()
+    identity = {"user": str(request.user.pk), "sha256": checksum}
+    salt = "slicer-external-3mf-import-v1"
+    if token:
+        try:
+            if len(token) > 512 or signing.loads(token, salt=salt, max_age=1200) != identity:
+                raise signing.BadSignature
+        except signing.BadSignature:
+            return _error("The project review has expired or changed. Open the 3MF again.", 409)
+    # ElementTree, vertices and working STL copies are more memory-intensive
+    # than a compressed upload. Bound selected expansion independently.
+    xml_budget = memory_budget(reserve_bytes=128 * 1024 * 1024, expansion_factor=32)
+    xml_budget = min(32 * 1024 * 1024, xml_budget if xml_budget is not None else 12 * 1024 * 1024)
+    report, meshes, total_bytes = inspect_external_3mf(
+        archive, str(uploaded.name)[:-4], source_budget=source_input_budget(upper_cap=input_model_budget()),
+        xml_budget=xml_budget, materialise=bool(token),
+    )
+    if not token:
+        response = JsonResponse({"external_project": report, "external_import_token": signing.dumps(identity, salt=salt)})
+        response["Cache-Control"] = "private, no-store"
+        return response
+
+    created = {}
+    try:
+        with transaction.atomic():
+            ensure_storage_capacity(request.user, total_bytes)
+            for digest, (label, raw) in meshes.items():
+                name = label + ".stl"
+                asset = FileAsset(owner=request.user, category="mesh", name=name, sha256=digest,
+                                  metadata={"extension": ".stl", "original_name": name,
+                                            "size_bytes": len(raw), "slicer_temporary": True,
+                                            "uploaded_from": "slicer-external-project"})
+                created[digest] = asset
+                asset.file.save(name, ContentFile(raw), save=False)
+                asset.full_clean()
+                asset.save()
+            plates = []
+            assemblies = {}
+            for plate in report["plates"]:
+                rows = []
+                for model in plate["objects"]:
+                    row = {
+                        "instance_id": str(uuid.uuid4()),
+                        "asset_id": str(created[model["source"]].pk),
+                        "x_mm": model["x_mm"], "y_mm": model["y_mm"], "z_mm": model["z_mm"],
+                        "rotation_deg": 0, "scale_percent": 100,
+                        "color": model["colour"] or "#58b5e4",
+                    }
+                    model["instance_id"] = row["instance_id"]
+                    if model["colour"]:
+                        row["display_color_override"] = model["colour"]
+                    if "colour_paint" in model:
+                        row["colour_paint"] = model.pop("colour_paint")
+                    group = model["assembly"]
+                    if group is not None:
+                        row["assembly_id"] = assemblies.setdefault(group, "assembly:" + uuid.uuid4().hex)
+                    rows.append(row)
+                checked = _draft_plate_settings(request.user, created[plate["objects"][0]["source"]],
+                                                {"plate_label": plate["name"], "plate_objects": rows})
+                plates.append({"id": plate["id"], "name": plate["name"],
+                               "objects": checked["plate_objects"], "volumes": []})
+    except Exception:
+        # Database rows roll back; storage backends don't share that transaction.
+        for asset in created.values():
+            if asset.file and getattr(asset.file, "_committed", False):
+                asset.file.delete(save=False)
+        raise
+    files = [{"id": str(asset.pk), "name": asset.name, "filename": asset.name,
+              "category": "mesh", "url": asset.file.url} for asset in created.values()]
+    response = JsonResponse({"plates": plates, "active_plate_id": plates[0]["id"], "files": files,
+                             "external_project": report}, status=201)
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
 @login_required
 @require_http_methods(["POST"])
 def import_project_3mf(request):
-    """Restore an exported MakerVault 3MF into owner-private temporary STLs."""
+    """Restore a MakerVault export or review and import an external 3MF."""
     from .slicer_cura_project import portable_colours, project_bed_size, project_recipe
 
     if not request.user.has_perm("core.add_fileasset"):
@@ -863,16 +956,10 @@ def import_project_3mf(request):
                     > max(project_archive_budget(), input_model_budget()) * 4 or
                     any(info.flag_bits & 1 for info in infos)):
                 raise ValueError("Project archive exceeds safe limits.")
-            # Foreign slicer 3MF projects have printable geometry but no
-            # MakerVault manifest. Return a specific code for the existing
-            # geometry-only importer, never trust vendor printer settings.
             if "Metadata/makervault-project.json" not in archive.namelist():
-                if "3D/3dmodel.model" not in archive.namelist():
-                    raise ValueError("No supported 3MF printable model was found.")
-                return JsonResponse({
-                    "error": "This 3MF is an external slicer project. Its geometry can be opened, but native project settings cannot be restored.",
-                    "code": "external_3mf_project",
-                }, status=422)
+                return _external_project_import(request, uploaded, stream, archive)
+            if request.POST.get("external_import_token"):
+                return _error("Choose the same external 3MF that was reviewed.", 409)
             manifest_info = archive.getinfo("Metadata/makervault-project.json")
             if manifest_info.file_size > 131072:
                 raise ValueError("Project metadata is too large.")
@@ -1053,7 +1140,7 @@ def import_project_3mf(request):
                 asset.delete()
             raise
     except (ValueError, TypeError, KeyError, zipfile.BadZipFile, UnicodeError,
-            OSError, MeshInspectionError, ValidationError) as exc:
+            OSError, MeshInspectionError, ValidationError, zlib.error, NotImplementedError) as exc:
         return _error("Could not restore project: " + str(exc), 422)
     except StorageQuotaExceeded:
         return _error("Not enough private storage to import this project.", 413)
@@ -1344,22 +1431,64 @@ def engines(request):
     worker_status = diagnostic.get("status", "ready" if installed else "not_ready")
     if not os.environ.get("MAKERVAULT_SLICER_WORKER_URL"):
         worker_status = "not_configured"
+    metadata = {
+        "worker_configured": bool(installed),
+        "worker_status": worker_status,
+        "can_verify_profiles": request.user.is_superuser,
+        # Deployment intent is distinct from a healthy, approved engine.
+        # Never infer an installed container merely because code is present.
+        "deployment_enabled": bool(os.environ.get("MAKERVAULT_SLICER_WORKER_URL")),
+        "preview_enabled": request.user.is_superuser,
+    }
+
+    # The shell only needs verified readiness, not version-specific installer
+    # inventory or native capability records. Workbench keeps the full view.
+    if request.GET.get("summary") == "1":
+        return JsonResponse(metadata)
+    def cura_details():
+        from .slicer_cura_catalogue_api import cura_runtime_inventory
+        from .slicer_engine_installer_client import EngineInstallerUnavailable
+        try:
+            candidates, selected = cura_runtime_inventory()
+        except (EngineInstallerUnavailable, ValueError, TypeError, KeyError):
+            return {"cura_inventory_unavailable": True}
+        # This is staged readiness, not admission to the generic worker
+        # executor or a guarantee for a profile combination.
+        return {
+            "cura_installed_versions": [item["version"] for item in candidates
+                                        if item["status"] == "baseline_qualified"],
+            "cura_selected_version": selected,
+        }
+
+    def anycubic_details():
+        from .slicer_engine_installer_client import installer_request, EngineInstallerUnavailable
+        try:
+            return installer_request("GET", "/status")
+        except (EngineInstallerUnavailable, ValueError, TypeError, OSError):
+            return {}
+
     rows = engine_catalogue()
+    keys = {row["key"] for row in rows}
+    check_cura = ("cura" in keys and request.user.has_perm("core.add_fileasset")
+                  and cura_workbench_enabled())
+    check_anycubic = "anycubicslicernext" in keys and "anycubicslicernext" in installed
+    if check_cura and check_anycubic:
+        from concurrent.futures import ThreadPoolExecutor
+        # Independent read-only installer operations with separate bounded
+        # HTTP sessions. No Django request, database or permission work runs
+        # on the extra thread.
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            cura_task = executor.submit(cura_details)
+            review_status = anycubic_details()
+            cura = cura_task.result()
+    else:
+        cura = cura_details() if check_cura else {}
+        review_status = anycubic_details() if check_anycubic else {}
+
     for row in rows:
         key = row["key"]
-        if key == "cura" and request.user.has_perm("core.add_fileasset") and cura_workbench_enabled():
-            from .slicer_cura_catalogue_api import cura_runtime_inventory
-            from .slicer_engine_installer_client import EngineInstallerUnavailable
-            try:
-                candidates, selected = cura_runtime_inventory()
-            except (EngineInstallerUnavailable, ValueError, TypeError, KeyError):
-                row["cura_inventory_unavailable"] = True
-            else:
-                # This is staged readiness, not admission to the generic
-                # worker executor or a guarantee for a profile combination.
-                row["cura_installed_versions"] = [item["version"] for item in candidates
-                                                   if item["status"] == "baseline_qualified"]
-                row["cura_selected_version"] = selected
+        if key == "cura":
+            row.update(cura)
         # Advertise capability records for the *actual installed version*.
         # Previously this only populated Orca 2.4/2.5, so Creality 7.3
         # painting remained greyed out even though native_capabilities()
@@ -1389,13 +1518,6 @@ def engines(request):
                 anycubic_independent_support_qualified,
                 anycubic_tower_flush_qualified,
             )
-            from .slicer_engine_installer_client import (
-                installer_request, EngineInstallerUnavailable,
-            )
-            try:
-                review_status = installer_request("GET", "/status")
-            except (EngineInstallerUnavailable, ValueError, TypeError, OSError):
-                review_status = {}
             active_version = installed[key]["version"]
             reviewed_anycubic = anycubic_native_3mf_qualified(
                 active_version, status=review_status)
@@ -1433,16 +1555,7 @@ def engines(request):
                     version == installed.get(key, {}).get("version") else None))
                for version in sorted(versions)},
         }
-    return JsonResponse({
-        "engines": rows,
-        "worker_configured": bool(installed),
-        "worker_status": worker_status,
-        "can_verify_profiles": request.user.is_superuser,
-        # Deployment intent is distinct from a healthy, approved engine.
-        # Never infer an installed container merely because code is present.
-        "deployment_enabled": bool(os.environ.get("MAKERVAULT_SLICER_WORKER_URL")),
-        "preview_enabled": request.user.is_superuser,
-    })
+    return JsonResponse({"engines": rows, **metadata})
 
 
 @login_required
@@ -1550,14 +1663,50 @@ def paint_asset_detail(request, asset_id):
     return JsonResponse({"paint": paint})
 
 
+def _job_progress(request):
+    from .slicer_progress import IN_WORKER, NATIVE_PROGRESS_ENGINES, describe_phase
+    from .slicer_worker_client import read_native_progress
+
+    # Bounded owner-scoped projection; keep heavy settings, asset joins and
+    # engine verification on the initial/full listing only.
+    values = request.GET.getlist("progress_ids")
+    if len(values) != 1 or len(values[0]) > 3699:
+        return _error("Provide up to 100 slice job IDs.")
+    submitted = values[0].split(",")
+    if len(submitted) > 100:
+        return _error("Provide up to 100 slice job IDs.")
+    try:
+        ids = {_uuid(pk) for pk in submitted}
+    except (ValueError, TypeError, AttributeError):
+        return _error("Invalid slice job ID.")
+    rows = list(SliceJob.objects.filter(owner=request.user, pk__in=ids).only(
+        "id", "status", "message", "progress", "updated_at", "engine").order_by())
+    # The isolated worker has one execution slot. Query only the oldest
+    # eligible job currently waiting on it, never a client-supplied target.
+    candidate = min((row for row in rows if row.status == "running" and row.message == IN_WORKER
+                     and row.engine in NATIVE_PROGRESS_ENGINES),
+                    key=lambda row: row.updated_at, default=None)
+    native = read_native_progress(candidate.pk) if candidate else None
+    response = JsonResponse({"jobs": [{
+        "id": str(row.pk), "status": row.status, "message": row.message,
+        "progress": row.progress, "updated_at": row.updated_at.isoformat(),
+        "progress_phase": describe_phase(row),
+        "native_progress": native if row is candidate else None,
+    } for row in rows]})
+    response["Cache-Control"] = "no-store"
+    return response
+
+
 @login_required
 @require_http_methods(["GET", "POST"])
 def jobs(request):
     if request.method == "GET":
+        if "progress_ids" in request.GET:
+            return _job_progress(request)
         installed = verified_installation()
         saved_jobs = list(_rows(request.user)[:100])
         # Avoid an owner lookup and an asset query for every saved job on
-        # initial load and on the five-second active-job poll.
+        # initial load and when reloading complete history.
         all_source_ids = set().union(*(_job_source_ids(job) for job in saved_jobs)) if saved_jobs else set()
         temporary_assets = {
             str(asset.pk): asset
@@ -1569,13 +1718,15 @@ def jobs(request):
         # Cache each receipt check only for this response, never across
         # installation, removal or a later request.
         cura_availability = {}
-        return JsonResponse({
+        response = JsonResponse({
             "jobs": [serialise(job, installed, temp_assets=temporary_assets,
                                list_view=True, cura_availability=cura_availability) for job in saved_jobs],
             "worker_configured": bool(installed),
             "can_cancel": request.user.has_perm("core.change_slicejob"),
             "can_delete": request.user.has_perm("core.delete_slicejob"),
         })
+        response["Cache-Control"] = "private, no-store"
+        return response
     if not request.user.has_perm("core.add_fileasset"):
         return _error("You do not have permission to prepare slicing jobs.", 403)
     try:
@@ -2371,7 +2522,7 @@ def delete_profile(request, profile_id):
         # stale history with this exact message. It is no longer retryable:
         # no native preset needs to remain registered merely for that record.
         archived_slice = (Q(status="completed") |
-                          Q(status="stale", message="Private unsaved G-code removed; slice history retained."))
+                          Q(status="stale", message=REMOVED_GCODE_HISTORY_MESSAGE))
         if linked.exclude(archived_slice).exists():
             return _error(
                 "This profile is still required by an unsliced, active or retryable "
@@ -2499,6 +2650,29 @@ def profile_plate(request, profile_id):
             )
         except (SnapmakerMappingError, SlicerProfileError, ValueError, OSError):
             geometry["native_tool_topology"] = {"status": "unavailable"}
+    if profile.engine == "elegooslicer":
+        from .slicer_elegoo_adapter import native_canvas_topology
+        from .slicer_elegoo_official_profiles import unavailable_elegoo_machine_reason
+        geometry["native_tool_topology"] = {
+            "status": "unavailable",
+            "reason": "The selected Elegoo printer preset has no verified CANVAS material route.",
+        }
+        if profile.engine_version == "1.5.3.5":
+            try:
+                native = resolved_native_profile(profile)
+                machine = json.loads(native)
+                name = machine.get("name")
+                reason = unavailable_elegoo_machine_reason(name, profile.engine_version)
+                if reason and machine.get("retraction_distances_when_cut") in ("30", ["30"]):
+                    geometry["native_tool_topology"].update(
+                        reason=reason, native_runtime_unavailable=True)
+                elif name == "Elegoo Centauri Carbon 2 0.4 nozzle":
+                    geometry["native_tool_topology"] = {
+                        "topology": native_canvas_topology(native),
+                        "qualified_plain_canvas_plate": True,
+                    }
+            except (SlicerProfileError, ValueError, OSError, TypeError, AttributeError):
+                pass
     if official_artwork_source(profile):
         geometry["artwork_url"] = reverse(
             "api-slicer-profile-artwork", kwargs={"profile_id": profile.pk}

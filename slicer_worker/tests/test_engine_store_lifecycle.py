@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
 from slicer_worker.engine_store_admin import _manifest, _write
 from slicer_worker.engine_store_lifecycle import (
@@ -43,6 +44,65 @@ class EngineLifecycleTests(TestCase):
         self.assertEqual([x["version"] for x in versions["crealityprint"]], ["7.3.1"])
         self.assertTrue(next(x for x in versions["orcaslicer"] if x["version"] == "2.5.0")["active"])
 
+    def test_status_inventory_reads_selections_once_per_poll_and_keeps_legacy_versions(self):
+        # Legacy versions may have no identity file and fall back to the
+        # active or previous selection; neither source should be cached.
+        active_path = self.store / "active.json"
+        previous_path = self.store / "previous.json"
+        old = json.loads((Path(self.orca_old["binary"]).parent / IDENTITY).read_text())
+        (Path(self.orca_old["binary"]).parent / IDENTITY).unlink()
+        (Path(self.creality["binary"]).parent / IDENTITY).unlink()
+        previous_path.write_text(json.dumps({"schema_version": 1, "engines": {
+            "orcaslicer": {key: value for key, value in old.items() if key != "engine"},
+        }}))
+        reads = []
+        read_text = Path.read_text
+
+        def count_reads(path, *args, **kwargs):
+            if path in {active_path, previous_path}:
+                reads.append(path)
+            return read_text(path, *args, **kwargs)
+
+        with patch.object(Path, "read_text", count_reads):
+            versions = installed_versions(self.store)
+        self.assertEqual(reads, [active_path, previous_path])
+        self.assertEqual([(row["version"], row["active"]) for row in versions["orcaslicer"]],
+                         [("2.5.0", True), ("2.4.2", False)])
+        self.assertTrue(versions["crealityprint"][0]["active"])
+        previous_path.unlink()
+        self.assertEqual([row["version"] for row in installed_versions(self.store)["orcaslicer"]],
+                         ["2.5.0"])
+
+    def test_status_inventory_tolerates_rollback_snapshot_removed_during_read(self):
+        snapshot = self.store / "previous.json"
+        snapshot.write_text(json.dumps(_manifest(self.store)))
+        read_text = Path.read_text
+
+        def concurrently_removed(path, *args, **kwargs):
+            if path == snapshot:
+                path.unlink()
+            return read_text(path, *args, **kwargs)
+
+        with patch.object(Path, "read_text", concurrently_removed):
+            versions = installed_versions(self.store)
+        self.assertFalse(snapshot.exists())
+        self.assertTrue(any(row["active"] for row in versions["orcaslicer"]))
+        self.assertTrue(versions["crealityprint"][0]["active"])
+
+    def test_status_inventory_tolerates_engine_root_removed_during_iteration(self):
+        root = self.store / "versions" / "orcaslicer"
+        iterdir = Path.iterdir
+
+        def concurrently_removed(path):
+            if path == root:
+                raise FileNotFoundError(path)
+            return iterdir(path)
+
+        with patch.object(Path, "iterdir", concurrently_removed):
+            versions = installed_versions(self.store)
+        self.assertEqual(versions["orcaslicer"], [])
+        self.assertTrue(versions["crealityprint"][0]["active"])
+
     def test_downgrade_and_reupgrade_only_change_selected_engine(self):
         activate_installed(self.store, "orcaslicer", "2.4.2")
         active = _manifest(self.store)["engines"]
@@ -70,6 +130,19 @@ class EngineLifecycleTests(TestCase):
         self.assertEqual(active["orcaslicer"], self.orca_current)
         self.assertEqual(active["crealityprint"], self.creality)
         self.assertTrue(Path(new["binary"]).exists())
+
+    def test_orca_254_activation_and_253_rollback_keep_both_versions(self):
+        previous = self.make_engine("orcaslicer", "2.5.3")
+        activate_installed(self.store, "orcaslicer", "2.5.3")
+        candidate = self.make_engine("orcaslicer", "2.5.4")
+        self.assertEqual(_manifest(self.store)["engines"]["orcaslicer"], previous)
+        activate_installed(self.store, "orcaslicer", "2.5.4")
+        self.assertEqual(_manifest(self.store)["engines"]["orcaslicer"], candidate)
+        activate_installed(self.store, "orcaslicer", "2.5.3")
+        active = _manifest(self.store)["engines"]
+        self.assertEqual(active["orcaslicer"], previous)
+        self.assertEqual(active["crealityprint"], self.creality)
+        self.assertTrue(Path(candidate["binary"]).is_file())
 
     def test_orca_253_tamper_cannot_replace_active_250(self):
         new = self.make_engine("orcaslicer", "2.5.3")

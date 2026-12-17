@@ -23,7 +23,9 @@ from .three_mf_validation import validate_worker_3mf
 from .headless_env import slicing_environment
 from .orca_runner import NETWORK_KEYS, SCRIPT_KEYS
 from .creality_material_cli import (CrealityMaterialRouteError, native_stl_material_arguments)
-from .creality_project_validation import validate_creality_project
+from .creality_project_validation import (
+    EXPANDED_CONTRACT, EXPANDED_PALETTES, is_expanded_creality_version, validate_creality_project,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -60,20 +62,19 @@ def _cli_failure_reason(output):
 
 
 
-def _cli_validation_category(output):
-    """Allowlisted topic only, extracted from Creality's validation error.
-
-    The native CLI writes 'got error when validate: <detail>'. Never return
-    that detail itself: it may include machine scripts or arbitrary paths.
-    """
+def _native_validation_detail(output):
+    """Read only a bounded validation detail; never send it to a client."""
     text = output.decode("utf-8", errors="replace").lower()
     markers = ("got error when validate:", "validation failed:")
     details = [line.split(marker, 1)[1].strip()
                for line in text.splitlines()[-400:]
                for marker in markers if marker in line]
-    if not details:
-        return None
-    detail = details[-1][:1024]
+    return details[-1][:1024] if details else ""
+
+
+def _cli_validation_category(output):
+    """Return an allowlisted topic, never raw diagnostic text."""
+    detail = _native_validation_detail(output)
     categories = (
         (("wipe tower", "prime tower", "purge tower"), "prime-tower"),
         (("layer height", "first layer height"), "layer-height"),
@@ -132,6 +133,31 @@ def _check_native_json(path):
                         encoding="utf-8")
 
 
+def _require_reviewed_expanded_runtime(binary, version):
+    """Tie the expanded contract to a reviewed launcher/native ELF pair."""
+    from backend.core.slicer_creality_qualification import reviewed_creality_assets
+    from .engine_registry import _hash_binary
+
+    def digest(path):
+        info = path.stat()
+        if not path.is_file() or path.is_symlink() or not 0 < info.st_size <= 512 * 1024 * 1024:
+            raise ValueError("Unverified Creality runtime path.")
+        return _hash_binary(str(path), info.st_size, info.st_mtime_ns, info.st_ino)
+
+    try:
+        parent = binary.parent.resolve(strict=True)
+        elf = parent / "bin" / "CrealityPrint"
+        if elf.parent.is_symlink() or not elf.resolve(strict=True).is_relative_to(parent):
+            raise ValueError("Unverified Creality runtime path.")
+        identity = digest(parent / binary.name), digest(elf)
+        if any(identity == (asset.launcher_sha256, asset.native_sha256)
+               for asset in reviewed_creality_assets(version)):
+            return
+    except (OSError, ValueError, RuntimeError):
+        pass
+    raise WorkerError("Expanded Creality slicing requires a reviewed official engine build.")
+
+
 def creality_command(binary: Path, workdir: Path):
     """Construct fixed arguments without accepting arbitrary client options."""
     if binary.is_symlink() or not binary.is_file() or not os.access(binary, os.X_OK):
@@ -145,7 +171,15 @@ def creality_command(binary: Path, workdir: Path):
     if project_marker.is_symlink() or (native_project and not project_marker.is_file()):
         raise WorkerError("Invalid Creality native project marker.")
     project_mode = project_marker.read_text() if native_project else None
-    if project_mode not in (None, "v1", "plain-v1") or (native_project and not is_project):
+    expanded, expanded_version = None, None
+    parts = project_mode.split(":") if project_mode else []
+    if len(parts) == 3 and parts[0] == EXPANDED_CONTRACT:
+        _, count, version = parts
+        counts = {str(value): value for value in EXPANDED_PALETTES}
+        if count in counts and is_expanded_creality_version(version):
+            expanded, expanded_version = counts[count], version
+    if (project_mode not in (None, "v1", "plain-v1") and not expanded
+            or native_project and not is_project):
         raise WorkerError("Invalid Creality native project marker.")
     native_modifiers = (workdir / "native-modifier-project.marker").exists()
     if placed.is_symlink() or (placed.exists() and
@@ -160,8 +194,11 @@ def creality_command(binary: Path, workdir: Path):
         from .creality_modifier_validation import validate_creality_modifier_project
         validate_creality_modifier_project(model.read_bytes())
     elif is_project and native_project:
-        validate_creality_project(model.read_bytes(),
-                                  native_tool_count=1 if project_mode == "plain-v1" else 2)
+        if expanded:
+            _require_reviewed_expanded_runtime(binary, expanded_version)
+        validate_creality_project(
+            model.read_bytes(), native_tool_count=expanded or (1 if project_mode == "plain-v1" else 2),
+            expected_version=expanded_version, expanded=bool(expanded))
     elif is_project:
         validate_worker_3mf(model.read_bytes())
     else:
@@ -291,6 +328,10 @@ def run_creality(binary: Path, workdir: Path, *, timeout_seconds: int = DEFAULT_
                     category = _cli_validation_category(output)
                     if category is not None:
                         error.cli_validation_category = category
+                    if (category == "prime-tower" and
+                            "prime tower extends outside the printable area"
+                            in _native_validation_detail(output)):
+                        error.cli_prime_tower_outside = True
                 raise error
         if outdir.is_symlink() or not outdir.is_dir():
             raise WorkerError("Creality Print produced no safe output directory.")

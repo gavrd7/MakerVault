@@ -26,7 +26,7 @@ test("single Slice action chooses offline multi-colour automatically", () => {
   assert.match(workbench, /function plateNeedsMultiMaterial\(objects\)/);
   assert.match(workbench, /offlineMultiMaterial \? \{multi_material_test:true\}/);
   assert.match(workbench, /Any printer upload or start still requires a supported connection and separate confirmation/);
-  assert.match(workspace, /onClick=\{onSlice\}>Slice</);
+  assert.match(workspace, /onSlice\?\.\(\); \}\}>Slice</);
   assert.doesNotMatch(workspace, /Slice multi-colour \(test\)/);
 });
 
@@ -46,4 +46,17 @@ test("profiled loaded bays are not mistaken for an assigned model base", () => {
   assert.match(workspace, /\["candidate", "verified"\]\.includes\(profile\.status\)/);
   assert.match(workspace, /The server derives the main filament profile/);
   assert.doesNotMatch(workspace, /baseProfileMismatch/);
+});
+
+test("plate placement feedback does not claim engine readiness", () => {
+  const editor = read("SlicerPlateEditor.jsx");
+  assert.match(editor, /No model placement conflicts detected/);
+  assert.doesNotMatch(editor, /Plate ready to save as a draft or slice/);
+});
+
+test("Elegoo explains the part and slot counts using the same gate as slicing", () => {
+  assert.match(workspace, /const elegooCanvasSlotCountSupported = \(\s*\[2, 4\]\.includes\(requiredMultiSlots\.length\) &&\s*objects\.length === requiredMultiSlots\.length/);
+  assert.match(workspace, /objects\.length === 4 && requiredMultiSlots\.length === 3/);
+  assert.match(workspace, /nativeMultiMaterialBaseReady && elegooCanvasSlotCountSupported/);
+  assert.match(workspace, /!elegooCanvasSlotCountSupported\s*\? `This plate has \$\{objects\.length\} parts and uses \$\{requiredMultiSlots\.length\} distinct filament slots/);
 });

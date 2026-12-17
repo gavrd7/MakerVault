@@ -71,6 +71,59 @@ class EngineManagementAPITests(TestCase):
         self.assertFalse(SlicerEngineOperation.objects.exists())
 
     @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
+    def test_status_poll_never_fetches_releases_or_resolves_profiles(self):
+        self.client.force_login(self.user)
+        record = SlicerEngineOperation.objects.create(
+            requested_by=self.user, engine="prusaslicer", version="all",
+            action="uninstall", release_sha256="0" * 64)
+        operation = {"id": str(record.pk), "engine": "prusaslicer", "version": "all",
+                     "status": "verifying", "progress": 30, "message": "Removing"}
+        inventory = {"orcaslicer": [{"version": "2.5.4", "active": True}]}
+
+        def installer(method, path, payload=None):
+            if (method, path) == ("GET", "/status"):
+                return {"operations": [operation], "installed_versions": inventory}
+            if (method, path) == ("POST", "/cura-profiles"):
+                return {"engine": "cura", "status": "preview_only", "versions": []}
+            raise AssertionError(f"Unexpected request in status poll: {path}")
+
+        with (patch("core.slicer_engine_management_api.installer_request", side_effect=installer),
+              patch("core.slicer_engine_management_api.resolve_official_release",
+                    side_effect=AssertionError("Status must not resolve releases"))):
+            first = self.client.get(self.endpoint + "?view=status").json()
+            self.assertEqual(first["installed_versions"], inventory)
+            self.assertNotIn("approved_releases", first)
+            self.assertEqual(first["operations"][0]["status"], "verifying")
+            record.refresh_from_db()
+            unchanged_since = record.updated_at
+            self.client.get(self.endpoint + "?view=status")
+            record.refresh_from_db()
+            self.assertEqual(record.updated_at, unchanged_since)
+            # An older response from a parallel poll cannot send progress backwards.
+            operation.update(status="queued", progress=0)
+            self.client.get(self.endpoint + "?view=status")
+            record.refresh_from_db()
+            self.assertEqual(record.updated_at, unchanged_since)
+            operation.update(status="completed", progress=100)
+            self.assertEqual(self.client.get(self.endpoint + "?view=status").json()
+                             ["operations"][0]["status"], "completed")
+
+    @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
+    def test_release_view_filters_unapproved_packages_without_status_probe(self):
+        self.client.force_login(self.user)
+        good = {"engine": "orcaslicer", "version": "2.5.4"}
+        bad = {"engine": "prusaslicer", "version": "2.9.8"}
+        with (patch("core.slicer_engine_management_api.installer_request",
+                    return_value={"status": "refreshing", "releases": [good, bad]}) as installer,
+              patch("core.slicer_engine_management_api._release_has_profile_source",
+                    side_effect=lambda row: row == good)):
+            result = self.client.get(self.endpoint + "?view=releases").json()
+        installer.assert_called_once_with("GET", "/catalog")
+        self.assertEqual(result["approved_releases"], [good])
+        self.assertEqual(result["catalogue_status"], "refreshing")
+        self.assertNotIn("operations", result)
+
+    @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
     def test_signed_in_user_can_queue_official_install_and_competing_blocked(self):
         import uuid
         operation_id = str(uuid.uuid4())
@@ -79,6 +132,8 @@ class EngineManagementAPITests(TestCase):
                    "architecture": "linux/amd64", "notes": "Creality Print",
                    "asset_size": 191511032}
         def installer(method, path, payload=None):
+            if (method, path, payload) == ("POST", "/cura-profiles", {"engine": "cura", "action": "versions"}):
+                return {"engine": "cura", "status": "preview_only", "versions": []}
             if path == "/catalog":
                 return {"releases": [release]}
             if path == "/status":
@@ -158,6 +213,8 @@ class EngineManagementAPITests(TestCase):
     def test_installed_versions_are_visible_without_new_release_catalogue(self):
         self.client.force_login(self.user)
         def installer(method, path, payload=None):
+            if (method, path, payload) == ("POST", "/cura-profiles", {"engine": "cura", "action": "versions"}):
+                return {"engine": "cura", "status": "preview_only", "versions": []}
             if path == "/status":
                 return {"operations": [], "installed_versions": {
                     "orcaslicer": [
@@ -251,6 +308,8 @@ class EngineManagementAPITests(TestCase):
         operation_id = str(uuid.uuid4())
 
         def installer(method, path, payload=None):
+            if (method, path, payload) == ("POST", "/cura-profiles", {"engine": "cura", "action": "versions"}):
+                return {"engine": "cura", "status": "preview_only", "versions": []}
             if path == "/status":
                 return {"operations": []}
             if path == "/catalog":
@@ -319,7 +378,7 @@ class EngineManagementAPITests(TestCase):
 
     @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
     @patch("core.slicer_engine_management_api.installer_request")
-    def test_cura_signed_preview_is_admin_only_and_never_an_active_engine(self, installer):
+    def test_cura_signed_preview_respects_management_policy_and_never_becomes_an_active_engine(self, installer):
         import uuid
         op_id = str(uuid.uuid4())
         selected = {"version": "5.14.0", "candidate_only": True, "source_receipt_sha256": "b" * 64}
@@ -349,23 +408,43 @@ class EngineManagementAPITests(TestCase):
         def post(**overrides):
             return self.client.post(self.endpoint, data={**data, **overrides},
                                     content_type="application/json")
+        from core.models import SlicerEngineAccessSettings
+        policy = SlicerEngineAccessSettings.current()
+        self.assertFalse(policy.restrict_engine_management_to_admins)
         self.client.force_login(self.user)
+        self.assertTrue(self.client.get(self.endpoint).json()["cura_preview_install_available"])
+        policy.restrict_engine_management_to_admins = True
+        policy.save()
         self.assertFalse(self.client.get(self.endpoint).json()["cura_preview_install_available"])
         self.assertEqual(post().status_code, 403)
         self.assertEqual(post(action="activate").status_code, 403)
         self.client.force_login(self.admin)
+        self.assertTrue(self.client.get(self.endpoint).json()["cura_preview_install_available"])
+        policy.restrict_engine_management_to_admins = False
+        policy.save()
+        self.client.force_login(self.user)
         listing = self.client.get(self.endpoint).json()
         self.assertTrue(listing["cura_preview_install_available"])
         self.assertEqual(listing["cura_preview_selected_version"], "5.14.0")
-        def stale_selection(method, path, payload=None):
-            result = respond(method, path, payload)
-            if payload == {"engine": "cura", "action": "preview-selection"}:
-                return {**result, "selection": {**selected, "source_receipt_sha256": "c" * 64}}
-            return result
-        installer.side_effect = stale_selection
-        stale = self.client.get(self.endpoint).json()
-        self.assertIsNone(stale["cura_preview_selected_version"])
-        self.assertEqual(stale["cura_preview_versions"][0]["version"], "5.14.0")
+        def combined_response(candidate):
+            def respond_with_selection(method, path, payload=None):
+                if payload == {"engine": "cura", "action": "preview-selection"}:
+                    raise AssertionError("Combined inventory must not fetch selection twice")
+                result = respond(method, path, payload)
+                if payload == {"engine": "cura", "action": "versions"}:
+                    return {**result, "selection": candidate}
+                return result
+            return respond_with_selection
+
+        for candidate, expected in (
+            (selected, "5.14.0"),
+            (None, None),
+            ({**selected, "source_receipt_sha256": "c" * 64}, None),
+        ):
+            installer.side_effect = combined_response(candidate)
+            snapshot = self.client.get(self.endpoint + "?view=status").json()
+            self.assertEqual(snapshot["cura_preview_selected_version"], expected)
+            self.assertEqual(snapshot["cura_preview_versions"][0]["version"], "5.14.0")
         installer.side_effect = respond
 
         self.assertFalse(listing["installation_available"])
@@ -390,7 +469,11 @@ class EngineManagementAPITests(TestCase):
 
     @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
     @patch("core.slicer_engine_management_api.installer_request")
-    def test_cura_preview_catalogue_is_only_read_on_explicit_admin_request(self, installer):
+    def test_cura_preview_catalogue_is_only_read_on_explicit_authorised_request(self, installer):
+        from core.models import SlicerEngineAccessSettings
+        policy = SlicerEngineAccessSettings.current()
+        policy.restrict_engine_management_to_admins = True
+        policy.save()
         endpoint = self.endpoint + "?catalogue=cura-preview"
         self.client.force_login(self.user)
         self.assertEqual(self.client.get(endpoint).status_code, 403)

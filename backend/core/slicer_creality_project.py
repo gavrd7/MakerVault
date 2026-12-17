@@ -20,20 +20,24 @@ from .slicer_resource_budget import project_archive_budget
 _MAX_PROJECT = 32 * 1024 * 1024  # legacy compatibility only
 
 
-def build_creality_positioned_plate(source_models, *, bed_width, bed_depth, tool_ids, colour_tool_maps=None):
+def build_creality_positioned_plate(source_models, *, bed_width, bed_depth, tool_ids, colour_tool_maps=None, expanded=False):
     """Return core 3MF with baked positions and per-object logical filament IDs.
 
     Input tools are zero-based, checked against the assigned palette. This is
     an intermediate geometry package, NOT a self-contained Creality project.
     Never send it to Creality's CLI before embedding verified native presets.
     """
-    if (not isinstance(source_models, (list, tuple)) or
-            not 1 <= len(source_models) <= 12 or
-            not isinstance(tool_ids, (list, tuple)) or
-            len(tool_ids) != len(source_models) or
-            any(type(v) is not int or v not in (0, 1) for v in tool_ids) or
-            (len(source_models) > 1 and set(tool_ids) != {0, 1}) or
-            (len(source_models) == 1 and (colour_tool_maps is None or tool_ids[0] != 0))):
+    if (not isinstance(source_models, (list, tuple)) or not isinstance(tool_ids, (list, tuple))
+            or len(tool_ids) != len(source_models) or any(type(value) is not int for value in tool_ids)):
+        raise SlicerProfileError("Creality positioned plate has invalid assignments.")
+    if expanded:
+        from .slicer_creality_qualification import expanded_creality_tool_mapping
+        if colour_tool_maps is not None or not expanded_creality_tool_mapping(
+                tool_ids, model_count=len(source_models)):
+            raise SlicerProfileError("Expanded Creality parts need complete native tool assignments.")
+    elif (not 1 <= len(source_models) <= 12 or any(value not in (0, 1) for value in tool_ids)
+          or (len(source_models) > 1 and set(tool_ids) != {0, 1})
+          or (len(source_models) == 1 and (colour_tool_maps is None or tool_ids[0] != 0))):
         raise SlicerProfileError("Creality positioned two-material plate has invalid assignments.")
     data = build_plate_3mf(
         list(source_models), bed_width=bed_width, bed_depth=bed_depth,
@@ -242,7 +246,7 @@ def _native_value(value):
     raise SlicerProfileError("Unsupported native project setting value.")
 
 
-def _choose_safe_tower_position(plate, *, bed_width, bed_depth, width):
+def _choose_safe_tower_position(plate, *, bed_width, bed_depth, width, minimum_extent=0):
     """Find an unoccupied conservative square for a native prime tower.
 
     Tower depth may grow during multi-material slicing. This estimates a
@@ -251,7 +255,7 @@ def _choose_safe_tower_position(plate, *, bed_width, bed_depth, width):
     """
     if not isinstance(width, (int, float)) or not math.isfinite(width) or not 5 <= width <= 100:
         raise SlicerProfileError("Unsupported Creality prime tower width.")
-    extent = width + 12  # include brim and conservative spacing
+    extent = max(width + 12, minimum_extent)  # include brim and conservative spacing
     border = 5
     root = None
     with zipfile.ZipFile(io.BytesIO(plate)) as archive:
@@ -307,21 +311,22 @@ def _native_palette_settings(project, filaments, *, palette_slots=4):
 
     The currently verified Creality 7.3.x single-nozzle native project
     format has four logical filament positions even when only two are
-    assigned to models. This is a bounded encoder, not a K2 model allowlist
-    or a universal Creality machine layout. Unused positions are filled from an
+    assigned to models. Wider palettes are encoded only for isolated native
+    evidence fixtures. This is not a universal Creality machine layout. Unused positions are filled from an
     already-resolved and hash-checked native preset, not from any unknown
     CFS spool. They are not assigned to geometry and cannot start prints.
     """
-    if len(filaments) != 2 or palette_slots != 4:
+    if (not 3 <= palette_slots <= 16
+            or len(filaments) != palette_slots and (palette_slots, len(filaments)) != (4, 2)):
         raise SlicerProfileError("Unsupported Creality CFS palette size.")
     names = project.get("filament_settings_id")
-    if not isinstance(names, list) or len(names) != 2:
+    if not isinstance(names, list) or len(names) != len(filaments):
         raise SlicerProfileError("Creality native filament identities are incomplete.")
-    # Keep both active model material indices unchanged. Positions 3 and 4
-    # are neutral placeholders until actual CFS routing can be established.
-    project["filament_settings_id"] = names + [names[0], names[1]]
+    # Two-tool jobs retain neutral placeholders for inactive positions.
+    # Wider research fixtures supply every requested profile explicitly.
+    project["filament_settings_id"] = names * (palette_slots // len(names))
     for key, value in tuple(project.items()):
-        if key in _PER_TOOL_KEYS and isinstance(value, list) and len(value) == 2:
+        if palette_slots == 4 and len(filaments) == 2 and key in _PER_TOOL_KEYS and isinstance(value, list) and len(value) == 2:
             project[key] = [value[0], value[1], value[0], value[1]]
     # Creality Print treats filament_colour.size() as the number of physical
     # filaments in object_used_extruders(). Without this vector, its default
@@ -335,7 +340,7 @@ def _native_palette_settings(project, filaments, *, palette_slots=4):
     colours = project.get("filament_colour")
     if colours is None:
         colour_sources = project.get("default_filament_colour")
-        if not isinstance(colour_sources, list) or len(colour_sources) not in (2, 4):
+        if not isinstance(colour_sources, list) or len(colour_sources) not in ((2, 4) if palette_slots == 4 else (palette_slots,)):
             colour_sources = None
         if colour_sources is None:
             colours = ["#FFFFFF"] * palette_slots
@@ -344,10 +349,10 @@ def _native_palette_settings(project, filaments, *, palette_slots=4):
                        len(value) == 7 and value.startswith("#") and
                        all(ch in "0123456789abcdefABCDEF" for ch in value[1:])
                        else "#FFFFFF" for value in colour_sources]
-            if len(colours) == 2:
+            if len(colours) == 2 and palette_slots == 4:
                 colours *= 2
         project["filament_colour"] = colours
-    elif (not isinstance(colours, list) or len(colours) not in (2, palette_slots)
+    elif (not isinstance(colours, list) or len(colours) not in ((2, 4) if palette_slots == 4 else (palette_slots,))
           or any(not isinstance(value, str) or len(value) != 7 or
                  not value.startswith("#") or
                  any(ch not in "0123456789abcdefABCDEF" for ch in value[1:])
@@ -375,7 +380,7 @@ def _native_palette_settings(project, filaments, *, palette_slots=4):
         elif isinstance(values, list) and isinstance(existing, list) and len(existing) != len(values):
             if len(existing) == 1 and len(values) == palette_slots:
                 project[key] = existing * palette_slots
-            elif len(existing) == 2 and len(values) == palette_slots:
+            elif len(existing) == 2 and palette_slots == len(values) == 4:
                 project[key] = existing * 2
             else:
                 raise SlicerProfileError("Invalid native Creality vector size: " + key)
@@ -390,14 +395,14 @@ def _native_palette_settings(project, filaments, *, palette_slots=4):
     project.setdefault("flush_volumes_vector", ["140"] * (palette_slots * 2))
     matrix = project["flush_volumes_matrix"]
     vector = project["flush_volumes_vector"]
-    if isinstance(matrix, list) and len(matrix) == 4:
+    if palette_slots == 4 and isinstance(matrix, list) and len(matrix) == 4:
         # Expand a source 2x2 matrix by repeating its material-specific
         # transition values for unassigned virtual slots.
         project["flush_volumes_matrix"] = [
             matrix[(source % 2) * 2 + (destination % 2)]
             for source in range(palette_slots)
             for destination in range(palette_slots)]
-    if isinstance(vector, list) and len(vector) == 4:
+    if palette_slots == 4 and isinstance(vector, list) and len(vector) == 4:
         project["flush_volumes_vector"] = vector * 2
     if (not isinstance(project["flush_volumes_matrix"], list) or
             len(project["flush_volumes_matrix"]) != palette_slots ** 2 or
@@ -439,7 +444,7 @@ def _mark_creality_support_overrides(project, keys):
     if not selected or not selected <= _CREALITY_SUPPORT_OVERRIDE_KEYS:
         raise SlicerProfileError("Invalid Creality support override keys.")
     palette = project.get("filament_settings_id")
-    if not isinstance(palette, list) or len(palette) not in (2, 4):
+    if not isinstance(palette, list) or not 2 <= len(palette) <= 16:
         raise SlicerProfileError("Creality support override requires a verified filament palette.")
     width = len(palette) + 2
     value = project.get("different_settings_to_system")
@@ -562,7 +567,7 @@ def _preserve_creality_machine_multicolor_capability(project, machine, *,
             "multicolour purge script; printer-ready slicing is blocked.")
     rows = project.get("different_settings_to_system")
     palette = project.get("filament_settings_id")
-    if (not isinstance(palette, list) or len(palette) != 4
+    if (not isinstance(palette, list) or not 3 <= len(palette) <= 16
             or not isinstance(rows, list) or len(rows) != len(palette) + 2
             or any(not isinstance(row, str) or len(row) > 8192 for row in rows)):
         raise SlicerProfileError("Invalid Creality native printer capability overrides.")
@@ -586,11 +591,12 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
                                     bed_width=260, bed_depth=260,
                                     preserve_native_flush_overrides=True,
                                     require_verified_multicolor_purge=False,
-                                    plain_plate=False, independent_labels=False):
+                                    plain_plate=False, independent_labels=False,
+                                    expanded_material_count=None):
     """Create a self-contained *candidate* Creality project 3MF.
 
-    Deliberately not a verified CLI route. Project settings must first pass
-    Creality's real loader/print result fixture before execution is enabled.
+    An expanded palette additionally requires a qualifying stock machine
+    and bounded feature set. Creating the archive is not job admission.
     """
     if type(preserve_native_flush_overrides) is not bool:
         raise SlicerProfileError("Invalid native Creality flush override preservation mode.")
@@ -601,11 +607,27 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
     if type(plain_plate) is not bool or (plain_plate and any(value is not None for value in
             (prime_tower, tool_colours, flush_settings, tool_bindings, layer_ranges))):
         raise SlicerProfileError("Invalid plain Creality plate options.")
-    if not isinstance(filaments, (list, tuple)) or len(filaments) != (1 if plain_plate else 2):
+    if expanded_material_count is not None and (
+            plain_plate or not independent_labels or flush_settings is not None
+            or layer_ranges is not None):
+        raise SlicerProfileError("Invalid expanded Creality plain-part project options.")
+    expected_count = 1 if plain_plate else expanded_material_count or 2
+    if not isinstance(filaments, (list, tuple)) or len(filaments) != expected_count:
         raise SlicerProfileError("Creality project candidate has an invalid filament count.")
     if not isinstance(version, str) or not version:
         raise SlicerProfileError("Missing Creality project version.")
     machine = _read_native_profile(printer, "machine")
+    if expanded_material_count is not None:
+        from .slicer_creality_expanded import expanded_creality_policy
+        from .slicer_creality_release_gate import CrealityCfsGateError
+        try:
+            policy = expanded_creality_policy(
+                machine, version=version, count=expanded_material_count,
+                width=bed_width, depth=bed_depth)
+        except CrealityCfsGateError as exc:
+            raise SlicerProfileError(str(exc)) from exc
+        if require_verified_multicolor_purge != (policy.purge_protocol == "m8200"):
+            raise SlicerProfileError("Expanded Creality project requested the wrong native purge protocol.")
     print_settings = _read_native_profile(process, "process")
     filament_settings = [_read_native_profile(blob, "filament") for blob in filaments]
     reserved = {"type", "from", "name", "setting_id", "inherits",
@@ -675,7 +697,7 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
     # material display colours, not evidence of a physical CFS route.
     if tool_colours is not None:
         if (not isinstance(tool_colours, (list, tuple))
-                or len(tool_colours) != 2
+                or len(tool_colours) != len(filaments)
                 or any(not isinstance(colour, str) or len(colour) != 7
                        or colour[0] != "#" or
                        any(c not in "0123456789abcdefABCDEF" for c in colour[1:])
@@ -708,7 +730,8 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
             for keys in sources
         ]
     else:
-        _native_palette_settings(project, filament_settings)
+        _native_palette_settings(
+            project, filament_settings, palette_slots=expanded_material_count or 4)
     # Creality's project loader restores a system print preset and otherwise
     # discards non-default support options from project_settings.config.
     # Mark only explicitly selected native support keys, not arbitrary user
@@ -738,15 +761,18 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
     # accept [1, 1] for two filaments / one nozzle.
     nozzles = project.get("nozzle_diameter")
     if not plain_plate and isinstance(nozzles, list) and len(nozzles) == 1:
-        project["filament_map"] = ["1", "1", "1", "1"]
+        project["filament_map"] = ["1"] * len(project["filament_settings_id"])
     project["print_settings_id"] = str(print_settings.get("name") or "MakerVault process")
     project["printer_settings_id"] = str(machine.get("name") or "MakerVault printer")
     if prime_tower is None and project.get("enable_prime_tower", "1") != "0":
         raw = project.get("prime_tower_width", "40")
         tower_width = float(raw[0] if isinstance(raw, list) else raw)
+        # The sixteen-tool 7.3.1 research fixture produced a tower larger
+        # than width + brim. Reserve an 80 mm candidate footprint before
+        # slicing; the emitted moves are still audited independently.
         x, y = _choose_safe_tower_position(
-            plate, bed_width=bed_width, bed_depth=bed_depth,
-            width=tower_width)
+            plate, bed_width=bed_width, bed_depth=bed_depth, width=tower_width,
+            minimum_extent=80 if expanded_material_count and expanded_material_count >= 12 else 0)
         prime_tower = {"x": x, "y": y}
     if prime_tower is not None:
         if not isinstance(prime_tower, dict) or set(prime_tower) != {"x", "y"}:
@@ -808,7 +834,10 @@ def build_creality_project_candidate(plate, *, printer, process, filaments,
     from xml.etree import ElementTree as ET
     objects = settings_root.findall("object")
     plate_nodes = settings_root.findall("plate")
-    if not 1 <= len(objects) <= (200 if plain_plate else 2) or len(plate_nodes) != 1:
+    from .slicer_creality_qualification import EXPANDED_MODEL_LIMIT
+    minimum = expanded_material_count if expanded_material_count is not None else 1
+    maximum = 200 if plain_plate else (EXPANDED_MODEL_LIMIT if expanded_material_count is not None else len(filaments))
+    if not minimum <= len(objects) <= maximum or len(plate_nodes) != 1:
         raise SlicerProfileError("Creality model settings do not match the prepared objects.")
     for index, object_node in enumerate(objects, 1):
         if object_node.get("id") != str(index):

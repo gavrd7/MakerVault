@@ -205,6 +205,26 @@ class SnapmakerMappingTests(SimpleTestCase):
                         with self.assertRaisesRegex(SnapmakerMappingError, "not compatible"):
                             prepare_job_profiles(**kwargs)
 
+    def test_queue_admission_rejects_incompatible_snapmaker_filament_before_slice(self):
+        from core.slicer_execution import validate_scheduling, SlicerExecutionError
+        profile = SimpleNamespace(engine="snapmakerorca")
+        job = SimpleNamespace(engine="snapmakerorca", engine_version="2.4.1",
+                              status="draft", output_asset_id=None, owner_id=1,
+                              printer=SimpleNamespace(is_active=True, owner_id=1),
+                              input_asset=SimpleNamespace(owner_id=1, category="mesh"),
+                              printer_profile=profile)
+        machine = b'{"name":"Creality K1 0.4 nozzle"}'
+        process = b'{"compatible_printers":["Creality K1 0.4 nozzle"]}'
+        incompatible = b'{"compatible_printers":["Snapmaker U1 0.4 nozzle"]}'
+        compatible = b'{"compatible_printers":["Creality K1 0.4 nozzle"]}'
+        with patch("core.slicer_execution._validate_plate_execution"), patch(
+                "core.slicer_execution.validate_engine_selection", return_value={}), patch(
+                "core.slicer_execution._check_profile_integrity",
+                side_effect=[machine, incompatible, process, machine, compatible, process]):
+            with self.assertRaisesRegex(SlicerExecutionError, "Choose a matching filament preset"):
+                validate_scheduling(job, {"snapmakerorca": {}})
+            self.assertTrue(validate_scheduling(job, {"snapmakerorca": {}}))
+
     @patch("core.slicer_snapmaker_adapter.apply_process_overrides",
            side_effect=lambda raw, overrides: raw)
     @patch("core.slicer_snapmaker_adapter.apply_orca_job_overrides",
@@ -345,17 +365,18 @@ class SnapmakerMappingTests(SimpleTestCase):
         from core.slicer_execution import (
             _apply_orca_prime_tower_position, SlicerExecutionError)
         native = b'{"prime_tower_width":"35","enable_prime_tower":"1"}'
+        printer = SimpleNamespace(engine="snapmakerorca", kind="printer")
         result = json.loads(_apply_orca_prime_tower_position(
-            native, {"x": 45, "y": 25}, SimpleNamespace()))
+            native, {"x": 45, "y": 25}, printer))
         self.assertEqual(result["wipe_tower_x"], ["45"])
         self.assertEqual(result["wipe_tower_y"], ["25"])
         self.assertNotIn("wipe_tower_x", json.loads(native))
         with self.assertRaisesRegex(SlicerExecutionError, "Invalid prime tower"):
             _apply_orca_prime_tower_position(
-                native, {"x": 210, "y": 25}, SimpleNamespace())
+                native, {"x": 210, "y": 25}, printer)
         with self.assertRaisesRegex(SlicerExecutionError, "Invalid prime tower"):
             _apply_orca_prime_tower_position(
-                native, {"x": float("nan"), "y": 25}, SimpleNamespace())
+                native, {"x": float("nan"), "y": 25}, printer)
 
     def test_native_u1_four_tool_palette_preserves_owner_selected_compatible_profiles(self):
         printer = b'{"name":"Snapmaker U1 (0.4 nozzle)","nozzle_diameter":["0.4","0.4","0.4","0.4"],"single_extruder_multi_material":"0"}'

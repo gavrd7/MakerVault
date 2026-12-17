@@ -18,12 +18,12 @@ export default function PrintedPartsSection({ config, projects = [], projectId =
       setRows(result.rows);
     } catch (err) { setError(err.message); }
   }
-  async function open(part = null, job = null) {
+  async function open(partId = null, job = null) {
     setError("");
     try {
       const [overview, history] = await Promise.all([apiFetch("/api/printing/"), apiFetch("/api/printing/jobs/")]);
       setOptions({ ...overview, jobs: history.rows });
-      const current = part ? (await apiFetch(`/api/printing/parts/${part.id}/`)).part : null;
+      const current = partId ? (await apiFetch(`/api/printing/parts/${partId}/`)).part : null;
       setEditing({ part: current, job });
     } catch (err) { setError(err.message); }
   }
@@ -31,7 +31,7 @@ export default function PrintedPartsSection({ config, projects = [], projectId =
   useEffect(() => { if (createJob) { open(null, createJob); onCreateConsumed?.(); } }, [createJob?.id]);
   useEffect(() => {
     if (!focusId) return;
-    apiFetch(`/api/printing/parts/${focusId}/`).then(result => open(result.part)).catch(err => setError(err.message));
+    open(focusId);
   }, [focusId]);
   const visible = rows.filter(part => (!status || part.status === status) && [part.name, part.model, part.project, part.location].join(" ").toLowerCase().includes(search.toLowerCase()));
   return <section className="panel printingSection" id="printed-parts">
@@ -48,7 +48,7 @@ export default function PrintedPartsSection({ config, projects = [], projectId =
       <div className="makerVaultRowActions">
         <Badge tone={part.status === "installed" ? "good" : "neutral"}>{part.status_label}</Badge>
         <button type="button" onClick={() => onOpenMakerTags("printed_part", part.id)}>MakerTags</button>
-        <button type="button" onClick={() => open(part)}>{config?.permissions?.change_printedpart ? "Manage" : "View"}</button>
+        <button type="button" onClick={() => open(part.id)}>{config?.permissions?.change_printedpart ? "Manage" : "View"}</button>
       </div>
     </article>)}{!visible.length && <p className="muted">No retained parts match. Successful prints never add parts automatically.</p>}</div>
     {editing && options && <PartModal {...editing} options={options} rows={rows} projects={projects} projectId={projectId} canEditPrintJob={Boolean(config?.permissions?.change_printjob)} canEdit={Boolean(editing.part ? config?.permissions?.change_printedpart : config?.permissions?.add_printedpart)} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await load(); }} />}

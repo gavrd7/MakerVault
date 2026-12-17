@@ -818,10 +818,10 @@ def _creality_materials(boxs_info) -> list[dict]:
             continue
         try:
             box_type = int(box.get("type") or 0)
-            box_id = int(box.get("id") or 0)
+            box_id = int(box.get("id"))
         except (TypeError, ValueError):
             continue
-        if box_type != 0:
+        if box_type != 0 or not 1 <= box_id <= 4:
             continue
         materials = box.get("materials")
         if not isinstance(materials, list):
@@ -834,12 +834,12 @@ def _creality_materials(boxs_info) -> list[dict]:
                 material_state = int(raw.get("state") or 0)
             except (TypeError, ValueError):
                 continue
-            if material_state <= 0:
+            if material_state <= 0 or not 0 <= slot_id <= 3:
                 continue
             percent = _finite_number(raw.get("percent"))
             result.append({
                 "system": "creality_cfs",
-                "unit_index": max(box_id - 1, 0),
+                "unit_index": box_id - 1,
                 "slot_index": slot_id,
                 "vendor": str(raw.get("vendor") or ""),
                 "material": str(raw.get("type") or ""),

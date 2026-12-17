@@ -29,3 +29,8 @@
 !docker/licenses/orca-wxwidgets-b44c39c-LICENCE
 !docker/licenses/orca-dependency-notices/
 !docker/licenses/orca-dependency-notices/**
+
+# Shared exact-profile policy used by the Creality expanded contract.
+!backend/
+!backend/core/
+!backend/core/slicer_creality_qualification.py

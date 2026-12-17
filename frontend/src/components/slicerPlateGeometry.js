@@ -74,6 +74,13 @@ export function plateExtentWarning(item, dimensions, sizeX, sizeY) {
     ? "Estimated XY footprint extends beyond the displayed plate" : "";
 }
 
+/** Only explicit members of the same assembly share envelope clearance. */
+export function sharesPlateAssembly(first, second) {
+  const id = first?.assembly_id;
+  return typeof id === "string" && /^assembly:[a-zA-Z0-9-]{8,64}$/.test(id)
+    && id === second?.assembly_id;
+}
+
 /** Non-overlapping conservative 2D footprints, with optional clearance. */
 export function plateFootprintsOverlap(a, aDims, b, bDims, clearance = 0) {
   const left = plateEnvelope(a, aDims), right = plateEnvelope(b, bDims);

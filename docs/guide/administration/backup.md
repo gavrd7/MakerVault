@@ -120,7 +120,7 @@ python3 scripts/backup.py --sudo
 
 It creates a protected `.tar.gz` recovery set outside the managed Backup & restore page and briefly stops the application. It remains useful when the managed in-app backup path cannot run, but it is no longer the normal administrator workflow.
 
-By default it saves under `~/makervault-backups/`; choose another destination with `--destination`. Its bundle is also not encrypted. Keep it private and off-server.
+By default it saves under `~/makervault-backups/`; choose another destination with `--destination`. The bundle retains the selected Compose filename and stores the keys mount, including any TLS files in that mount, in `keys.tar.gz`. It does not produce a separate `tls.tar.gz` like the manual recipe below. The bundle is not encrypted: keep it private and off-server.
 
 ## Advanced manual backup
 
@@ -134,12 +134,17 @@ umask 077
 backup_dir="$HOME/makervault-backups/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$backup_dir"
 git rev-parse HEAD > "$backup_dir/source-commit.txt"
-cp .env compose.yaml "$backup_dir/"
+compose_file=
+for candidate in compose.yaml compose.yml docker-compose.yaml docker-compose.yml; do
+  if [ -f "$candidate" ]; then compose_file="$candidate"; break; fi
+done
+if [ -z "$compose_file" ]; then echo "No standard Compose file found" >&2; exit 1; fi
+cp .env "$compose_file" "$backup_dir/" || exit 1
 sudo docker compose build makervault
 sudo docker compose stop makervault
 ```
 
-Also preserve any Compose override files, external secret files and intentional shell-provided configuration. `cp .env compose.yaml` covers only the standard setup. Do not publish this recovery set or attach it to an issue.
+Also preserve any Compose override files, external secret files and intentional shell-provided configuration. The copy command covers only the standard setup. If you normally pass `-f` or use `COMPOSE_FILE`, adapt all the commands to capture and use those same files. Do not publish this recovery set or attach it to an issue.
 
 The database remains running for its logical dump. Stop if any step below fails; do not treat an incomplete set as a valid backup.
 
@@ -177,7 +182,7 @@ If a dump or archive step fails, restart any services you stopped with `sudo doc
 After every backup file is final, record checksums:
 
 ```bash
-(cd "$backup_dir" && sha256sum database.dump media.tar.gz keys.tar.gz tls.tar.gz .env compose.yaml source-commit.txt > SHA256SUMS)
+(cd "$backup_dir" && sha256sum database.dump media.tar.gz keys.tar.gz tls.tar.gz .env "$compose_file" source-commit.txt > SHA256SUMS)
 ```
 
 Include additional configuration/key files and optional Redis archives in your checksum list too. Checksums detect accidental corruption, not malicious replacement of both files and manifest.

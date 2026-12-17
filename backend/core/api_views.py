@@ -21,7 +21,7 @@ from django.core.exceptions import SuspiciousFileOperation, ValidationError
 from django.core.files import File
 from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, Exists, OuterRef, Q, Sum
 from django.db.models.deletion import ProtectedError
 from django.http import FileResponse, HttpResponse, JsonResponse
 from django.utils import timezone
@@ -125,6 +125,7 @@ from .models import (
     Project,
     ProjectTemplate,
     RepositoryLink,
+    ReusableSpoolDesign,
     Spool,
     WiringDiagram,
     ExternalPrinterLink,
@@ -1928,12 +1929,18 @@ def dashboard(request):
         if _project_deadline(project)["urgent"]
     )
 
+    inventory_counts = InventoryItem.objects.filter(owner=request.user).aggregate(
+        inventory_total=Count("pk"),
+        inventory_available=Count("pk", filter=Q(status="available")),
+        inventory_in_use=Count("pk", filter=Q(status="in_use")),
+    )
+    project_counts = Project.objects.filter(owner=request.user).aggregate(
+        projects_active=Count("pk", filter=Q(status="active")),
+        projects_total=Count("pk"),
+    )
     data = {
-        "inventory_total": InventoryItem.objects.filter(owner=request.user).count(),
-        "inventory_available": InventoryItem.objects.filter(owner=request.user).filter(status="available").count(),
-        "inventory_in_use": InventoryItem.objects.filter(owner=request.user).filter(status="in_use").count(),
-        "projects_active": Project.objects.filter(owner=request.user).filter(status="active").count(),
-        "projects_total": Project.objects.filter(owner=request.user).count(),
+        **inventory_counts,
+        **project_counts,
         "projects_deadline_alerts": project_deadline_alerts,
         "project_attention": [_serialise_project_attention(project) for project in project_attention],
         "board_models": BoardModel.objects.count(),
@@ -4754,7 +4761,20 @@ def _serialise_printing_file_link(link):
     }
 
 
+def _owned_printing_model_list(owner):
+    spool_designs = ReusableSpoolDesign.objects.filter(model_3d_id=OuterRef("pk"))
+    return (
+        Model3D.objects.filter(owner=owner)
+        .select_related("project")
+        .prefetch_related("revisions__assets__file_asset__project")
+        .annotate(has_reusable_spool_design=Exists(spool_designs))
+    )
+
+
 def _serialise_printing_model(model):
+    is_reusable_spool = getattr(model, "has_reusable_spool_design", None)
+    if is_reusable_spool is None:
+        is_reusable_spool = model.reusable_spool_designs.exists()
     revisions = []
     for revision in model.revisions.all():
         revisions.append({
@@ -4779,7 +4799,7 @@ def _serialise_printing_model(model):
         "project_id": str(model.project_id) if model.project_id else None,
         "project": model.project.name if model.project else "",
         "revision_count": len(revisions),
-        "is_reusable_spool": model.reusable_spool_designs.exists(),
+        "is_reusable_spool": is_reusable_spool,
         "revisions": revisions,
         "updated_at": model.updated_at.isoformat(),
     }
@@ -5285,11 +5305,7 @@ def printing_overview(request):
             "printer_slots__printer",
         )
     )
-    models_3d = list(
-        Model3D.objects.filter(owner=request.user).select_related("project").prefetch_related(
-            "revisions__assets__file_asset__project"
-        )
-    )
+    models_3d = list(_owned_printing_model_list(request.user))
     recent_prints = list(
         PrintJob.objects.filter(owner=request.user).select_related(
             "printer",
@@ -6903,9 +6919,7 @@ def printing_spool_detail(request, spool_id):
 @require_http_methods(["GET", "POST"])
 def printing_models(request):
     if request.method == "GET":
-        qs = Model3D.objects.filter(owner=request.user).select_related("project").prefetch_related(
-            "revisions__assets__file_asset__project"
-        )
+        qs = _owned_printing_model_list(request.user)
         return JsonResponse({"rows": [_serialise_printing_model(item) for item in qs]})
 
     denied = _require_permission(request, "core.add_model3d")

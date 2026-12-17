@@ -41,8 +41,11 @@ COPY docker/licenses/orca-dependency-notices/ /opt/makervault-slicer/licenses/or
 COPY docker/licenses/orca-blosc-1.17.0-LICENSE /opt/makervault-slicer/licenses/orca-blosc-1.17.0-LICENSE
 # Pinned UltiMaker public signing key, verified again by the installer.
 COPY --chown=0:0 --chmod=0644 docker/trust/cura-official-signers.gpg /etc/makervault/cura-official-signers.gpg
-RUN echo '516f6a8c343cbc564ecedb6664b2004056ed59cbcffd7fb61dd0fa6ad0e95c5a  /etc/makervault/cura-official-signers.gpg' | sha256sum --check --status
+# COPY's file mode can also be applied to the newly created parent
+# directory. The unprivileged installer needs traversal, not write access.
+RUN chmod 0755 /etc/makervault && echo '516f6a8c343cbc564ecedb6664b2004056ed59cbcffd7fb61dd0fa6ad0e95c5a  /etc/makervault/cura-official-signers.gpg' | sha256sum --check --status
 COPY --chown=10001:10001 slicer_worker/ /opt/makervault-slicer/slicer_worker/
+COPY backend/core/slicer_creality_qualification.py /opt/makervault-slicer/backend/core/
 # Share only the pure Cura resource parsers, not Django or app credentials.
 COPY backend/core/slicer_cura_definitions.py backend/core/slicer_cura_resources.py backend/core/slicer_cura_material_settings.py backend/core/slicer_cura_settings_preview.py backend/core/slicer_cura_preview_contract.py backend/core/slicer_cura_brush_sidecars.py backend/core/slicer_cura_gcode_metadata.py /opt/makervault-slicer/backend/core/
 RUN python3 -m compileall -q /opt/makervault-slicer/slicer_worker && \
@@ -65,6 +68,9 @@ RUN set -eux; \
     install -d -o 10002 -g 10002 -m 0755 /opt/engine-store; \
     setpriv --reuid=10002 --regid=10002 --clear-groups \
       dbus-run-session -- python3 -c 'import os,pwd; assert pwd.getpwuid(os.getuid()).pw_uid == 10002; assert os.environ.get("DBUS_SESSION_BUS_ADDRESS")'
+# Verify readiness as the actual installer UID, not as the root build user.
+RUN setpriv --reuid=10002 --regid=10002 --clear-groups \
+    python3 -c 'from slicer_worker.cura_installer_adapter import managed_cura_preview_available; assert managed_cura_preview_available(), "Cura signing prerequisites not accessible to the installer"'
 LABEL org.opencontainers.image.title="MakerVault Slicer" \
       org.opencontainers.image.description="One worker runtime with independent verified engine installations" \
       org.opencontainers.image.version="0.1.0"

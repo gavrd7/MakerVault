@@ -1,13 +1,17 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../api";
+import {engineRequest, engineStatusUrl} from "../slicerEngineRequests";
+import { useSlicerJobPolling } from "./useSlicerJobPolling.js";
+import { sliceJobNativePercent, sliceJobProgressLabel } from "./slicerJobProgress.js";
 import { Modal } from "./Common";
 import { printFileAccept } from "./printFilePicker";
 import { FileModelViewerModal, ModelThumbnail } from "./ModelViewer";
 import PrinterStartGcodeModal from "./PrinterStartGcodeModal";
 import GcodeViewerModal from "./GcodeViewerModal";
-import SlicerPlateEditor, { newPlateInstance } from "./SlicerPlateEditor";
-import { threeMfGeometryToStl } from "./slicer3mfGeometry";
+import SlicerPlateEditor from "./SlicerPlateEditor";
+import SlicerExternalProjectReview from "./SlicerExternalProjectReview";
 import SlicerPrepareWorkspace from "./SlicerPrepareWorkspace";
+import {crealityExpandedPlainPlate} from "./slicerCrealityPlate.js";
 import {curaCataloguePrinterImage} from "./slicerPrinterCatalogueImage.js";
 import {movePrintablesPreservingVolumes} from "./slicerPlateVolumeTransfers.js";
 import {canonicalPlate, hydratePlateObjects, updateCanonicalPlate} from "./slicerPlateVolumes.js";
@@ -34,6 +38,15 @@ import {curaToolStandby} from "./slicerCuraStandby.js";
 
 const isOfflineCuraJob = job => job.engine === "cura" || !!job.settings?.cura_offline;
 const isCuraSubmissionBlocked = job => isOfflineCuraJob(job) && !job.output_asset?.cura_submission_available;
+
+const expandedCrealityDispatchEligible = job => job.engine === "crealityprint" &&
+  job.settings?.multi_material_test === true && job.settings?.plate_objects?.length > 2 &&
+  job.output_asset?.creality_expanded_supervised === true &&
+  Number(job.output_asset.size_bytes) > 0 && Number(job.output_asset.size_bytes) <= 8 * 1024 * 1024;
+const isExpandedCrealityOffline = job => job.engine === "crealityprint" &&
+  job.settings?.multi_material_test === true && job.settings?.plate_objects?.length > 2 &&
+  !expandedCrealityDispatchEligible(job);
+const isSlicerSubmissionBlocked = job => isCuraSubmissionBlocked(job) || isExpandedCrealityOffline(job);
 
 function SlicerJobThumbnail({ job }) {
   const [unavailable, setUnavailable] = useState(false);
@@ -219,6 +232,10 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
   const [pendingPrintStart, setPendingPrintStart] = useState(null);
   const [previewFile, setPreviewFile] = useState(null);
   const projectFileRef=useRef(null);
+  const [externalPreview, setExternalPreview] = useState(null);
+  const [externalReport, setExternalReport] = useState(null);
+  const [externalReviewOpen, setExternalReviewOpen] = useState(false);
+  const [externalError, setExternalError] = useState("");
   const [projectName,setProjectName]=useState("MakerVault project");
   const [projectNameAction,setProjectNameAction]=useState(null);
   const [projectNameInput,setProjectNameInput]=useState("");
@@ -337,61 +354,15 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     setBusy(true);setError("");setNotice("");
     try{
       const data=new FormData();data.append("file",file);
-      let result;
-      try {
-        result=await apiFetch("/api/printing/slicer/projects/import/",{
-          method:"POST",body:data,
-        });
-      } catch (err) {
-        // Preserve full MakerVault roundtrip; an external vendor 3MF has
-        // no signed project manifest and is opened as geometry only.
-        if (err.code !== "external_3mf_project") throw err;
-        const converted=await threeMfGeometryToStl(file);
-        const upload=new FormData();
-        upload.append("file",converted.file);
-        const stored=await apiFetch("/api/printing/slicer/meshes/temporary/",{
-          method:"POST",body:upload,
-        });
-        if (!stored?.asset_id) throw new Error("Could not store external 3MF geometry in the private slicer workspace.");
-        const assetId=String(stored.asset_id);
-        const plateId="plate-1";
-        const instance=newPlateInstance(assetId, 0, selectedSpoolHex);
-        setOpenedCuraProject(null);
-        openedCuraDraft.current = null;
-        setCuraModelTools({});
-        setCuraAutoSupports({});
-        setCuraAdaptiveLayers({});
-        setCuraSpiralVase({});
-        setCuraSupportStructure({});
-        setCuraSupportPlacement({});
-        setCuraIroning({});
-        setCuraSeamPosition({});
-        setCuraSparseInfillPattern({});
-        setCuraExterior({});
-        setCuraProcess({});
-        setCuraAdhesion({});
-        setCuraSwatchAssignments({});
-        setCuraTowers({});
-        setCuraStandby({});
-        setProjectPlates([{id:plateId,name:"Plate 1",objects:[instance],volumes:[]}]);
-        setActivePlateId(plateId);
-        setPlateValidation(null);
-        setPlateLocalAssets(current=>[...current,{
-          id:assetId,category:"mesh",name:converted.file.name,
-          filename:converted.file.name,url:URL.createObjectURL(converted.file),
-          localOnly:true,
-        }]);
-        update("input_asset_id",assetId);
-        manuallyColouredModels.current=new Set();
-        setProjectName(file.name.replace(/\.3mf$/i,"")||"Imported project");
-        setEditorOpen(true);
-        setNotice("Opened external 3MF as editable plate geometry ("+
-          converted.meshes+" mesh"+(converted.meshes===1?"":"es")+"). "+
-          "Native manufacturer settings, painting and separate part editing were not restored; "+
-          "review your selected MakerVault profiles before slicing."+
-          (converted.exceedsPackagedSliceLimit?" The model exceeds the packaged slicing triangle limit.":""));
+      const result=await apiFetch("/api/printing/slicer/projects/import/",{
+        method:"POST",body:data,
+      });
+      if (result.external_import_token) {
+        setExternalError("");
+        setExternalPreview({file, report: result.external_project, token: result.external_import_token});
         return;
       }
+      setExternalReport(null);
       // Imported project volumes are canonical plate-level records, not STL
       // children. Migrate legacy inline world regions without losing them.
       setProjectPlates(result.plates.map(canonicalPlate));
@@ -468,6 +439,133 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     }catch(err){setError(err.message||"Could not import project 3MF.");}
     finally{setBusy(false);}
   };
+  async function commitExternalProject() {
+    if (!externalPreview || busy || !canPrepare) return;
+    const {file, token} = externalPreview;
+    setBusy(true); setExternalError("");
+    try {
+      const data = new FormData();
+      data.append("file", file);
+      data.append("external_import_token", token);
+      const result = await apiFetch("/api/printing/slicer/projects/import/", {method: "POST", body: data});
+      setProjectPlates(result.plates.map(canonicalPlate));
+      setActivePlateId(result.active_plate_id);
+      setPlateValidation(null);
+      refreshPlateValidation(epoch => epoch + 1);
+      setPlateLocalAssets(current => [...current, ...result.files]);
+      manuallyColouredModels.current = new Set(result.plates.flatMap(plate => plate.objects.map(row => row.instance_id)));
+      setForm(current => ({...current, input_asset_id: result.plates[0].objects[0].asset_id}));
+      setProjectName(result.external_project.project_name);
+      setProcessOverrides({});
+      setFlushSettings(null);
+      setSlotFilamentProfiles([]);
+      setPrusaNativeTools(null);
+      openedCuraDraft.current = null;
+      setOpenedCuraProject(null);
+      setCuraModelTools({}); setCuraSwatchAssignments({});
+      setCuraAutoSupports({}); setCuraAdaptiveLayers({}); setCuraSpiralVase({});
+      setCuraSupportStructure({}); setCuraSupportPlacement({});
+      setCuraIroning({}); setCuraSeamPosition({}); setCuraSparseInfillPattern({});
+      setCuraExterior({}); setCuraProcess({}); setCuraAdhesion({});
+      setCuraTowers({}); setCuraStandby({});
+      setExternalReport(result.external_project);
+      setExternalPreview(null);
+      setEditorOpen(true);
+      setError("");
+      setNotice("3MF imported. Review the imported settings and match the printer and filaments before slicing.");
+    } catch (err) {
+      setExternalError(err.message || "Could not import project 3MF.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function assignExternalMaterialSlots(selections) {
+    if (!externalReport || busy || !canPrepare || !selectedPrinter) return;
+    setExternalError("");
+    const slotById = new Map((selectedPrinter.slots || []).filter(slot =>
+      slot.is_loaded && Number.isInteger(Number(slot.slot_index)) && slot.slot_index != null &&
+      Number(slot.slot_index) >= 0 && Number(slot.slot_index) <= 63
+    ).map(slot => [String(slot.id), slot]));
+    const assignment = new Map();
+    const selected = Object.values(selections).filter(Boolean);
+    if (new Set(selected).size !== selected.length || selected.some(id => !slotById.has(id))) {
+      setExternalError("Choose a different currently loaded slot for each source filament.");
+      return;
+    }
+    for (const plate of externalReport.plates) for (const row of plate.objects) {
+      const slot = slotById.get(selections[row.material]);
+      if (slot && row.instance_id) assignment.set(row.instance_id, {
+        printer_id: String(selectedPrinter.id), slot_id: String(slot.id), slot_index: Number(slot.slot_index),
+      });
+    }
+    const count = projectPlates.flatMap(plate => plate.objects).filter(row => assignment.has(row.instance_id)).length;
+    if (!count) {
+      setExternalError("No matching imported models remain on the plates.");
+      return;
+    }
+    setProjectPlates(current => current.map(plate => ({...plate, objects: plate.objects.map(row =>
+      assignment.has(row.instance_id) ? {...row, material_slot: assignment.get(row.instance_id)} : row)})));
+    setPlateValidation(null);
+    refreshPlateValidation(epoch => epoch + 1);
+    setExternalReviewOpen(false);
+    setNotice("Mapped " + count + " imported models to loaded slots. Review filament profiles before slicing.");
+  }
+
+  async function applyExternalProcessSettings() {
+    if (!externalReport || busy || !canPrepare) return;
+    setExternalError("");
+    setBusy(true);
+    try {
+      const proposed = externalReport.controls;
+      if (form.engine === "cura") {
+        if (!curaRecipe?.nozzle || curaRecipe.nozzle.plain_only || !curaRecipe.bed?.object_walls ||
+            (curaRecipe.bed.tools ?? 1) !== 1 || flushSettings || projectPlates.some(plate =>
+              !curaPlateAdmission(hydratePlateObjects(plate), plate.volumes || [], curaTowers[plate.id], plate.id).adaptiveAvailable))
+          throw new Error("Choose compatible signed Cura profiles and a nozzle for the imported plates before applying settings.");
+        const compatible = curaPlateProcess(proposed);
+        if (!Object.keys(compatible).length) throw new Error("None of the source settings fit the selected Cura controls.");
+        setCuraProcess(current => ({...current, ...Object.fromEntries(projectPlates.map(plate =>
+          [plate.id, {...current[plate.id], ...compatible}]))}));
+        setNotice(Object.keys(compatible).length + " imported Cura print settings applied to the project plates.");
+      } else {
+        if (!form.process_profile_id || !forKind("process").some(row => row.id === form.process_profile_id))
+          throw new Error("Choose an installed process profile for the current engine first.");
+        const profileId = form.process_profile_id;
+        const native = await apiFetch("/api/printing/slicer/profiles/" + profileId + "/settings/");
+        if (native.profile_id !== profileId || native.engine !== form.engine)
+          throw new Error("The selected process profile changed. Check it and try again.");
+        const compatible = Object.fromEntries(Object.entries(proposed).filter(([key, value]) => {
+          const field = native.fields?.[key];
+          return field && Number.isFinite(value) && value >= field.minimum && value <= field.maximum && (!field.integer || Number.isInteger(value));
+        }));
+        if (!Object.keys(compatible).length) throw new Error("None of the source settings are supported by this profile.");
+        if (["crealityprint", "bambustudio"].includes(form.engine)) {
+          // These engine paths use native profiles, not session overrides.
+          // Derive a new candidate from the selected native preset, never
+          // from printer/material commands embedded in the imported archive.
+          const name = externalReport.project_name + " · 3MF print settings " + new Date().toISOString().slice(11, 23).replaceAll(":", "-");
+          const saved = await apiFetch("/api/printing/slicer/profiles/" + profileId + "/save-process/", {
+            method: "POST", body: {name, settings: compatible},
+          });
+          setProfiles(current => [saved.profile, ...current]);
+          manuallyChosenProfiles.current.add("process");
+          setForm(current => ({...current, process_profile_id: saved.profile.id, process_preset: saved.profile.name}));
+          setProcessOverrides({});
+        } else {
+          setProcessOverrides(current => ({...current, ...compatible}));
+        }
+        setNotice(Object.keys(compatible).length + " compatible print settings applied." +
+          (Object.keys(compatible).length < Object.keys(proposed).length ? " Other source settings were not applied." : ""));
+      }
+      setExternalReviewOpen(false);
+    } catch (err) {
+      setExternalError(err.message || "Could not apply the imported print settings.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const [processOverrides, setProcessOverrides] = useState({});
   // Keep temporary STL filenames and preview URLs when switching between
   // the setup plate and the interactive editor.
@@ -577,14 +675,15 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
   const [workspaceEpoch, setWorkspaceEpoch] = useState(0);
   const resetSlicerWorkspace = () => {
     if (busy || loading || !canPrepare) return;
-    // Reset only the unsaved workspace. Existing jobs, saved profiles, printer
-    // records, STL files and installed engines belong to persistent storage.
+    // Start a clean plate without changing the current slicer setup or view.
+    // Keep the exact engine/version and profile IDs together: the catalogue
+    // and cached native bed information are scoped to those selections.
     const hasWork = projectPlates.some(plate =>
       plate.objects.length || (plate.volumes || []).length) ||
       Object.keys(processOverrides).length > 0 || flushSettings !== null ||
       slotFilamentProfiles.length > 0 || prusaNativeTools !== null;
     if (hasWork && !window.confirm(
-      "Start a new empty slicer project? Unsaved models, volumes and settings in this workspace will be discarded. Saved drafts, files and profiles are not deleted.")) return;
+      "Start a new empty slicer project? Unsaved models, volumes and plate edits will be discarded. The selected engine, printer and profiles will stay the same. Saved drafts and files are not deleted.")) return;
     plateLocalAssets.forEach(asset => {
       if (asset.url?.startsWith("blob:")) URL.revokeObjectURL(asset.url);
     });
@@ -592,7 +691,8 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     setProjectPlates([{id:"plate-1",name:"Plate 1",objects:[],volumes:[]}]);
     setActivePlateId("plate-1");
     setProjectName("MakerVault project");
-    setForm({...initialForm});
+    setExternalReport(null);
+    setForm(current => ({ ...current, input_asset_id: "" }));
     setProcessOverrides({});
     setFlushSettings(null);
     setSlotFilamentProfiles([]);
@@ -602,15 +702,10 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     setWorkspaceEpoch(epoch => epoch + 1);
     refreshPlateValidation(epoch => epoch + 1);
     manuallyColouredModels.current.clear();
-    manuallyChosenProfiles.current.clear();
-    setProfileSuggestions({});
-    setNativePlate(null);
-    setMaterialProfileMatches(null);
     setProfileModal("");
     setShowDrafts(false);
     openedCuraDraft.current = null;
     setOpenedCuraProject(null);
-    setCuraRecipe(null);
     setCuraTowers({});
     setCuraStandby({});
     setCuraModelTools({});
@@ -629,8 +724,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     setPreviewJobId(null);
     awaitingSlicePreviewRef.current = null;
     setError("");
-    setNotice("New empty slicer project. Saved drafts, files and profiles are unchanged.");
-    setEditorOpen(true);
+    setNotice("New empty slicer project. Your engine, printer and profiles are unchanged.");
   };
 
   const update = (name, value) => {
@@ -947,27 +1041,40 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     setLoading(true);
     setError("");
     try {
-      const [catalogue, existing, native] = await Promise.all([
-        apiFetch("/api/printing/slicer/engines/"),
-        apiFetch("/api/printing/slicer/jobs/"),
-        apiFetch("/api/printing/slicer/profiles/"),
-      ]);
-      setEngines(catalogue.engines || []);
-      setCanVerifyProfiles(catalogue.can_verify_profiles === true);
-      setJobs(existing.jobs || []);
-      setWorkerConfigured(catalogue.worker_configured === true);
-      setWorkerDeploymentEnabled(catalogue.deployment_enabled === true);
-      setMayCancel(existing.can_cancel === true);
-      setMayDeleteDraft(existing.can_delete === true);
-      setProfiles(native.profiles || []);
-      setForm(current => {
-        if (current.printer_id || !printers.length) return current;
-        const last = (existing.jobs || []).find(job => printers.some(p => String(p.id) === String(job.printer?.id)));
-        const found = printers.find(p => String(p.id) === String(last?.printer?.id))
-          || (printers.filter(p => p.is_active !== false).length === 1 ? printers.find(p => p.is_active !== false) : null);
-        if (!found) return current;
-        return { ...current, printer_id: String(found.id), nozzle_mm: String(found.nozzle_mm || "0.4") };
+      // Publish independent results when they arrive. A slow drafts or
+      // profile response must not keep the verified engine list blank.
+      const catalogueRequest = apiFetch("/api/printing/slicer/engines/").then(catalogue => {
+        setEngines(catalogue.engines || []);
+        setCanVerifyProfiles(catalogue.can_verify_profiles === true);
+        setWorkerConfigured(catalogue.worker_configured === true);
+        setWorkerDeploymentEnabled(catalogue.deployment_enabled === true);
+        return catalogue;
       });
+      const jobsRequest = apiFetch("/api/printing/slicer/jobs/").then(existing => {
+        setJobs(existing.jobs || []);
+        setMayCancel(existing.can_cancel === true);
+        setMayDeleteDraft(existing.can_delete === true);
+        setForm(current => {
+          if (current.printer_id || !printers.length) return current;
+          const last = (existing.jobs || []).find(job => printers.some(p => String(p.id) === String(job.printer?.id)));
+          const found = printers.find(p => String(p.id) === String(last?.printer?.id))
+            || (printers.filter(p => p.is_active !== false).length === 1 ? printers.find(p => p.is_active !== false) : null);
+          if (!found) return current;
+          return { ...current, printer_id: String(found.id), nozzle_mm: String(found.nozzle_mm || "0.4") };
+        });
+      });
+      const profilesRequest = apiFetch("/api/printing/slicer/profiles/").then(native => {
+        setProfiles(native.profiles || []);
+        return native;
+      });
+      const [catalogueResult, nativeResult, jobsResult] = await Promise.allSettled([
+        catalogueRequest, profilesRequest, jobsRequest,
+      ]);
+      // Do not fall back to a profile version unless worker availability
+      // was actually checked.
+      if (catalogueResult.status === "rejected") throw catalogueResult.reason;
+      const catalogue = catalogueResult.value;
+      const native = nativeResult.status === "fulfilled" ? nativeResult.value : {};
       setForm(current => {
         if (current.engine_version) return current;
         const engine = (catalogue.engines || []).find(item => item.key === current.engine);
@@ -977,6 +1084,8 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         const version = installedVersion || availableProfile?.engine_version;
         return version ? { ...current, engine_version: version } : current;
       });
+      if (nativeResult.status === "rejected") throw nativeResult.reason;
+      if (jobsResult.status === "rejected") throw jobsResult.reason;
     } catch (err) {
       setError(err.message || "Could not load slicing drafts.");
     } finally {
@@ -992,7 +1101,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       const [catalogue, native, lifecycle] = await Promise.all([
         apiFetch("/api/printing/slicer/engines/"),
         apiFetch("/api/printing/slicer/profiles/"),
-        apiFetch("/api/printing/slicer/engines/operations/").catch(() => null),
+        engineRequest(engineStatusUrl).catch(() => null),
       ]);
       if (lifecycle) setEngineLifecyclePending(
         (lifecycle.operations || []).some(operation =>
@@ -1022,10 +1131,27 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
   // Continue observing an in-flight engine operation if the manager modal
   // closes, then reconcile the installed version/capabilities on completion.
   useEffect(() => {
-    if (!engineLifecyclePending) return undefined;
-    const timer = window.setInterval(() => { refreshEngineInstallation(); }, 2500);
-    return () => window.clearInterval(timer);
-  }, [engineLifecyclePending, refreshEngineInstallation]);
+    if (!engineLifecyclePending || profileModal === "engines") return undefined;
+    const controller = new AbortController();
+    let timer;
+    const poll = async () => {
+      try {
+        const report = await engineRequest(engineStatusUrl,{signal:controller.signal});
+        if (controller.signal.aborted) return;
+        if (report.host_updater_connected && !(report.operations || []).some(operation =>
+          ["queued", "downloading", "verifying", "staged", "activating"].includes(operation.status))) {
+          setEngineLifecyclePending(false);
+          refreshEngineInstallation();
+          return;
+        }
+      } catch {
+        // Do not suggest retrying a mutation if a status read temporarily fails.
+      }
+      if (!controller.signal.aborted) timer = window.setTimeout(poll,2500);
+    };
+    timer = window.setTimeout(poll,2500);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [engineLifecyclePending, profileModal, refreshEngineInstallation]);
 
   function configureCuraPlate(recipe) {
     const unchangedPrinter = curaRecipe?.machine === recipe.machine &&
@@ -1118,6 +1244,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
   }
 
   async function loadSavedDraft(job) {
+    setExternalReport(null);
     if (!job) return;
     setShowDrafts(false);
     if (!["draft", "failed", "cancelled", "stale"].includes(job.status)) {
@@ -1208,15 +1335,19 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
   useEffect(() => { refresh(); }, []);
 
   const deletableJobStatuses = ["draft", "failed", "cancelled", "stale", "completed"];
+  const isRemovedGcodeHistory = job => job.removed_gcode_history === true;
   const filteredSavedJobs = jobs.filter(job =>
     savedJobFilter === "drafts" ? job.status === "draft" :
     savedJobFilter === "slices" ? job.status === "completed" :
+    savedJobFilter === "failed" ? job.status === "failed" :
+    savedJobFilter === "removed_gcode_history" ? isRemovedGcodeHistory(job) :
     savedJobFilter === "other" ? !["draft", "completed"].includes(job.status) : true);
   const filteredSelectableJobs = filteredSavedJobs.filter(job => deletableJobStatuses.includes(job.status));
   const selectedSavedJobCount = selectedSavedJobIds.filter(id =>
     filteredSelectableJobs.some(job => job.id === id)).length;
   const previewJob = jobs.find(job => job.id === previewJobId && job.status === "completed" && job.output_asset?.id);
-  const running = jobs.some(job => job.status === "queued" || job.status === "running");
+  const activeSliceJobs = jobs.filter(job => job.status === "queued" || job.status === "running");
+  const running = activeSliceJobs.length > 0;
   useEffect(() => {
     const pendingId = awaitingSlicePreviewRef.current;
     if (!pendingId || !showDrafts) return;
@@ -1231,21 +1362,11 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       awaitingSlicePreviewRef.current = null;
     }
   }, [jobs, showDrafts]);
-  useEffect(() => {
-    if (!running) return undefined;
-    const id = window.setInterval(async () => {
-      try {
-        const result = await apiFetch("/api/printing/slicer/jobs/");
-        setJobs(result.jobs || []);
-        setWorkerConfigured(result.worker_configured === true);
-        setMayCancel(result.can_cancel === true);
-        setMayDeleteDraft(result.can_delete === true);
-      } catch {
-        // Existing draft listing remains visible; manual Refresh reports errors.
-      }
-    }, 5000);
-    return () => window.clearInterval(id);
-  }, [running]);
+  useSlicerJobPolling(busy ? [] : jobs, setJobs, result => {
+    setWorkerConfigured(result.worker_configured === true);
+    setMayCancel(result.can_cancel === true);
+    setMayDeleteDraft(result.can_delete === true);
+  });
 
   async function deleteSavedDraft(job) {
     if (!["draft", "failed", "cancelled", "stale", "completed"].includes(job.status) || !mayDeleteDraft || busy) return;
@@ -1277,6 +1398,8 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     }
     const target = mode === "drafts" ? "ALL saved, unsliced drafts (including older entries)" :
       mode === "slices" ? "ALL completed slicing entries (including older entries)" :
+      mode === "failed" ? "ALL failed slicing entries (including older entries)" :
+      mode === "removed_gcode_history" ? "ALL history entries left by removing unsaved G-code (including older entries)" :
       ids.length + " selected slicing entries";
     if (!window.confirm("Permanently remove " + target +
         "? Original models, G-code already added to the library, and private generated G-code files will be preserved. This cannot be undone.")) return;
@@ -1285,15 +1408,26 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       const result = await apiFetch("/api/printing/slicer/jobs/bulk-delete/", {
         method: "POST", body: {mode, ids},
       });
-      if (!Number.isInteger(result?.deleted) || !Array.isArray(result.deleted_ids))
+      if (!Number.isInteger(result?.deleted) || !Array.isArray(result.deleted_ids)
+          || result.deleted_ids.length !== result.deleted || result.files_preserved !== true)
         throw new Error("The server did not confirm bulk deletion.");
-      const next = await apiFetch("/api/printing/slicer/jobs/");
-      setJobs(next.jobs || []);
-      setMayDeleteDraft(next.can_delete === true);
-      setMayCancel(next.can_cancel === true);
+      const removed = new Set(result.deleted_ids);
+      setJobs(current => current.filter(job => !removed.has(job.id)));
       setSelectedSavedJobIds([]);
-      setNotice(result.deleted + " slicing entr" + (result.deleted === 1 ? "y" : "ies") +
-        " removed. Separately stored files were preserved.");
+      const emptyLabels = {drafts: "draft entries", slices: "completed entries", failed: "failed entries",
+        removed_gcode_history: "removed G-code history entries"};
+      setNotice(result.deleted === 0 && emptyLabels[mode]
+        ? "No " + emptyLabels[mode] + " matched in your full slicing history. Other entries were not removed."
+        : result.deleted + " slicing entr" + (result.deleted === 1 ? "y" : "ies") +
+          " removed. Separately stored files were preserved.");
+      try {
+        const next = await apiFetch("/api/printing/slicer/jobs/", {cache: "no-store"});
+        setJobs((next.jobs || []).filter(job => !removed.has(job.id)));
+        setMayDeleteDraft(next.can_delete === true);
+        setMayCancel(next.can_cancel === true);
+      } catch {
+        setError("Deletion was confirmed, but the list could not refresh. Use Refresh entries to update it.");
+      }
     } catch (err) {
       setError(err.message || "Bulk slicing entry removal failed.");
     } finally {
@@ -1385,8 +1519,10 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
 
   function requestPrint(job, action = "print") {
     if (job.status !== "completed" || !job.output_asset?.id) return;
-    if (isCuraSubmissionBlocked(job)) {
-      setError("This Cura slice does not match a verified submission target.");
+    if (isSlicerSubmissionBlocked(job)) {
+      setError(isExpandedCrealityOffline(job)
+        ? "This expanded Creality output is preview-only. Re-slice with a supported stock K2 or K2 Plus profile to check print eligibility."
+        : "This Cura slice does not match a verified submission target.");
       return;
     }
     const printer = printers.find(item => String(item.id) === String(job.printer?.id));
@@ -1976,11 +2112,15 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     if (crealityMaterialTest) {
       const singlePainted = plateObjects.length === 1 &&
         plateObjects[0].colour_paint?.regions?.length > 0;
-      const twoPlain = plateObjects.length === 2 &&
-        plateObjects.every(item => !(item.colour_paint?.regions || []).length &&
-          !Object.keys(item.colour_paint?.faces || {}).length);
-      if (!singlePainted && !twoPlain) {
-        setError("Creality CFS slicing supports two unpainted models or one colour-painted model.");
+      const plain = plateObjects.every(item => !(item.colour_paint?.regions || []).length &&
+        !Object.keys(item.colour_paint?.faces || {}).length);
+      const expanded = crealityExpandedPlainPlate(plateObjects);
+      if (!singlePainted && !(plateObjects.length === 2 && plain) && !expanded) {
+        setError("Use two assigned parts, one colour-painted model, or a qualified plain plate using 3–16 loaded CFS filaments.");
+        return;
+      }
+      if (expanded && flushSettings) {
+        setError("Expanded Creality slicing uses the native prime tower and flushing. Reset custom flushing before slicing.");
         return;
       }
     }
@@ -2616,11 +2756,12 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     }
   }
 
-  async function openOfficialSearch(kind = materialHint ? "filament" : form.printer_id ? "printer" : "process") {
+  async function openOfficialSearch(kind = materialHint ? "filament" : form.printer_id ? "printer" : "process", projectHint = "") {
     // All Prusa native printer, filament and process presets are discoverable.
     // Preserve the requested type instead of silently reopening printer search.
     setImportKind(kind);
-    setOfficialManualModel(defaultOfficialModelFilter(kind, form.engine === "cura" ? null : selectedPrinter));
+    setOfficialManualModel(projectHint ? "" : defaultOfficialModelFilter(kind, form.engine === "cura" ? null : selectedPrinter));
+    setOfficialQuery(projectHint.slice(0, 80));
     setOfficialVendor("");
     // Open immediately: network catalogue/status discovery must never make the
     // profile-search button appear inert on a slow or unreachable installer.
@@ -2641,7 +2782,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       : engines.find(row => row.key === form.engine && row.available)?.installed_version;
     if (!targetVersion) {
       try {
-        const inventory = await apiFetch("/api/printing/slicer/engines/operations/");
+        const inventory = await engineRequest(engineStatusUrl);
         const active = inventory.installed_versions?.[form.engine]?.find(row => row.active === true);
         if (inventory.host_updater_connected && active?.version) targetVersion = active.version;
         else {
@@ -2673,7 +2814,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     setOfficialSourceInfo(null);
     setOfficialError("");
     loadOfficialVendors(targetVersion, kind);
-    setOfficialQuery("");
+    setOfficialQuery(projectHint.slice(0, 80));
     setOfficialResults(null); // Never carry results into another engine/vendor catalogue.
     setOfficialImportNotice("");
     setOfficialImportTarget("");
@@ -2792,13 +2933,15 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         {editorOpen && <button type="button"
           disabled={busy||loading||!canPrepare||!projectPlates.some(plate=>plate.objects.length)}
           onClick={()=>openProjectNameDialog("project")}>Save project (.3mf)</button>}
-        {editorOpen && <button type="button" disabled={busy||loading||!canPrepare}
-          onClick={()=>projectFileRef.current?.click()}>Open project (.3mf)</button>}
-        {editorOpen && <input ref={projectFileRef} className="slicerProjectHiddenInput" type="file" accept={printFileAccept(".3mf")}
-          aria-label="Choose MakerVault project 3MF" onChange={event=>{
+        <button type="button" disabled={busy||loading||!canPrepare}
+          onClick={()=>projectFileRef.current?.click()}>Open project (.3mf)</button>
+        {externalReport && <button type="button" disabled={busy||loading}
+          onClick={() => {setExternalError(""); setExternalReviewOpen(true);}}>Imported 3MF settings</button>}
+        <input ref={projectFileRef} className="slicerProjectHiddenInput" type="file" accept={printFileAccept(".3mf")}
+          aria-label="Choose project 3MF" onChange={event=>{
             const file=event.target.files?.[0];event.target.value="";
             if(file)importProjectFile(file);
-          }}/>}
+          }}/>
         <button type="button" disabled={busy||loading||!canPrepare}
           onClick={resetSlicerWorkspace}>New project / Reset slicer</button>
         <button type="button" onClick={onBack}>← Printing overview</button>
@@ -2987,6 +3130,12 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       <div className="slicerSetupHeading"><h3 id="slicer-preparation-heading">Slicer setup</h3></div>
       {error && <p className="integrationError" role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
+      {running && <div className="printingStack" role="status" aria-label="Active slicing jobs">
+        {activeSliceJobs.slice(0, 3).map(job => <small key={job.id}>
+          {job.input_asset?.name || "Model"}: {sliceJobProgressLabel(job)}
+        </small>)}
+        {activeSliceJobs.length > 3 && <small>{activeSliceJobs.length - 3} more active jobs in saved slices.</small>}
+      </div>}
       <form id="slicer-configuration-form" className="formGrid" onSubmit={event => { event.preventDefault(); saveDraft("draft"); }}>
         <div className="full slicerEngineSelection">
           <strong className="slicerEngineSelectionLabel">Slicing engine</strong>
@@ -3005,6 +3154,10 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
                 issues.map(item => "• " + item.label + " (" + item.status.replaceAll("_"," ") + ")").join("\n") +
                 "\n\nYour edits will be preserved. Switch engines anyway?"
               )) return;
+              if (key !== form.engine) {
+                setCuraRecipe(null);
+                setCuraSecondFilament("");
+              }
               manuallyChosenProfiles.current.clear();
               setFlushSettings(null);
               setSlotFilamentProfiles([]);
@@ -3331,7 +3484,8 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     </Modal>}
     {profileModal === "engines" && <Modal title="Slicer engine installations"
       subtitle="Optional self-hosted engines" onClose={() => { setProfileModal(""); refreshEngineInstallation(); }} wide>
-      <SlicerEngineManager engines={engines} onChanged={refreshEngineInstallation} />
+      <SlicerEngineManager engines={engines} onChanged={refreshEngineInstallation}
+        onOperationQueued={() => setEngineLifecyclePending(true)} />
       <div style={{paddingTop:"0.75rem"}}>
         <a href="https://github.com/gavrd7/MakerVault/blob/main/docs/guide/3d-printing/slicer.md"
           target="_blank" rel="noopener noreferrer">
@@ -3671,7 +3825,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         <div className="slicerMobileJobActions">
           <button type="button" className="slicerMobileActionsToggle" aria-expanded={mobileActionsOpen}
             onClick={() => setMobileActionsOpen(value => !value)}>
-              {isCuraSubmissionBlocked(previewJob) ? "File actions" : <>File &amp; printer actions</>}
+              {isSlicerSubmissionBlocked(previewJob) ? "File actions" : <>File &amp; printer actions</>}
             </button>
         <div className={"formActions slicerMobileActionContents" + (mobileActionsOpen ? " mobileOpen" : "")}
           style={{ justifyContent: "flex-start" }}>
@@ -3680,7 +3834,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
           {previewJob.settings?.workflow !== "quick" && !previewJob.gcode_in_library && <button type="button" disabled={busy}
             onClick={() => saveOutputToLibrary(previewJob)}>Add G-code to library</button>}
           {previewJob.settings?.workflow !== "quick" && previewJob.gcode_in_library && <button type="button" onClick={onOpenGcode}>Open G-code library</button>}
-          {canPrint && !isCuraSubmissionBlocked(previewJob) && previewJob.settings?.workflow !== "quick" && <>
+          {canPrint && !isSlicerSubmissionBlocked(previewJob) && previewJob.settings?.workflow !== "quick" && <>
             <button type="button"
               onClick={() => requestPrint(previewJob, "upload")}>Upload to printer</button>
             <button type="button" className="primary"
@@ -3711,9 +3865,11 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
           <button type="button" disabled={busy} onClick={() => {
             setSelectSavedJobs(value => !value); setSelectedSavedJobIds([]);
           }}>{selectSavedJobs ? "Cancel selection" : "Select entries"}</button>
-          <button type="button" disabled={busy} onClick={() => bulkRemoveSavedJobs("drafts")}>Remove all drafts</button>
-          <button type="button" disabled={busy} onClick={() => bulkRemoveSavedJobs("slices")}>Remove all slices</button>
-          <button type="button" disabled={busy} onClick={removeAllUnsavedGcode}>Remove all unsaved G-code</button>
+          <button type="button" disabled={busy} onClick={() => bulkRemoveSavedJobs("drafts")}>Remove drafts</button>
+          <button type="button" disabled={busy} onClick={() => bulkRemoveSavedJobs("slices")}>Remove completed slices</button>
+          <button type="button" disabled={busy} onClick={() => bulkRemoveSavedJobs("failed")}>Remove failed slices</button>
+          <button type="button" disabled={busy} onClick={removeAllUnsavedGcode}>Remove unsaved G-code</button>
+          <button type="button" disabled={busy} onClick={() => bulkRemoveSavedJobs("removed_gcode_history")}>Clear removed G-code history</button>
         </>}
       </div>
       {selectSavedJobs && mayDeleteDraft && <div className="slicerSavedJobSelectionBar" role="group" aria-label="Select saved slicing entries">
@@ -3725,7 +3881,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
           onClick={() => setSelectedSavedJobIds([])}>Clear selection</button>
         <button type="button" disabled={busy || !selectedSavedJobCount}
           onClick={() => bulkRemoveSavedJobs("selected")}>Delete selected ({selectedSavedJobCount})</button>
-        <small className="slicerSavedJobSelectionHelp">Only inactive jobs can be selected. Selection covers the loaded list; remove-all buttons cover older entries too.</small>
+        <small className="slicerSavedJobSelectionHelp">Only inactive jobs can be selected. Selection covers the loaded list. Bulk cleanup includes older entries.</small>
       </div>}
       <h3>Saved slicing drafts and slices</h3>
       <div className="slicerSavedJobFilterRow">
@@ -3736,6 +3892,8 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
             <option value="all">All entries</option>
             <option value="drafts">Drafts (not sliced)</option>
             <option value="slices">Completed slices</option>
+            <option value="failed">Failed slices</option>
+            <option value="removed_gcode_history">Removed G-code history</option>
             <option value="other">Failed / inactive / active</option>
           </select>
         </label>
@@ -3757,16 +3915,18 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
               {job.settings.plate_label || "Plate 1"}: {job.settings.plate_objects.length} model instance{job.settings.plate_objects.length === 1 ? "" : "s"} · preparation-only
             </small>}
             <small>{job.spool?.name ? "Spool " + job.spool.name + " · " : ""}
-              {job.status === "completed" ? (isCuraSubmissionBlocked(job)
-                ? "G-code saved privately. Printer submission requires a matching single-tool profile."
+              {job.status === "completed" ? (isExpandedCrealityOffline(job)
+                ? "G-code saved privately for offline preview; this output is not eligible for printer submission."
+                : expandedCrealityDispatchEligible(job) ? "G-code ready for CFS print review."
+                : isCuraSubmissionBlocked(job) ? "G-code saved privately. Printer submission requires a matching single-tool profile."
                 : "G-code saved privately; inspect before printing") :
                 job.status === "draft" ? "Configuration saved; not sliced" :
-                job.message || "Waiting for job update"}</small>
+                (sliceJobProgressLabel(job) || job.message || "Waiting for job update")}</small>
             {job.status === "failed" && <details className="slicerSlicingHelp">
               <summary>Understand this slicing failure and how to fix it</summary>
               {job.engine === "crealityprint" && (/\[creality-cli-validation-error\]|CLI_VALIDATE_ERROR\s*\(-51\)|exit code 205|exit 205/i.test(job.message || "")) ? <>
                 <p><strong>Confirmed:</strong> Creality Print returned native CLI_VALIDATE_ERROR (-51, Linux exit 205) while validating MakerVault's generated 3MF.</p>
-                <p><strong>Next step:</strong> Investigate the embedded project settings and Creality's validation output. This code does not identify which parameter failed. Your two model positions and CFS assignments are saved; do not reimport the official presets or reposition the models to troubleshoot this adapter failure.</p>
+                <p><strong>Next step:</strong> Investigate the embedded project settings and Creality's validation output. This code does not identify which parameter failed. Your model positions and CFS assignments are saved; do not reimport the official presets or reposition the models to troubleshoot this adapter failure.</p>
               </> : job.engine === "crealityprint" && (job.message || "").includes("[creality-project-version-unsupported]") ? <>
                 <p><strong>Confirmed:</strong> Creality Print rejected the native project's generator/file version (-24, Linux exit 232).</p>
                 <p><strong>Next step:</strong> The MakerVault 3MF adapter must emit a generator version accepted by the installed engine. Reimporting filament profiles will not correct it.</p>
@@ -3798,6 +3958,9 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
                 ) : (
                   <p><strong>Why no setting is shown:</strong> This saved failure contains only the error category, not OrcaSlicer's rejected setting names. Updating MakerVault cannot recover details that were never saved with the job. Open this configuration and start a new slice using the updated worker to capture any setting names OrcaSlicer reports. Do not change retraction values by guesswork.</p>
                 )}
+              </> : job.engine === "anycubicslicernext" && /has not passed native qualification/.test(job.message || "") ? <>
+                <p><strong>Confirmed:</strong> MakerVault stopped this job before running Anycubic. The active executable or a requested project feature does not have matching native 3MF test evidence.</p>
+                <p><strong>Next step:</strong> Check the active installation and its native 3MF qualification in Engine Manager. Re-importing the Kobra X presets won’t fix a missing engine qualification.</p>
               </> : /239|compatib|native machine identity/i.test(job.message || "") ? <>
                 <p>The native printer and process identities may not match. The exit code alone cannot establish the exact cause.</p>
                 <p><strong>Next steps:</strong> Select the matching official printer and process profiles, or a compatible self-contained custom printer profile with unchanged machine geometry and nozzle.</p>
@@ -3810,7 +3973,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
                 Open setup to repair and retry
               </button>
             </details>}
-            {(job.status === "queued" || job.status === "running") && <progress value={job.progress || 0} max="100" aria-label="Slicing progress" />}
+            {(job.status === "queued" || job.status === "running") && <progress value={sliceJobNativePercent(job)} max="100" aria-label={sliceJobProgressLabel(job)} />}
           </div>
           <div className="cameraSourceActions">
             {["draft", "failed", "cancelled", "stale"].includes(job.status) &&
@@ -3825,7 +3988,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
             {mayCancel && (job.status === "draft" || job.status === "queued") && <button type="button" disabled={busy} onClick={() => cancelPending(job)}>Cancel {job.status === "queued" ? "queued slice" : "draft"}</button>}
             {job.status === "completed" && job.output_asset?.id &&
               <button type="button" onClick={() => setPreviewJobId(job.id)}>Preview G-code</button>}
-            {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset?.id && canPrint && !isCuraSubmissionBlocked(job) && <button type="button" className="primary" disabled={busy} onClick={() => requestPrint(job)}>Print from slicer</button>}
+            {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset?.id && canPrint && !isSlicerSubmissionBlocked(job) && <button type="button" className="primary" disabled={busy} onClick={() => requestPrint(job)}>Print from slicer</button>}
             {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset_id && !job.gcode_in_library &&
               <button type="button" disabled={busy} onClick={() => saveOutputToLibrary(job)}>Add G-code to library</button>}
             {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset_id && job.gcode_in_library &&
@@ -3837,9 +4000,22 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         onClick={() => setVisibleDraftCount(count => count + 15)}>
         Show older entries ({filteredSavedJobs.length - visibleDraftCount} remaining)
       </button>}
-      </div> : <p>No {savedJobFilter === "all" ? "slicing entries" : savedJobFilter} found.</p>}
+      </div> : <p>No {savedJobFilter === "all" ? "slicing entries" : savedJobFilter === "removed_gcode_history" ? "removed G-code history entries" : savedJobFilter} found.</p>}
       </>}
     </Modal>}
+    {(externalPreview || (externalReport && externalReviewOpen)) && <SlicerExternalProjectReview
+      report={externalPreview?.report || externalReport} preview={!!externalPreview} busy={busy} error={externalError}
+      replace={projectPlates.some(plate => plate.objects.length || plate.volumes?.length)}
+      onClose={() => {setExternalPreview(null); setExternalReviewOpen(false); setExternalError("");}}
+      onImport={commitExternalProject}
+      onSearch={(kind, name) => {setExternalReviewOpen(false); void openOfficialSearch(kind, name);}}
+      onApply={Object.keys(externalReport?.controls || {}).length ? applyExternalProcessSettings : null}
+      materialSlots={(selectedPrinter?.slots || []).filter(slot => slot.is_loaded && slot.slot_index != null &&
+        Number.isInteger(Number(slot.slot_index)) && Number(slot.slot_index) >= 0 && Number(slot.slot_index) <= 63)
+        .map(slot => ({id: String(slot.id), label: "Slot " + (Number(slot.slot_index) + 1) + " · " +
+          (slot.product_name || slot.material || "Loaded filament")}))}
+      onAssign={assignExternalMaterialSlots}
+      profileCopy={["crealityprint", "bambustudio"].includes(form.engine)}/>}
     {projectNameAction && <Modal title={projectNameAction==="project"?"Save project (.3mf)":"Export Project (.3mf)"}
       subtitle="Name your complete MakerVault project. All build plates and saved model settings will be included."
       onClose={()=>setProjectNameAction(null)}>

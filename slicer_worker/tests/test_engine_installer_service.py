@@ -1,4 +1,5 @@
 """Offline tests for the isolated browser engine-installer service."""
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -21,6 +22,86 @@ def release():
                 "download/v7.3.1/CrealityPrint-V7.3.1.6378-x86_64-Release.AppImage",
         }],
     }]
+
+
+class ProfileMetadataTests(unittest.TestCase):
+    @patch.object(installer, "_request")
+    def test_exact_official_release_and_tag_paths(self, request):
+        for repo, ref in (("prusa3d/PrusaSlicer", "version_2.9.8"),
+                          ("CrealityOfficial/CrealityPrint", "v7.3.2"),
+                          ("bambulab/BambuStudio", "v02.09.02.62"),
+                          ("Snapmaker/OrcaSlicer", "v2.4.1"),
+                          ("elegooofficial/ElegooSlicer", "v1.5.3.5")):
+            for prefix in ("releases/tags/", "git/ref/tags/"):
+                with self.subTest(repo=repo, ref=ref, prefix=prefix):
+                    request.return_value = io.BytesIO(b'{"tag_name":"ok","ignored":true}')
+                    self.assertEqual(installer._profile_metadata(repo, prefix + ref),
+                                     {"tag_name": "ok"})
+                    request.assert_called_with("https://api.github.com/repos/" + repo + "/" + prefix + ref)
+
+    @patch.object(installer, "_request")
+    def test_rejects_nonexact_or_untrusted_paths_without_network(self, request):
+        for repo, resource in (("prusa3d/PrusaSlicer", "releases/tags/version_2x9x8"),
+                               ("prusa3d/PrusaSlicer", "releases/tags/version_2.9.8?x=1"),
+                               ("prusa3d/PrusaSlicer", "releases/tags/../latest"),
+                               ("someone/PrusaSlicer", "releases/tags/version_2.9.8")):
+            with self.subTest(resource=resource):
+                with self.assertRaises(ValueError):
+                    installer._profile_metadata(repo, resource)
+        request.assert_not_called()
+
+
+class DownloadProgressTests(unittest.TestCase):
+    def test_download_reports_each_percentage_once_and_still_checks_bytes(self):
+        class ShortReadResponse(io.BytesIO):
+            def read(self, size=-1):
+                return super().read(min(size, 1024))
+
+        body = b"0" * (256 * 1024)
+        release = {
+            "bundle_url": "https://github.com/example/engine/releases/download/v1/engine.AppImage",
+            "bundle_sha256": hashlib.sha256(body).hexdigest(),
+            "asset_size": len(body),
+        }
+        with TemporaryDirectory() as tmp, patch.object(
+            installer.urllib.request, "build_opener",
+        ) as build_opener:
+            target = Path(tmp) / "runtime"
+            build_opener.return_value.open.return_value = ShortReadResponse(body)
+            progress = []
+            installer._download(release, target, progress.append)
+            self.assertEqual(progress, list(range(66)))
+            self.assertEqual(target.read_bytes(), body)
+
+            build_opener.return_value.open.return_value = ShortReadResponse(b"1" * len(body))
+            with self.assertRaisesRegex(ValueError, "failed SHA-256 verification"):
+                installer._download(release, Path(tmp) / "mismatch", lambda _: None)
+
+
+class ImmediateCompletionTests(unittest.TestCase):
+    def test_fast_worker_still_acknowledges_a_queued_install_or_uninstall(self):
+        def complete_immediately(op_id, *_args):
+            installer.OPERATIONS[op_id]["status"] = "completed"
+
+        class InlineThread:
+            def __init__(self, *, target, args, daemon):
+                self.args = args
+
+            def start(self):
+                complete_immediately(*self.args)
+
+        approved = {"engine": "prusaslicer", "version": "2.9.8", "bundle_sha256": "b" * 64}
+        with (patch.object(installer, "OPERATIONS", {}),
+              patch.object(installer, "_persist_operations"),
+              patch.object(installer, "Thread", InlineThread),
+              patch.object(installer, "catalogue_response", return_value={"releases": [approved]}),
+              patch.object(installer, "release_catalogue", side_effect=AssertionError("No network discovery during admission")),
+              patch.object(installer, "installed_versions", return_value={"prusaslicer": [approved]})):
+            for request in (lambda: installer.start_install("prusaslicer", "2.9.8", "b" * 64),
+                            lambda: installer.start_lifecycle("prusaslicer", "all", "uninstall")):
+                response = request()
+                self.assertEqual(response["status"], "queued")
+                self.assertEqual(installer.OPERATIONS[response["id"]]["status"], "completed")
 
 
 class InstallerTests(unittest.TestCase):
@@ -190,7 +271,7 @@ class InstallerTests(unittest.TestCase):
             # Snapmaker fork remains gated after its real CLI crash.
             # Prusa uses official Flathub/OSTree, not the GitHub releases API.
             qualified = len(installer.SUPPORTED) - 2 - int(not installer.SNAPMAKER_NATIVE_VERIFIED)
-            self.assertEqual(request.call_count, qualified + 1)  # One pinned MakerVault 2.5.3 release lookup.
+            self.assertEqual(request.call_count, qualified + len(installer.REVIEWED_ORCA_DOWNLOADS))
 
     def test_bambu_is_listed_normally_with_verified_upstream_digest(self):
         from io import BytesIO
@@ -236,16 +317,35 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("crealityprint", {row["engine"] for row in rows})
 
     def test_reviewed_orca_253_requires_exact_makervault_release_identity(self):
+        self._assert_reviewed_orca_identity("2.5.3")
+
+    def test_reviewed_orca_254_requires_exact_makervault_release_identity(self):
+        self._assert_reviewed_orca_identity("2.5.4")
+
+    def test_orca_254_install_refuses_unreviewed_asset_before_download(self):
+        sha = installer.REVIEWED_ORCA_254_SHA256
+        release = {
+            "engine": "orcaslicer", "version": "2.5.4", "source": "makervault-reviewed-release",
+            "bundle_sha256": sha, "binary_sha256": sha,
+            "bundle_url": "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.4/Orca.AppImage",
+        }
+        with (patch.object(installer, "_request") as request,
+              patch.object(installer, "_write_operation") as status):
+            installer._install("unreviewed", release)
+        request.assert_not_called()
+        self.assertEqual(status.call_args.kwargs["status"], "failed")
+        self.assertIn("not approved", status.call_args.kwargs["message"])
+
+    def _assert_reviewed_orca_identity(self, version):
         from io import BytesIO
 
-        tag = installer.REVIEWED_ORCA_253_TAG
-        filename = installer.REVIEWED_ORCA_253_ASSET
+        tag, filename, sha = installer.REVIEWED_ORCA_DOWNLOADS[version]
         url = "https://github.com/gavrd7/MakerVault/releases/download/" + tag + "/" + filename
         correct = {
             "tag_name": tag, "draft": False, "prerelease": False,
             "assets": [{
                 "name": filename, "size": 180000000,
-                "digest": "sha256:" + installer.REVIEWED_ORCA_253_SHA256,
+                "digest": "sha256:" + sha,
                 "browser_download_url": url,
             }],
         }
@@ -261,20 +361,20 @@ class InstallerTests(unittest.TestCase):
             with patch.object(installer.platform, "machine", return_value="x86_64"), \
                  patch.object(installer, "_request", side_effect=fake_request):
                 return [row for row in installer.release_catalogue()
-                        if row["engine"] == "orcaslicer" and row["version"] == "2.5.3"]
+                        if row["engine"] == "orcaslicer" and row["version"] == version]
 
         accepted = run(correct)
         self.assertEqual(len(accepted), 1)
-        self.assertEqual(accepted[0]["bundle_sha256"], installer.REVIEWED_ORCA_253_SHA256)
+        self.assertEqual(accepted[0]["bundle_sha256"], sha)
         self.assertEqual(accepted[0]["bundle_url"], url)
         self.assertEqual(accepted[0]["source"], "makervault-reviewed-release")
         for change in (
             {"draft": True},
             {"prerelease": True},
-            {"tag_name": "orcaslicer-2.5.3-mv0"},
+            {"tag_name": tag.replace("-mv1", "-mv0")},
             {"assets": [{**correct["assets"][0], "digest": "sha256:" + "0" * 64}]},
             {"assets": [{**correct["assets"][0], "browser_download_url":
-                        "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.3/" + filename}]},
+                        f"https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v{version}/" + filename}]},
         ):
             with self.subTest(change=change):
                 self.assertEqual(run({**correct, **change}), [])

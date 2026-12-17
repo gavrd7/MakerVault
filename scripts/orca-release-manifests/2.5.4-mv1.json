@@ -1,0 +1,31 @@
+{
+  "release": "2.5.4-mv1",
+  "upstream": "74449c731fb5ebcbb13dd950aa2016feef83a76c",
+  "patch": "scripts/orca-release-manifests/2.5.4-mv1.patch",
+  "patch_sha256": "e14fc1a81869f7b66e73032f44da80387047463dbc33f217d54284071fd66575",
+  "sources": [
+    {
+      "name": "ffmpeg-n7.0.3.tar.gz",
+      "url": "https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n7.0.3.tar.gz",
+      "sha256": "deedcabe339165214a3637df4c86a507aef0d793cf8774ff68735f4737e8ddbc",
+      "provenance": "Exact Linux FFmpeg source selected by v2.5.4 deps/FFMPEG/FFMPEG.cmake. Verify its configured flags, linked or shipped libraries and notices against the candidate."
+    },
+    {
+      "name": "Python-3.12.13.tar.xz",
+      "url": "https://www.python.org/ftp/python/3.12.13/Python-3.12.13.tar.xz",
+      "sha256": "c08bc65a81971c1dd5783182826503369466c7e67374d1646519adf05207b684",
+      "provenance": "Exact CPython source selected by v2.5.4 deps/python3/python3.cmake for Linux. Match the embedded runtime and its shipped packages before publication."
+    },
+    {
+      "name": "pip-25.0.1.tar.gz",
+      "url": "https://files.pythonhosted.org/packages/source/p/pip/pip-25.0.1.tar.gz",
+      "sha256": "88f96547ea48b940a3a385494e181e29fb8637898f88d88737c5049780f196ea",
+      "provenance": "Source for the pip wheel bundled by CPython 3.12.13 ensurepip. Check the AppImage for exact installed or bundled pip and vendored package identities; do not assume source correspondence from the earlier MakerVault build."
+    }
+  ],
+  "review_requirements": [
+    "Compare the Linux x86-64 AppImage inventory and build/link inputs with v2.5.4 dependency recipes. Verify the exact FFmpeg build flags, embedded CPython and pip, any uv binary and Rust crates, and actual distro-built libraries (including SQLite and Expat if present). Add missing matching source and licence notices before publication.",
+    "Review captured build dependencies and recursive source snapshots against the actual ELF linkage/static archives, particularly libdatachannel, wxWidgets and OCCT. Record applicable notices, exact selected source and any required relinking materials; do not substitute older binaries or source bundles.",
+    "Require the native K1 and K2 single-tool and K2 two-tool runs to pass using official v2.5.4 profile inheritance and the unmodified 30 mm K2 setting. Separately qualify the exact checksum for Engine Manager install/selection, compatible profiles, slicing and rollback before catalogue registration."
+  ]
+}

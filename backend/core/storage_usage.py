@@ -3,8 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from django.db import transaction
+from django.db.models import Exists, OuterRef
 
-from .models import FileAsset, InventoryItem, Project, StorageSettings, UserStorageProfile
+from .models import FileAsset, InventoryItem, ModelRevisionAsset, Project, StorageSettings, UserStorageProfile
 
 
 GIB = 1024 * 1024 * 1024
@@ -59,12 +60,18 @@ def _asset_size(asset: FileAsset) -> int:
 def calculate_user_storage(user) -> StorageUsage:
     models_bytes = project_files_bytes = images_bytes = other_files_bytes = 0
 
-    assets = FileAsset.objects.filter(owner=user)
+    model_links = ModelRevisionAsset.objects.filter(file_asset_id=OuterRef("pk"))
+    assets = (
+        FileAsset.objects.filter(owner=user)
+        .only("category", "file", "metadata", "project")
+        .annotate(has_model_revision=Exists(model_links))
+        .order_by()
+    )
     for asset in assets.iterator():
         size = _asset_size(asset)
         if asset.category == "image":
             images_bytes += size
-        elif asset.model_revisions.exists() or asset.category in {"mesh", "slicer", "cad"}:
+        elif asset.has_model_revision or asset.category in {"mesh", "slicer", "cad"}:
             models_bytes += size
         elif asset.project_id:
             project_files_bytes += size

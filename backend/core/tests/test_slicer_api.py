@@ -39,6 +39,66 @@ class SliceJobApiTests(TestCase):
             content_type="application/json",
         )
 
+    def test_job_progress_only_returns_owned_small_projection(self):
+        from unittest.mock import patch
+
+        self.client.force_login(self.owner)
+        job = self.post().json()["job"]["id"]
+        SliceJob.objects.filter(pk=job).update(status="queued", message="Queued.")
+        self.client.force_login(self.other)
+        self.other.user_permissions.add(Permission.objects.get(codename="add_fileasset"))
+        foreign_asset = FileAsset.objects.create(owner=self.other, name="Other model", category="mesh",
+            metadata={"extension": ".stl", "original_name": "other.stl"})
+        foreign_printer = Printer.objects.create(owner=self.other, name="Other printer", model="Test FDM")
+        payload = dict(self.payload)
+        payload.update(input_asset_id=str(foreign_asset.pk), printer_id=str(foreign_printer.pk))
+        other = self.post(payload).json()["job"]["id"]
+        self.client.force_login(self.owner)
+        with patch("core.slicer_api.verified_installation") as probe:
+            response = self.client.get(self.url, {"progress_ids": f"{job},{other}"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "no-store")
+        probe.assert_not_called()
+        row, = response.json()["jobs"]
+        self.assertEqual(set(row), {"id", "status", "message", "progress", "updated_at", "progress_phase", "native_progress"})
+        self.assertEqual(row["id"], job)
+        self.assertEqual(row["progress_phase"]["stage"], 1)
+
+    def test_job_progress_reads_native_counter_only_while_eligible_job_is_running(self):
+        from unittest.mock import patch
+        from core.slicer_progress import IN_WORKER, PREPARING
+
+        self.client.force_login(self.owner)
+        job_id = self.post().json()["job"]["id"]
+        counter = {"plate_index": 1, "plate_count": 1, "plate_percent": 42, "total_percent": 41}
+        defaults = {"engine": "orcaslicer", "engine_version": "2.5.3",
+                    "status": "running", "message": IN_WORKER}
+        for engine, version in (("orcaslicer", "2.5.3"), ("orcaslicer", "2.5.0"),
+                                ("bambustudio", "02.09.01.70"), ("elegooslicer", "1.5.3.5"),
+                                ("snapmakerorca", "2.4.1")):
+            with self.subTest(engine=engine, version=version):
+                SliceJob.objects.filter(pk=job_id).update(**{**defaults, "engine": engine, "engine_version": version})
+                with patch("core.slicer_worker_client.read_native_progress", return_value=counter) as read:
+                    jobs = self.client.get(self.url, {"progress_ids": job_id}).json()["jobs"]
+                    self.assertEqual(jobs[0]["native_progress"], counter)
+                    read.assert_called_once_with(uuid.UUID(job_id))
+        # Older workers or unqualified native versions reply with no frame.
+        with patch("core.slicer_worker_client.read_native_progress", return_value=None):
+            self.assertIsNone(self.client.get(self.url, {"progress_ids": job_id}).json()["jobs"][0]["native_progress"])
+        for changes in ({"message": PREPARING}, {"engine": "prusaslicer"}, {"engine": "cura"}, {"status": "completed"}):
+            SliceJob.objects.filter(pk=job_id).update(**{**defaults, **changes})
+            with patch("core.slicer_worker_client.read_native_progress") as read:
+                self.assertIsNone(self.client.get(self.url, {"progress_ids": job_id}).json()["jobs"][0]["native_progress"])
+                read.assert_not_called()
+
+    def test_job_progress_requires_authentication_and_bounds(self):
+        value = str(uuid.uuid4())
+        self.assertEqual(self.client.get(self.url, {"progress_ids": value}).status_code, 302)
+        self.client.force_login(self.owner)
+        for invalid in ("", "bogus", ",".join([value] * 101), [value, value]):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(self.client.get(self.url, {"progress_ids": invalid}).status_code, 400)
+
     def test_named_plate_metadata_and_saved_job_agree_for_all_six_engines(self):
         from unittest.mock import patch
 
@@ -76,6 +136,36 @@ class SliceJobApiTests(TestCase):
         self.client.force_login(self.other)
         self.assertEqual(self.client.get(url).status_code, 404)
 
+    def test_elegoo_canvas_advertises_only_qualified_native_printer(self):
+        from unittest.mock import patch
+
+        self.client.force_login(self.owner)
+        cases = [
+            ("Elegoo Centauri Carbon 2 0.4 nozzle", "1.5.3.5", "1", "18", True),
+            ("Elegoo Centauri Carbon 2 0.4 nozzle", "1.5.3.5", "0", "18", False),
+            ("Elegoo Centauri Carbon 2 0.4 nozzle", "1.5.3.4", "1", "18", False),
+            ("Creality K2 0.4 nozzle", "1.5.3.5", "1", "30", False),
+            ("Creality K2 0.4 nozzle", "1.5.3.5", "1", "18", False),
+        ]
+        for name, version, mms, cut, ready in cases:
+            with self.subTest(name=name, version=version, mms=mms, cut=cut):
+                profile, _ = SlicerProfile.objects.get_or_create(
+                    owner=self.owner, file_asset=self.input_asset,
+                    engine="elegooslicer", engine_version=version, kind="printer",
+                    name=name, content_sha256="0" * 64,
+                )
+                with patch("core.slicer_api.resolved_native_profile", return_value=json.dumps(
+                        {"name": name, "nozzle_diameter": ["0.4"], "support_mms": mms,
+                         "retraction_distances_when_cut": [cut]}).encode()), patch(
+                        "core.slicer_api.inspect_orca_plate", return_value={}):
+                    result = self.client.get(f"/api/printing/slicer/profiles/{profile.pk}/plate/")
+                self.assertEqual(result.status_code, 200, result.content)
+                topology = result.json()["plate"]["native_tool_topology"]
+                self.assertEqual(topology.get("qualified_plain_canvas_plate", False), ready)
+                self.assertEqual(topology.get("native_runtime_unavailable", False), cut == "30")
+                if cut == "30":
+                    self.assertIn("30 mm cut retraction", topology["reason"])
+
     def test_private_slicer_input_does_not_appear_in_files_and_can_be_drafted(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
         import struct
@@ -90,6 +180,10 @@ class SliceJobApiTests(TestCase):
         self.assertEqual(uploaded.status_code, 201, uploaded.content)
         asset = FileAsset.objects.get(pk=uploaded.json()["asset_id"])
         self.assertTrue(asset.metadata["slicer_temporary"])
+        import hashlib
+        self.assertEqual(asset.sha256, hashlib.sha256(stl).hexdigest())
+        with asset.file.open("rb") as stored:
+            self.assertEqual(stored.read(), stl)
         listed = self.client.get("/api/files/")
         self.assertNotIn(str(asset.pk), str(listed.json()))
         job = self.post({**self.payload, "input_asset_id": str(asset.pk)})
@@ -836,6 +930,60 @@ class SliceJobApiTests(TestCase):
             self.assertTrue(result.json()["preview_enabled"])
             self.assertFalse(result.json()["worker_configured"])
             self.assertFalse(result.json()["deployment_enabled"])
+
+    def test_engine_summary_verifies_health_without_loading_engine_details(self):
+        from unittest.mock import patch
+
+        self.client.force_login(self.owner)
+        with patch.dict("os.environ", {"MAKERVAULT_SLICER_WORKER_URL": "http://worker:8088"}), patch(
+            "core.slicer_api.verified_installation",
+            return_value={"anycubicslicernext": {"version": "2.0.0.7"}},
+        ) as verify, patch("core.slicer_api.engine_catalogue") as catalogue:
+            response = self.client.get("/api/printing/slicer/engines/?summary=1")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {
+            "worker_configured": True,
+            "worker_status": "ready",
+            "can_verify_profiles": False,
+            "deployment_enabled": True,
+            "preview_enabled": False,
+        })
+        verify.assert_called_once()
+        catalogue.assert_not_called()
+
+    def test_cura_and_anycubic_installer_reads_can_overlap(self):
+        from threading import Event
+        from unittest.mock import patch
+
+        self.client.force_login(self.owner)
+        self.owner.is_superuser = True
+        self.owner.save(update_fields=["is_superuser"])
+        cura_entered = Event()
+        anycubic_entered = Event()
+
+        def cura_inventory():
+            cura_entered.set()
+            self.assertTrue(anycubic_entered.wait(3))
+            return [{"version": "5.14.1", "status": "baseline_qualified"}], "5.14.1"
+
+        def installer_status(method, path):
+            self.assertEqual((method, path), ("GET", "/status"))
+            self.assertTrue(cura_entered.wait(3))
+            anycubic_entered.set()
+            return {}
+
+        with patch("core.slicer_api.verified_installation", return_value={
+            "anycubicslicernext": {"version": "2.0.0.7"},
+        }), patch("core.slicer_cura_preview_contract.cura_workbench_enabled", return_value=True), patch(
+            "core.slicer_cura_catalogue_api.cura_runtime_inventory", side_effect=cura_inventory,
+        ), patch("core.slicer_engine_installer_client.installer_request", side_effect=installer_status) as status:
+            response = self.client.get("/api/printing/slicer/engines/")
+        self.assertEqual(response.status_code, 200)
+        rows = {row["key"]: row for row in response.json()["engines"]}
+        self.assertEqual(rows["cura"]["cura_selected_version"], "5.14.1")
+        self.assertTrue(rows["anycubicslicernext"]["available"])
+        self.assertFalse(rows["anycubicslicernext"]["native_3mf_reviewed"])
+        status.assert_called_once()
 
     def test_slicer_reports_signed_cura_inventory_without_generic_worker_admission(self):
         from unittest.mock import patch
@@ -1603,29 +1751,6 @@ class SliceJobApiTests(TestCase):
         self.assertEqual(self.client.delete(f"{self.url}{job_id}/").status_code, 200)
         self.assertFalse(SliceJob.objects.filter(pk=job_id).exists())
 
-    def test_external_creality_3mf_uses_safe_geometry_fallback_without_restoring_settings(self):
-        # A genuine external Creality .3mf has a 3D/3dmodel.model and
-        # Metadata/project_settings.config, not makervault-project.json.
-        import io
-        import zipfile
-        from django.core.files.uploadedfile import SimpleUploadedFile
-        self.client.force_login(self.owner)
-        archive_bytes = io.BytesIO()
-        with zipfile.ZipFile(archive_bytes, "w", zipfile.ZIP_DEFLATED) as archive:
-            archive.writestr("3D/3dmodel.model", "<model/>")
-            archive.writestr("Metadata/creality.config",
-                             '<config><metadata key="Application" value="Creality_Print"/></config>')
-            archive.writestr("Metadata/project_settings.config",
-                             '{"post_process": ["unsafe native settings are not imported"]}')
-        result = self.client.post("/api/printing/slicer/projects/import/", {
-            "file": SimpleUploadedFile("Knurled+Container+50x40mm.3mf",
-                                       archive_bytes.getvalue(), content_type="model/3mf"),
-        })
-        self.assertEqual(result.status_code, 422, result.content)
-        self.assertEqual(result.json()["code"], "external_3mf_project")
-        self.assertEqual(FileAsset.objects.filter(
-            owner=self.owner, metadata__uploaded_from="slicer-project").count(), 0)
-
     def test_missing_3mf_model_is_not_offered_as_external_geometry(self):
         import io
         import zipfile
@@ -1639,4 +1764,4 @@ class SliceJobApiTests(TestCase):
         })
         self.assertEqual(result.status_code, 422, result.content)
         self.assertNotIn("code", result.json())
-        self.assertIn("No supported 3MF printable model", result.json()["error"])
+        self.assertIn("required 3MF package part", result.json()["error"])

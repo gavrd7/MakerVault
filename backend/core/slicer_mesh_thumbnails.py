@@ -26,9 +26,9 @@ def render_mesh_thumbnails(rows, colours, *, sizes=(96, 300)):
             if len(faces) >= MAX_FACES:
                 raise ValueError("Thumbnail geometry budget exceeded")
             a, b, c = tri
-            u = [b[i]-a[i] for i in range(3)]
-            v = [c[i]-a[i] for i in range(3)]
-            normal = (u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0])
+            ux, uy, uz = b[0]-a[0], b[1]-a[1], b[2]-a[2]
+            vx, vy, vz = c[0]-a[0], c[1]-a[1], c[2]-a[2]
+            normal = (uy*vz-uz*vy, uz*vx-ux*vz, ux*vy-uy*vx)
             norm = math.hypot(*normal)
             if norm < 1e-12:
                 continue
@@ -38,14 +38,14 @@ def render_mesh_thumbnails(rows, colours, *, sizes=(96, 300)):
             points = []
             for x,y,z in tri:
                 # Orthographic camera from negative X/Y and positive Z.
-                p = ((x-y)*.70710678, (x+y)*.40824829-z*.81649658,
-                     (x+y+z)*.57735027)
-                if not all(math.isfinite(k) for k in p):
+                px = (x-y)*.70710678
+                py = (x+y)*.40824829-z*.81649658
+                depth_z = (x+y+z)*.57735027
+                if not (math.isfinite(px) and math.isfinite(py) and math.isfinite(depth_z)):
                     raise ValueError("Non-finite thumbnail geometry")
-                for i in range(2):
-                    lo[i] = min(lo[i],p[i])
-                    hi[i] = max(hi[i],p[i])
-                points.append(p)
+                lo[0], lo[1] = min(lo[0], px), min(lo[1], py)
+                hi[0], hi[1] = max(hi[0], px), max(hi[1], py)
+                points.append((px, py, depth_z))
             faces.append((points, colour))
     if not faces:
         return {}
@@ -71,16 +71,20 @@ def render_mesh_thumbnails(rows, colours, *, sizes=(96, 300)):
         work += (x1-x0)*(y1-y0)
         if work>MAX_PIXEL_TESTS:
             raise ValueError("Thumbnail raster budget exceeded")
+        ax, ay, az = a
+        uz, vz = b[2]-az, c[2]-az
         for y in range(y0,y1):
-            dy=y+.5-a[1]
+            dy = y+.5-ay
+            dy_vx, ux_dy = dy*vx, ux*dy
+            row = y*n
             for x in range(x0,x1):
-                dx=x+.5-a[0]
-                t=(dx*vy-dy*vx)/det
-                s=(ux*dy-uy*dx)/det
+                dx = x+.5-ax
+                t = (dx*vy-dy_vx)/det
+                s = (ux_dy-uy*dx)/det
                 if t< -1e-8 or s< -1e-8 or t+s>1+1e-8:
                     continue
-                z=a[2]+t*(b[2]-a[2])+s*(c[2]-a[2])
-                i=y*n+x
+                z = az+t*uz+s*vz
+                i = row+x
                 if z>depth[i]:
                     depth[i]=z
                     rgba[i*4:i*4+4]=colour
@@ -144,12 +148,15 @@ def prepared_plate_thumbnails(source_models, display_colours, bindings=None, *,
         if not triangles:
             return {}
         lo=[min(p[i] for tri in triangles for p in tri) for i in range(3)]
-        hi=[max(p[i] for tri in triangles for p in tri) for i in range(3)]
-        pivot=((lo[0]+hi[0])/2,(lo[1]+hi[1])/2,lo[2])
+        # The pivot is centred in XY but sits on the lowest Z.
+        hi=[max(p[i] for tri in triangles for p in tri) for i in range(2)]
+        pivot_x, pivot_y, pivot_z = (lo[0]+hi[0])/2, (lo[1]+hi[1])/2, lo[2]
         matrix=list(map(float,_transform(item,0,0).split()))
+        xx, xy, xz, yx, yy, yz, zx, zy, zz, tx, ty, tz = matrix
+
         def mapped(p):
-            x,y,z=(p[i]-pivot[i] for i in range(3))
-            return tuple(matrix[i]*x+matrix[i+3]*y+matrix[i+6]*z+matrix[i+9] for i in range(3))
+            x, y, z = p[0]-pivot_x, p[1]-pivot_y, p[2]-pivot_z
+            return (xx*x+yx*y+zx*z+tx, xy*x+yy*y+zy*z+ty, xz*x+yz*y+zz*z+tz)
         placed=[tuple(mapped(p) for p in tri) for tri in triangles]
         dz=float(item.get("z_mm",0))-min(p[2] for tri in placed for p in tri)
         model_triangles = [tuple((x,y,z+dz) for x,y,z in tri) for tri in placed]

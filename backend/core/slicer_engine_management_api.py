@@ -90,27 +90,61 @@ def _sync_operations(rows):
     if not isinstance(rows, list) or len(rows) > 30:
         return
     permitted = set(ACTIVE) | {"completed", "failed", "cancelled"}
+    reports = {}
     for row in rows:
         if not isinstance(row, dict) or row.get("status") not in permitted:
             continue
         try:
-            operation_id = uuid.UUID(str(row["id"]))
+            reports[uuid.UUID(str(row["id"]))] = row
         except (TypeError, ValueError, KeyError):
             continue
-        operation = SlicerEngineOperation.objects.filter(pk=operation_id).first()
-        if not operation or operation.status in {"completed", "failed", "cancelled"}:
-            continue
+    # One lookup per poll, no writes unless the progress actually changed.
+    for operation in SlicerEngineOperation.objects.filter(pk__in=reports, status__in=ACTIVE):
+        row = reports[operation.pk]
         if row.get("engine") != operation.engine or row.get("version") != operation.version:
             continue
-        operation.status = row["status"]
+        status = row["status"]
+        if status in ACTIVE and ACTIVE.index(status) < ACTIVE.index(operation.status):
+            continue
         progress = row.get("progress")
-        if type(progress) is int and operation.progress <= progress <= 100:
-            operation.progress = progress
-        operation.status_message = str(row.get("message") or "")[:200]
-        if operation.status in {"completed", "failed", "cancelled"}:
-            operation.completed_at = timezone.now()
-        operation.save(update_fields=["status", "progress", "status_message",
-                                     "completed_at", "updated_at"])
+        if type(progress) is not int or not operation.progress <= progress <= 100:
+            progress = operation.progress
+        message = str(row.get("message") or "")[:200]
+        if (status, progress, message) == (operation.status, operation.progress, operation.status_message):
+            continue
+        now = timezone.now()
+        # Don't overwrite a newer observation from a concurrent poll.
+        SlicerEngineOperation.objects.filter(pk=operation.pk, status=operation.status,
+            progress=operation.progress, updated_at=operation.updated_at).update(
+                status=status, progress=progress, status_message=message,
+                completed_at=now if status not in ACTIVE else None, updated_at=now)
+
+
+def _engine_release_catalogue(enabled):
+    releases, catalogue_status, github_retry_at = [], "not_checked", None
+    if enabled:
+        try:
+            catalogue = installer_request("GET", "/catalog")
+            releases = catalogue.get("releases", [])
+            reset = catalogue.get("github_retry_at")
+            if type(reset) is int and 0 < reset < 4102444800:
+                github_retry_at = reset
+            reported_status = catalogue.get("status")
+            catalogue_status = (reported_status if reported_status in
+                                {"refreshing", "available", "empty", "unavailable"}
+                                else "available" if releases else "empty")
+        except EngineInstallerUnavailable:
+            catalogue_status = "unavailable"
+    releases = [row for row in releases if isinstance(row, dict)
+                and isinstance(row.get("engine"), str)
+                and isinstance(row.get("version"), str)
+                and _release_has_profile_source(row)] if isinstance(releases, list) else []
+    return {
+        "approved_releases": releases,
+        "catalogue_status": catalogue_status,
+        "github_retry_at": github_retry_at,
+        "installation_available": bool(releases),
+    }
 
 
 @transaction.non_atomic_requests
@@ -125,8 +159,8 @@ def engine_operations(request):
     enabled = bool(os.environ.get("MAKERVAULT_SLICER_INSTALLER_URL"))
 
     if request.method == "GET" and request.GET.get("catalogue") == "cura-preview":
-        if not request.user.is_superuser:
-            return JsonResponse({"error": "Administrator access required."}, status=403)
+        if not can_manage:
+            return JsonResponse({"error": "Engine changes are restricted by this installation."}, status=403)
         try:
             if not enabled:
                 raise EngineInstallerUnavailable("Installer not configured.")
@@ -141,10 +175,11 @@ def engine_operations(request):
         return JsonResponse({"versions": releases})
 
     if request.method == "GET":
-        releases, connected, rollback_available = [], False, False
+        view = request.GET.get("view")
+        if view == "releases":
+            return JsonResponse(_engine_release_catalogue(enabled))
+        connected, rollback_available = False, False
         installed = {}
-        catalogue_status = "not_checked"
-        github_retry_at = None
         github_token_configured = False
         github_token_environment = False
         cura_preview_available = False
@@ -162,34 +197,17 @@ def engine_operations(request):
                 connected = True
             except EngineInstallerUnavailable:
                 pass
-            if connected:
-                try:
-                    catalogue = installer_request("GET", "/catalog")
-                    releases = catalogue.get("releases", [])
-                    reset = catalogue.get("github_retry_at")
-                    if type(reset) is int and 0 < reset < 4102444800:
-                        github_retry_at = reset
-                    reported_status = catalogue.get("status")
-                    catalogue_status = (reported_status if reported_status in
-                                        {"refreshing", "available", "empty", "unavailable"}
-                                        else "available" if releases else "empty")
-                except EngineInstallerUnavailable:
-                    # GitHub may be offline without the local installer failing.
-                    releases = []
-                    catalogue_status = "unavailable"
         cura_versions, cura_selection = [], None
-        if connected and request.user.is_superuser:
+        if connected and can_manage:
             try:
                 from .slicer_cura_catalogue_api import cura_runtime_inventory
                 cura_versions, cura_selection = cura_runtime_inventory(installer_request)
             except (EngineInstallerUnavailable, ValueError, TypeError, KeyError, AttributeError):
                 pass
-        releases = [row for row in releases if isinstance(row, dict)
-                    and isinstance(row.get("engine"), str)
-                    and isinstance(row.get("version"), str)
-                    and _release_has_profile_source(row)] if isinstance(releases, list) else []
         return JsonResponse({
-            "approved_releases": releases,
+            # Preserve the combined response for existing clients. Engine Manager
+            # polls the small status view independently of release discovery.
+            **(_engine_release_catalogue(connected) if view != "status" else {}),
             "installed_versions": installed if isinstance(installed, dict) else {},
             "can_manage": can_manage,
             "restrict_to_admins": policy.restrict_engine_management_to_admins,
@@ -197,18 +215,15 @@ def engine_operations(request):
                            SlicerEngineOperation.objects.order_by("-created_at")[:30]],
             "host_updater_connected": connected,
             "installer_configured": enabled,
-            "catalogue_status": catalogue_status,
-            "github_retry_at": github_retry_at,
             "can_manage_github_token": request.user.is_superuser,
             "github_token_configured": github_token_configured if request.user.is_superuser else False,
             "github_token_environment": github_token_environment if request.user.is_superuser else False,
-            "installation_available": bool(connected and releases),
-            "cura_preview_install_available": request.user.is_superuser and cura_preview_available,
+            "cura_preview_install_available": can_manage and cura_preview_available,
             "cura_preview_versions": cura_versions,
             "cura_preview_selected_version": cura_selection,
-            "cura_removal_enabled": bool(request.user.is_superuser and connected and installer_cura_removal and connection.vendor == "postgresql" and cura_removal_enabled()),
-            "cura_pending_removals": list(CuraRuntimeGate.objects.filter(removal_token__isnull=False).values_list("version", flat=True)) if request.user.is_superuser else [],
-            "cura_preview_can_select": request.user.is_superuser and connected,
+            "cura_removal_enabled": bool(can_manage and connected and installer_cura_removal and connection.vendor == "postgresql" and cura_removal_enabled()),
+            "cura_pending_removals": list(CuraRuntimeGate.objects.filter(removal_token__isnull=False).values_list("version", flat=True)) if can_manage else [],
+            "cura_preview_can_select": can_manage and connected,
             "cura_preview_slice_allowed": bool(request.user.is_superuser and
                 cura_workbench_enabled()),
             "rollback_available": bool(connected and rollback_available),
@@ -240,8 +255,6 @@ def engine_operations(request):
     if any(not isinstance(x, str) for x in (engine, version, action, digest)):
         return JsonResponse({"error": "Invalid engine request."}, status=400)
     if engine == "cura" and action in {"remove", "reconcile"}:
-        if not request.user.is_superuser:
-            return JsonResponse({"error": "Administrator access required."}, status=403)
         if digest != "0" * 64 or not re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", version):
             return JsonResponse({"error": "Invalid Cura removal selection."}, status=400)
         if action == "remove" and not cura_removal_enabled():
@@ -265,8 +278,6 @@ def engine_operations(request):
         return JsonResponse({"error": "Unsupported engine operation."}, status=400)
     cura_preview = engine == "cura"
     if cura_preview:
-        if not request.user.is_superuser:
-            return JsonResponse({"error": "Administrator access required."}, status=403)
         if (action not in {"install", "update", "activate", "rollback"} or digest != "0" * 64
                 or not re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}", version)):
             return JsonResponse({"error": "Only exact official Cura preview downloads and version selection are available."}, status=400)

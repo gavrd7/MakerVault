@@ -29,7 +29,7 @@ test("different physical slots and unrelated profiles stay blocked", () => {
   assert.match(scene, /\!\(hasSingleSlot && singleSlotProfileMatches\)/);
   assert.match(scene, /: !activePlateReady \|\| !profilesReady \|\| !workerConfigured \|\| conflictsBlockSlice \|\| objectSettingsPending/);
   assert.match(scene, /hasPaintedColours && !paintedNativeReady/);
-  assert.match(scene, /\|\| materialRoutingPending\}/);
+  assert.match(scene, /\|\| materialRoutingPending\);/);
 });
 
 test("slot profile and main profile both reach backend for authoritative resolution", () => {

@@ -344,18 +344,37 @@ def _valid_path(value):
     )
 
 
-def _verify_moonraker_upload(connection, remote_path, expected_size):
-    """Confirm G-code appears in printer storage at the expected byte count."""
-    match = next((item for item in list_printer_gcodes(connection) if item["path"] == remote_path), None)
-    if not match:
-        raise GcodeSubmissionError(
-            "Moonraker accepted upload but the file is absent from printer storage. "
-            "Inspect the printer before retrying.", 502)
-    if match.get("size_bytes") is None or int(match["size_bytes"]) != int(expected_size):
-        raise GcodeSubmissionError(
-            "Uploaded G-code cannot be verified: printer file size missing or mismatched. "
-            "The print must not be started.", 502)
-    return match
+def _verify_moonraker_upload(connection, remote_path, expected_size, *, attempts=1):
+    """Verify one exact path/size, allowing bounded reads for indexing lag."""
+    import time
+
+    for attempt in range(attempts):
+        if attempt:
+            time.sleep(1)
+        try:
+            rows = list_printer_gcodes(connection)
+        except (GcodeSubmissionError, requests.RequestException, OSError):
+            if attempt + 1 == attempts:
+                raise
+            continue
+        matches = [item for item in rows if item["path"] == remote_path]
+        if not matches:
+            continue
+        if len(matches) != 1:
+            raise GcodeSubmissionError(
+                "Uploaded G-code cannot be verified: printer storage returned duplicate file entries. "
+                "The print must not be started.", 502)
+        size = matches[0].get("size_bytes")
+        if size is None and attempt + 1 < attempts:
+            continue
+        if type(size) is not int or size != expected_size:
+            raise GcodeSubmissionError(
+                "Uploaded G-code cannot be verified: printer file size missing or mismatched. "
+                "The print must not be started.", 502)
+        return matches[0]
+    raise GcodeSubmissionError(
+        "Moonraker returned an upload response but the file is absent from printer storage. "
+        "Inspect the printer before retrying.", 502)
 
 
 def _verify_creality_upload(connection, remote_path, expected_size):
@@ -371,7 +390,16 @@ def _verify_creality_upload(connection, remote_path, expected_size):
     ).order_by("-last_seen_at")
     for source in moonraker_sources:
         if _online(source):
-            return _verify_moonraker_upload(source, remote_path, expected_size)
+            try:
+                return _verify_moonraker_upload(source, remote_path, expected_size, attempts=3)
+            except (GcodeSubmissionError, requests.RequestException, ValueError, TypeError, OSError) as exc:
+                # A separate API can expose a different storage root. Do not
+                # bypass a failed configured read-back by switching sources.
+                raise GcodeSubmissionError(
+                    "Printer file not verified: Creality returned an HTTP response, "
+                    "but the configured Moonraker storage did not verify the filename and size. "
+                    "No print-start command was issued. Check the printer’s own files.", 502
+                ) from exc
     from .creality_gcode import CrealityGcodeError, list_files
     # Some stock K1 firmware revisions update the native storage index
     # asynchronously after HTTP acceptance. Allow brief, read-only probes,
@@ -403,9 +431,9 @@ def _verify_creality_upload(connection, remote_path, expected_size):
     # receipts; these are bounded status categories only.
     reasons = ", ".join(sorted(observations)) or "unknown"
     raise GcodeSubmissionError(
-        "Native Creality HTTP upload was accepted, but K1 storage verification "
-        "remains uncertain (" + reasons + "). No print-start command was issued. "
-        "Inspect the printer's own files before retrying.", 502
+        "Printer file not verified: Creality returned an HTTP response, but native storage "
+        "could not confirm the file (" + reasons + "). No print-start command was issued. "
+        "Check the printer’s own files before deciding whether to retry.", 502
     ) from last_error
 
 def inspect_printer_file(connection, remote_path):
@@ -541,15 +569,17 @@ def _is_k2(connection):
     return bool(re.search(r"\bK2(?:\b|$)", model.upper()))
 
 
-def _mapped_cfs_entries(connection, requirements, requested):
+def _mapped_cfs_entries(connection, requirements, requested, *, expanded=False):
     """Build validated tool-to-slot mappings from current native CFS telemetry."""
     context = creality_cfs_context(connection)
     if not _is_k2(connection):
         raise GcodeSubmissionError("Native CFS slot mapping currently supports K2 models only.", 409)
     if not context["verified"] or context["connected"] is not True:
         raise GcodeSubmissionError("Fresh CFS slot information is required before mapping.", 409)
-    if not isinstance(requirements, list) or not 1 <= len(requirements) <= 4:
-        raise GcodeSubmissionError("G-code must declare one to four material types for CFS mapping.", 409)
+    from .creality_gcode import MAX_CFS_TOOLS, cfs_wire_tool_id
+    limit = MAX_CFS_TOOLS if expanded else 4
+    if not isinstance(requirements, list) or not 1 <= len(requirements) <= limit:
+        raise GcodeSubmissionError(f"G-code must declare one to {limit} material types for CFS mapping.", 409)
     if not isinstance(requested, list) or len(requested) != len(requirements):
         raise GcodeSubmissionError("Select a CFS slot for each sliced filament.", 400)
     selections = {}
@@ -581,9 +611,9 @@ def _mapped_cfs_entries(connection, requirements, requested):
             raise GcodeSubmissionError(
                 "Multiple logical tools cannot target the same physical CFS bay.", 409)
         used_bays.add(bay)
-        if not 0 <= index <= 3:
-            raise GcodeSubmissionError("This K2 mapping supports slicer tools 0–3 only.", 409)
-        mapping.append({"id": "T1" + "ABCD"[index], "type": actual, "color": colour,
+        if not 0 <= index < limit:
+            raise GcodeSubmissionError(f"This K2 mapping supports slicer tools 0–{limit - 1} only.", 409)
+        mapping.append({"id": cfs_wire_tool_id(index), "type": actual, "color": colour,
                         "boxId": selected["box_id"], "materialId": selected["slot_id"]})
     return mapping
 
@@ -598,7 +628,8 @@ def _supervised_creality_test_preflight(connection, user, asset, payload):
     from .models import SliceJob, PrinterFilamentSlot
     from .slicer_creality_cfs_audit import (
         audit_creality_cfs_assignments, audit_creality_gcode_for_cfs,
-        creality_cfs_audit_objects, CrealityCfsAuditError,
+        creality_cfs_audit_objects, expanded_creality_cfs_audit_objects,
+        CrealityCfsAuditError,
     )
     if (payload.get("creality_supervised_test") is not True
             or payload.get("creality_test_confirmed") is not True
@@ -608,8 +639,20 @@ def _supervised_creality_test_preflight(connection, user, asset, payload):
             or not _is_k2(connection)
             or connection.adapter not in {"creality_local", "moonraker"}):
         raise GcodeSubmissionError(
-            "This Creality two-colour test requires explicit K2 supervised confirmation.", 409)
+            "This Creality colour test requires explicit K2 supervised confirmation.", 409)
     metadata = asset.metadata or {}
+    expanded = metadata.get("creality_expanded_offline") is True
+    if expanded:
+        receipt = metadata.get("creality_cfs_dispatch")
+        if metadata.get("generated_by") != "makervault-slicer" or not isinstance(receipt, dict):
+            raise GcodeSubmissionError("Reslice on this build to obtain a verified K2 tool-to-bay receipt.", 409)
+        printer = connection.printer
+        identifying_model = (getattr(getattr(printer, "catalog_model", None), "name", None)
+                             or printer.model)
+        actual = str(identifying_model).strip().lower().removeprefix("creality ").removesuffix(" combo")
+        expected = str(receipt.get("machine", "")).lower().removeprefix("creality ")
+        if actual not in {"k2", "k2 plus"} or actual != expected:
+            raise GcodeSubmissionError("The connected K2 model does not match this supervised stock slice.", 409)
     if (metadata.get("multi_material_test") is not True
             or metadata.get("engine") != "crealityprint"
             or metadata.get("printer_submission_verified") is not False
@@ -617,9 +660,11 @@ def _supervised_creality_test_preflight(connection, user, asset, payload):
             or str(payload.get("creality_test_sha256") or "") != str(asset.sha256)):
         raise GcodeSubmissionError("Selected test G-code identity was not confirmed.", 409)
     # Keep the initial physical validation deliberately small and reversible.
-    if not 0 < asset.file.size <= 2 * 1024 * 1024:
+    max_test_mib = 8 if expanded else 2
+    max_test_bytes = max_test_mib * 1024 * 1024
+    if not 0 < asset.file.size <= max_test_bytes:
         raise GcodeSubmissionError(
-            "Initial supervised CFS tests must use G-code at most 2 MiB.", 409)
+            f"Initial supervised CFS tests must use G-code at most {max_test_mib} MiB.", 409)
     job = SliceJob.objects.select_related("output_asset").filter(
         owner=user, printer_id=connection.printer_id,
         output_asset=asset, engine="crealityprint", status="completed",
@@ -633,8 +678,11 @@ def _supervised_creality_test_preflight(connection, user, asset, payload):
         # the persisted job or trusting the browser's submitted mapping.
         expanded_settings = expand_painted_settings(user, job.settings or {})
         saved_objects = expanded_settings.get("plate_objects") or []
-        objects = creality_cfs_audit_objects(
-            saved_objects, printer_id=job.printer_id)
+        if expanded:
+            objects = expanded_creality_cfs_audit_objects(
+                job, metadata["creality_cfs_dispatch"])
+        else:
+            objects = creality_cfs_audit_objects(saved_objects, printer_id=job.printer_id)
     except (CrealityCfsAuditError, ValueError, OSError) as exc:
         raise GcodeSubmissionError("Invalid saved CFS assignments: " + str(exc), 409) from exc
     job.settings = expanded_settings  # in-memory only; audit real painted paths
@@ -642,18 +690,20 @@ def _supervised_creality_test_preflight(connection, user, asset, payload):
         item.get("material_slot", {}).get("slot_id")
         for item in objects if isinstance(item, dict)
     ]
-    if len(ids) != 2 or any(not isinstance(value, str) for value in ids):
+    if len(ids) not in (range(3, 17) if expanded else (2,)) or any(not isinstance(value, str) for value in ids):
         raise GcodeSubmissionError("Incomplete saved CFS slot assignments.", 409)
     slots = list(PrinterFilamentSlot.objects.filter(
         printer_id=connection.printer_id, pk__in=ids, system="creality_cfs"))
     try:
         report = audit_creality_cfs_assignments(
             objects, slots, creality_cfs_context(connection),
-            printer_id=connection.printer_id,
+            printer_id=connection.printer_id, expanded=expanded,
         )
         with asset.file.storage.open(asset.file.name, "rb") as file:
-            raw = file.read(2 * 1024 * 1024 + 1)
-        report = audit_creality_gcode_for_cfs(job, report, raw)
+            raw = file.read(max_test_bytes + 1)
+        if len(raw) != asset.file.size or len(raw) > max_test_bytes:
+            raise CrealityCfsAuditError("Stored G-code size changed during the audit.")
+        report = audit_creality_gcode_for_cfs(job, report, raw, expanded=expanded)
     except (CrealityCfsAuditError, OSError, ValueError) as exc:
         raise GcodeSubmissionError("CFS supervised test preflight failed: " + str(exc), 409) from exc
     expected = [
@@ -1152,6 +1202,7 @@ def submit(connection, user, payload):
         raise GcodeSubmissionError("A unique submission ID is required.", 400) from exc
 
     asset = None
+    expanded_creality = False
     cura_target = None
     remote_path = str(payload.get("printer_path") or "").strip() if source == "printer" else ""
     if source == "printer" and not _valid_path(remote_path):
@@ -1194,6 +1245,7 @@ def submit(connection, user, payload):
                     "Complete manufacturer-specific toolchange verification first.", 409
                 )
             _supervised_creality_test_preflight(connection, user, asset, payload)
+            expanded_creality = (asset.metadata or {}).get("creality_expanded_offline") is True
         if (asset.metadata or {}).get("variable_layer_test") is True and not snapmaker_native_submission:
             raise GcodeSubmissionError(
                 "Variable layer-height test G-code is not approved for printer upload "
@@ -1306,7 +1358,9 @@ def submit(connection, user, payload):
         if use_mapped_cfs and not (report.get("filaments") or {}).get("usage_confident"):
             raise GcodeSubmissionError("Cannot reliably identify which filaments are actually printed. Use the original slicer mapping or upload only.", 409)
         if use_mapped_cfs:
-            mapping_entries = _mapped_cfs_entries(connection, (report.get("filaments") or {}).get("used_requirements"), payload.get("cfs_mapping"))
+            mapping_entries = _mapped_cfs_entries(
+                connection, (report.get("filaments") or {}).get("used_requirements"),
+                payload.get("cfs_mapping"), expanded=expanded_creality)
         verdict = compare_printer_metadata(report, connection.printer)
         if verdict["status"] == "mismatch":
             raise GcodeSubmissionError(verdict["reason"])
@@ -1317,7 +1371,9 @@ def submit(connection, user, payload):
         if connection.adapter == "creality_local" and action == "print" and not use_mapped_cfs and not use_sliced_cfs:
             if (connection.last_snapshot or {}).get("source_metadata", {}).get("cfs_connected"):
                 raise GcodeSubmissionError("CFS is connected. Native start requires validated material-slot mapping.")
-            if remote_path not in {item["path"] for item in list_printer_gcodes(connection)} and source == "printer":
+            # An already-stored file needs a fresh listing. A local upload
+            # has no printer path to confirm until the post-transfer read-back.
+            if source == "printer" and remote_path not in {item["path"] for item in list_printer_gcodes(connection)}:
                 raise GcodeSubmissionError("Selected Creality file is no longer present.")
         if source == "makervault" and (report.get("partial") or any("firmware/control commands" in str(w) for w in report.get("warnings", []))):
             raise GcodeSubmissionError("File is too large for complete analysis or contains flagged firmware-control commands. Printer submission blocked.")
@@ -1335,7 +1391,11 @@ def submit(connection, user, payload):
         connection.refresh_from_db()
         _require_action_ready(connection, action, use_sliced_cfs=use_sliced_cfs, use_mapped_cfs=use_mapped_cfs)
         if use_mapped_cfs:
-            mapping_entries = _mapped_cfs_entries(connection, (report.get("filaments") or {}).get("used_requirements"), payload.get("cfs_mapping"))
+            mapping_entries = _mapped_cfs_entries(
+                connection, (report.get("filaments") or {}).get("used_requirements"),
+                payload.get("cfs_mapping"), expanded=expanded_creality)
+            if expanded_creality:
+                _supervised_creality_test_preflight(connection, user, asset, payload)
         base, headers = (None, None) if connection.adapter in {"flashforge", "creality_local"} else _printer_endpoint(connection)
         if connection.adapter == "prusa":
             _prusalink_capability_probe(connection, upload=(source == "makervault"))
@@ -1388,11 +1448,12 @@ def submit(connection, user, payload):
                 progress("Checking uploaded filename and file size against printer storage.")
                 _verify_moonraker_upload(connection, remote_path, asset.file.size)
             elif connection.adapter == "creality_local":
-                progress("Native Creality HTTP accepted the transfer. Checking printer storage.")
+                progress("Creality returned an HTTP response. Checking printer storage for the actual file.")
                 verified = _verify_creality_upload(connection, remote_path, asset.file.size)
                 confirmed_native_upload_path = verified["path"]
         if action == "print":
-            progress("Upload checked. Confirming printer idle before print-start.")
+            progress("Printer file verified. Confirming printer idle before print-start."
+                     if source == "makervault" else "Checking printer idle before starting the selected file.")
             # Verify state a second time after file transfer, particularly when
             # the upload took long enough for printer state to change.
             try:
@@ -1415,7 +1476,9 @@ def submit(connection, user, payload):
                 mapped_native_connection.refresh_from_db()
                 if connection.adapter == "creality_local":
                     connection.refresh_from_db()
-                mapping_entries = _mapped_cfs_entries(connection, (report.get("filaments") or {}).get("used_requirements"), payload.get("cfs_mapping"))
+                mapping_entries = _mapped_cfs_entries(
+                    connection, (report.get("filaments") or {}).get("used_requirements"),
+                    payload.get("cfs_mapping"), expanded=expanded_creality)
                 if asset is not None and (asset.metadata or {}).get("multi_material_test") is True:
                     # Re-check the exact owned slice and its selected CFS bays
                     # after the final telemetry refresh and file transfer.
@@ -1512,7 +1575,12 @@ def submit(connection, user, payload):
             row.message = "Print start accepted by printer." if action == "print" else "Uploaded to printer without starting."
     except (FlashForgeFileError, CrealityGcodeError) as exc:
         row.status = "unknown"
-        row.message = "Printer response was not fully verified. Inspect printer storage and live state before trying again."
+        if stage.startswith("Transferring G-code"):
+            row.message = ("Printer file not verified: the upload response could not be confirmed. "
+                           "No print-start command was issued. Check the printer’s own files before retrying.")
+        else:
+            row.message = ("Printer response was not fully verified. "
+                           "Inspect printer storage and live state before trying again.")
     except GcodeSubmissionError as exc:
         logger.warning("G-code submission %s stage=%s status=%s error=%s", row.pk, stage, exc.status, exc)
         row.status = "unknown" if dispatch_attempted and exc.status == 502 else "rejected"

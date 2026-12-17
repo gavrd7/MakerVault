@@ -106,6 +106,14 @@ REVIEWED_ORCA_253_VERSION = "2.5.3"
 REVIEWED_ORCA_253_SHA256 = "ca5d61cafa9a640856797b35235ec774e2c6c03493de8e2ec48a4c28ee83d38b"
 REVIEWED_ORCA_253_TAG = "orcaslicer-2.5.3-mv1"
 REVIEWED_ORCA_253_ASSET = "OrcaSlicer_Linux_V2.5.3_MakerVault.AppImage"
+REVIEWED_ORCA_254_VERSION = "2.5.4"
+REVIEWED_ORCA_254_SHA256 = "1e4c69aa2f3a18b601a289616df93a996cc863535896d54d0d750ab98c21555f"
+REVIEWED_ORCA_254_TAG = "orcaslicer-2.5.4-mv1"
+REVIEWED_ORCA_254_ASSET = "OrcaSlicer_Linux_V2.5.4_MakerVault.AppImage"
+REVIEWED_ORCA_DOWNLOADS = {
+    REVIEWED_ORCA_253_VERSION: (REVIEWED_ORCA_253_TAG, REVIEWED_ORCA_253_ASSET, REVIEWED_ORCA_253_SHA256),
+    REVIEWED_ORCA_254_VERSION: (REVIEWED_ORCA_254_TAG, REVIEWED_ORCA_254_ASSET, REVIEWED_ORCA_254_SHA256),
+}
 # This is the independently compiled, K1/K2/two-tool tested MakerVault
 # candidate, NOT the unpatched official OrcaSlicer 2.5.3 AppImage.
 # Only an explicitly published, digest-matched MakerVault release is listed.
@@ -397,7 +405,7 @@ def _profile_metadata(source, resource):
     if not isinstance(source, str) or source not in SUPPORTED.values() or not isinstance(resource, str) or len(resource) > 100:
         raise ValueError("Unsupported profile metadata source.")
     if not re.fullmatch(
-            r"(?:releases/tags/|git/ref/tags/)(?:v|version_)[0-9]+(?:\\.[0-9]+){2,3}|git/tags/[a-f0-9]{40}",
+            r"(?:releases/tags/|git/ref/tags/)(?:v|version_)[0-9]+(?:\.[0-9]+){2,3}|git/tags/[a-f0-9]{40}",
             resource):
         raise ValueError("Unsupported profile metadata resource.")
     with _request(f"https://api.github.com/repos/{source}/{resource}") as response:
@@ -818,48 +826,42 @@ def _refresh_release_catalogue():
             reviewed = _reviewed_orca_release()
             if reviewed is not None:
                 releases.append(reviewed)
-            # The reviewed 2.5.3 executable is published separately from
-            # official Orca binaries. Refuse any missing, draft, prerelease,
-            # replaced, or digest-mismatched asset: never fall back upstream.
-            try:
-                mv_repo = "gavrd7/MakerVault"
-                mv_tag = REVIEWED_ORCA_253_TAG
-                with _request(
-                    f"https://api.github.com/repos/{mv_repo}/releases/tags/{mv_tag}"
-                ) as response:
-                    mv_release = json.load(response)
-                if (isinstance(mv_release, dict)
-                        and mv_release.get("tag_name") == mv_tag
-                        and mv_release.get("draft") is False
-                        and mv_release.get("prerelease") is False):
-                    asset_url = (
-                        f"https://github.com/{mv_repo}/releases/download/"
-                        f"{mv_tag}/{REVIEWED_ORCA_253_ASSET}"
-                    )
+            # Only separately published MakerVault binaries qualify for
+            # these versions. Never fall back to an upstream AppImage.
+            mv_repo = "gavrd7/MakerVault"
+            for mv_version, (mv_tag, mv_asset, mv_sha) in REVIEWED_ORCA_DOWNLOADS.items():
+                try:
+                    with _request(
+                        f"https://api.github.com/repos/{mv_repo}/releases/tags/{mv_tag}"
+                    ) as response:
+                        mv_release = json.load(response)
+                    if (not isinstance(mv_release, dict)
+                            or mv_release.get("tag_name") != mv_tag
+                            or mv_release.get("draft") is not False
+                            or mv_release.get("prerelease") is not False
+                            or not isinstance(mv_release.get("assets"), list)):
+                        continue
+                    asset_url = f"https://github.com/{mv_repo}/releases/download/{mv_tag}/{mv_asset}"
                     candidates = [
-                        asset for asset in mv_release.get("assets", [])
+                        asset for asset in mv_release["assets"]
                         if isinstance(asset, dict)
-                        and asset.get("name") == REVIEWED_ORCA_253_ASSET
+                        and asset.get("name") == mv_asset
                         and asset.get("browser_download_url") == asset_url
-                        and asset.get("digest") ==
-                            "sha256:" + REVIEWED_ORCA_253_SHA256
+                        and asset.get("digest") == "sha256:" + mv_sha
                         and type(asset.get("size")) is int
                         and 10_000_000 <= asset["size"] <= MAX_BYTES
                     ]
                     if len(candidates) == 1:
                         releases.append({
-                            "engine": engine, "version": REVIEWED_ORCA_253_VERSION,
-                            "bundle_sha256": REVIEWED_ORCA_253_SHA256,
-                            "bundle_url": asset_url,
-                            "binary_sha256": REVIEWED_ORCA_253_SHA256,
-                            "architecture": "linux/amd64",
-                            "notes": "MakerVault-reviewed OrcaSlicer 2.5.3 (K2 30 mm compatible)",
+                            "engine": engine, "version": mv_version,
+                            "bundle_sha256": mv_sha, "bundle_url": asset_url,
+                            "binary_sha256": mv_sha, "architecture": "linux/amd64",
+                            "notes": f"MakerVault-reviewed OrcaSlicer {mv_version} (K2 30 mm compatible)",
                             "asset_size": candidates[0]["size"],
                             "source": "makervault-reviewed-release",
                         })
-            except (OSError, ValueError, urllib.error.URLError):
-                failed_engines.add(engine)
-                pass
+                except (OSError, ValueError, urllib.error.URLError):
+                    failed_engines.add(engine)
             for version, approved_digest in APPROVED_ORCA.items():
                 tag = "v" + version
                 asset_name = f"OrcaSlicer_Linux_AppImage_Ubuntu2404_V{version}.AppImage"
@@ -960,6 +962,7 @@ def _download(release, destination, progress):
     })
     sha = hashlib.sha256()
     total = 0
+    last_progress = None
     with opener.open(req, timeout=35) as response, destination.open("xb") as output:
         while True:
             chunk = response.read(1024 * 1024)
@@ -970,7 +973,12 @@ def _download(release, destination, progress):
                 raise ValueError("Release exceeded its published size.")
             sha.update(chunk)
             output.write(chunk)
-            progress(min(65, int(total * 65 / release["asset_size"])))
+            percent = min(65, int(total * 65 / release["asset_size"]))
+            # A repeated percentage adds no information but would fsync the
+            # same operation journal while holding the shared progress lock.
+            if percent != last_progress:
+                progress(percent)
+                last_progress = percent
     if total != release["asset_size"] or sha.hexdigest() != release["bundle_sha256"]:
         raise ValueError("Official release download failed SHA-256 verification.")
 
@@ -1005,14 +1013,17 @@ def _install(op_id, release):
             and version == REVIEWED_ORCA_VERSION
             and release.get("source") == "bundled-reviewed-image"
         )
-        if engine == "orcaslicer" and version == REVIEWED_ORCA_253_VERSION:
+        if engine == "orcaslicer" and version in REVIEWED_ORCA_DOWNLOADS:
+            release_tag, release_asset, release_sha = REVIEWED_ORCA_DOWNLOADS[version]
+            expected_url = (
+                "https://github.com/gavrd7/MakerVault/releases/download/"
+                + release_tag + "/" + release_asset
+            )
             if (release.get("source") != "makervault-reviewed-release"
-                    or release.get("bundle_sha256") != REVIEWED_ORCA_253_SHA256
-                    or release.get("binary_sha256") != REVIEWED_ORCA_253_SHA256
-                    or release.get("bundle_url") != (
-                        "https://github.com/gavrd7/MakerVault/releases/download/"
-                        + REVIEWED_ORCA_253_TAG + "/" + REVIEWED_ORCA_253_ASSET)):
-                raise ValueError("Reviewed Orca 2.5.3 release identity is not approved.")
+                    or release.get("bundle_sha256") != release_sha
+                    or release.get("binary_sha256") != release_sha
+                    or release.get("bundle_url") != expected_url):
+                raise ValueError(f"Reviewed Orca {version} release identity is not approved.")
         _write_operation(op_id, status="verifying" if bundled_orca else "downloading",
                          progress=2, message=("Checking bundled MakerVault-reviewed Orca"
                                               if bundled_orca else "Downloading official release"))
@@ -1639,10 +1650,9 @@ def start_install(engine, version, digest):
     with LOCK:
         if any(op["status"] not in {"completed", "failed"} for op in OPERATIONS.values()):
             raise ValueError("Another engine install is running.")
-    with CATALOGUE_HTTP_LOCK:
-        refreshing = CATALOGUE_REFRESHING
-        partial = list(CATALOGUE_PARTIAL)
-    releases = partial if refreshing else release_catalogue()
+    # The catalogue endpoint already serves verified rows while refreshing.
+    # Submitting an approved version must not wait for upstream discovery.
+    releases = catalogue_response()["releases"]
     release = next((row for row in releases if row["engine"] == engine and
                     row["version"] == version and row["bundle_sha256"] == digest), None)
     if not release:
@@ -1660,8 +1670,9 @@ def start_install(engine, version, digest):
                 break
             OPERATIONS.pop(key)
         _persist_operations()
+        queued = dict(OPERATIONS[op_id])
     Thread(target=_install, args=(op_id, release), daemon=True).start()
-    return dict(OPERATIONS[op_id])
+    return queued
 
 
 def _rollback_operation(op_id):
@@ -1690,8 +1701,9 @@ def start_rollback():
             "message": "Restoring previous engine selection",
         }
         _persist_operations()
+        queued = dict(OPERATIONS[op_id])
     Thread(target=_rollback_operation, args=(op_id,), daemon=True).start()
-    return dict(OPERATIONS[op_id])
+    return queued
 
 
 
@@ -1748,9 +1760,10 @@ def start_lifecycle(engine, version, action):
             "message": "Waiting for engine change",
         }
         _persist_operations()
+        queued = dict(OPERATIONS[op_id])
     Thread(target=_lifecycle_operation,
            args=(op_id, engine, version, action), daemon=True).start()
-    return dict(OPERATIONS[op_id])
+    return queued
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1787,15 +1800,18 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/status":
             from .cura_installer_adapter import managed_cura_preview_available
             with LOCK:
-                versions = installed_versions(STORE)
-                return self.respond(200, {"operations": list(OPERATIONS.values())[-30:],
-                                          "installed_versions": versions,
-                                          "cura_preview_install_available": managed_cura_preview_available(),
-                                          "cura_removal_enabled": cura_removal_enabled(),
-                                          "compatibility": installed_qualification_reports(STORE, versions),
-                                          "github_token_configured": bool(_github_token()),
-                                          "github_token_environment": bool(os.environ.get("MAKERVAULT_GITHUB_TOKEN", "").strip()),
-                                          "rollback_available": (STORE / "previous.json").is_file()})
+                # Snapshot before scanning the store so a newly terminal
+                # operation is never paired with pre-operation inventory.
+                operations = [dict(row) for row in list(OPERATIONS.values())[-30:]]
+            versions = installed_versions(STORE)
+            return self.respond(200, {"operations": operations,
+                                      "installed_versions": versions,
+                                      "cura_preview_install_available": managed_cura_preview_available(),
+                                      "cura_removal_enabled": cura_removal_enabled(),
+                                      "compatibility": installed_qualification_reports(STORE, versions),
+                                      "github_token_configured": bool(_github_token()),
+                                      "github_token_environment": bool(os.environ.get("MAKERVAULT_GITHUB_TOKEN", "").strip()),
+                                      "rollback_available": (STORE / "previous.json").is_file()})
         return self.respond(404, {"error": "Not found"})
     def do_POST(self):
         from backend.core.slicer_cura_preview_contract import cura_removal_enabled

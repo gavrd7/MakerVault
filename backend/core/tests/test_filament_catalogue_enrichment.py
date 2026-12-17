@@ -1,3 +1,4 @@
+import socket
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -77,10 +78,13 @@ class FilamentCatalogueEnrichmentTests(TestCase):
         self.assertEqual(item["codes"], ["PLA-BLK"])
         self.assertEqual(item["eans"], ["1234567890123"])
 
+    @patch("core.filament_technical_sources.requests.get")
+    @patch("core.importers.socket.getaddrinfo", side_effect=socket.gaierror(socket.EAI_NONAME, "fixture DNS failure"))
     @patch("core.filament_catalogue.get_spoolmandb_catalogue")
-    def test_refresh_fills_blanks_without_overwriting_user_edits(self, catalogue):
+    def test_refresh_fills_blanks_even_when_optional_sources_fail_dns(self, catalogue, resolve, get):
         upstream = normalise_spoolmandb_row(self.spoolmandb_row())
-        catalogue.return_value = [upstream]
+        later = {**upstream, "external_id": "later-pla", "tds_url": "", "product_url": ""}
+        catalogue.return_value = [upstream, later]
 
         maker = FilamentManufacturer.objects.create(name="Example Filament")
         source = CatalogSource.objects.create(
@@ -105,10 +109,24 @@ class FilamentCatalogueEnrichmentTests(TestCase):
             bed_temp_max_c=None,
         )
 
+        later_source = CatalogSource.objects.create(
+            name="Second SpoolmanDB fixture", source_type="spoolmandb", external_id=later["external_id"],
+        )
+        later_filament = FilamentProduct.objects.create(
+            filament_manufacturer=maker, source=later_source, name="Second local PLA", material="PLA",
+        )
         result = refresh_imported_filament_products(force_catalogue=True)
         filament.refresh_from_db()
+        later_filament.refresh_from_db()
 
-        self.assertEqual(result["updated"], 1)
+        self.assertEqual(result["updated"], 2)
+        self.assertEqual(float(later_filament.nominal_weight_g), 1000.0)
+        self.assertEqual(later_filament.name, "Second local PLA")
+        self.assertEqual(resolve.call_count, 2)
+        get.assert_not_called()
+        trace = filament.profile_data["technical_source_trace"]
+        self.assertEqual({entry["kind"] for entry in trace}, {"tds", "product"})
+        self.assertTrue(all(entry["result"] == "error" for entry in trace))
         self.assertEqual(filament.name, "My corrected PLA name")
         self.assertEqual(float(filament.density_g_cm3), 1.24)
         self.assertEqual(float(filament.nominal_weight_g), 1000.0)

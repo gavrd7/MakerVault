@@ -23,7 +23,8 @@ from .slicer_profiles import SlicerProfileError, _check_orca_json
 ENGINE = "orcaslicer"
 ENGINE_VERSION = "2.4.2"  # Legacy default; explicit imports select a pinned engine version.
 APPROVED_REFS = {"2.4.2": "v2.4.2", "2.5.0": "v2.5.0",
-                 "2.5.3": "40c05129f566f3aef354ef4f9a6b3761fc678365"}
+                 "2.5.3": "40c05129f566f3aef354ef4f9a6b3761fc678365",
+                 "2.5.4": "74449c731fb5ebcbb13dd950aa2016feef83a76c"}
 APPROVED_VERSIONS = tuple(APPROVED_REFS)
 SOURCE = "OrcaSlicer/OrcaSlicer"
 REF = "v2.4.2"

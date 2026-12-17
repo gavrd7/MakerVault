@@ -5,6 +5,13 @@ on:
     paths:
       - ".github/workflows/native-creality-plain-plate.yml"
       - "scripts/check_creality_plain_plate.py"
+      - "scripts/check_creality_four_material_plate.py"
+      - "backend/core/slicer_creality_bounds.py"
+      - "backend/core/slicer_creality_expanded.py"
+      - "backend/core/slicer_creality_qualification.py"
+      - "slicer_worker/service.py"
+      - "slicer_worker/material_gcode_audit.py"
+      - "backend/core/slicer_creality_release_gate.py"
       - "backend/core/slicer_creality_plate.py"
       - "backend/core/slicer_creality_project.py"
       - "slicer_worker/creality_project_validation.py"
@@ -15,26 +22,33 @@ permissions:
   contents: read
 
 jobs:
-  native-plate:
+  reviewed-assets:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    outputs:
+      matrix: ${{ steps.versions.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: versions
+        env:
+          PYTHONPATH: backend
+        run: |
+          python3 -c 'import json; from core.slicer_creality_qualification import reviewed_creality_matrix; print("matrix=" + json.dumps({"include": reviewed_creality_matrix()}))' >> "$GITHUB_OUTPUT"
+  native-plate:
+    needs: reviewed-assets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - version: "7.3.1"
-            build: "6378"
-            sha256: f8c8dbf18a6b0d5878961b24490fc20958eefe2f03f6a89f524cb9b21e55a107
-          - version: "7.3.2"
-            build: "6412"
-            sha256: 8bb5dc45a8dc5a3cbc8def89cfb8e36fcd19c839b77e9e8b622d97624b0ff05a
+      matrix: ${{ fromJSON(needs.reviewed-assets.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
       - name: Prepare pinned official Creality Print CLI
         env:
           CREALITY_VERSION: ${{ matrix.version }}
           CREALITY_BUILD: ${{ matrix.build }}
-          CREALITY_SHA256: ${{ matrix.sha256 }}
+          CREALITY_SHA256: ${{ matrix.appimage_sha256 }}
+          CREALITY_LAUNCHER_SHA256: ${{ matrix.launcher_sha256 }}
+          CREALITY_NATIVE_SHA256: ${{ matrix.native_sha256 }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
@@ -44,6 +58,8 @@ jobs:
           echo "$CREALITY_SHA256  creality.AppImage" | sha256sum --check
           chmod 755 creality.AppImage
           timeout 180s ./creality.AppImage --appimage-extract >/dev/null
+          printf '%s  %s\n' "$CREALITY_LAUNCHER_SHA256" squashfs-root/AppRun \
+            "$CREALITY_NATIVE_SHA256" squashfs-root/bin/CrealityPrint | sha256sum --check
       - name: Install native runtime dependencies
         run: |
           sudo apt-get -o Acquire::Retries=3 update -qq
@@ -61,4 +77,11 @@ jobs:
           PYTHONPATH: backend:.
         run: |
           "$RUNNER_TEMP/creality-venv/bin/python" scripts/check_creality_plain_plate.py \
+            --version "$CREALITY_VERSION" --binary "$RUNNER_TEMP/squashfs-root/AppRun"
+      - name: Verify each qualified 3–16 material count for native geometry and purge
+        env:
+          CREALITY_VERSION: ${{ matrix.version }}
+          PYTHONPATH: backend:.
+        run: |
+          "$RUNNER_TEMP/creality-venv/bin/python" scripts/check_creality_four_material_plate.py \
             --version "$CREALITY_VERSION" --binary "$RUNNER_TEMP/squashfs-root/AppRun"
