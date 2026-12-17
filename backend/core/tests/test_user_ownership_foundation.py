@@ -17,6 +17,7 @@ from core.models import (
     PrintingLocation,
     Project,
     ProjectTemplate,
+    ReusableSpoolDesign,
     Spool,
     StorageSettings,
     UserStorageProfile,
@@ -236,6 +237,26 @@ class UserIsolationApiTests(TestCase):
         for table in (inventory_table, project_table):
             count_queries = [q["sql"] for q in queries if "COUNT(" in q["sql"] and f"FROM {table}" in q["sql"]]
             self.assertEqual(len(count_queries), 1, count_queries)
+
+
+    def test_printing_model_lists_do_not_query_each_models_spool_designs(self):
+        spool_model = Model3D.objects.create(owner=self.alice, name="Spool")
+        plain_model = Model3D.objects.create(owner=self.alice, name="Other model")
+        private_model = Model3D.objects.create(owner=self.bob, name="Private model")
+        ReusableSpoolDesign.objects.create(owner=self.alice, model_3d=spool_model, name="Printed spool")
+        ReusableSpoolDesign.objects.create(owner=self.bob, model_3d=private_model, name="Private spool")
+        expected = {str(spool_model.pk): True, str(plain_model.pk): False}
+        design_table = connection.ops.quote_name(ReusableSpoolDesign._meta.db_table)
+        model_table = connection.ops.quote_name(Model3D._meta.db_table)
+
+        for url, key in (("/api/printing/models/", "rows"), ("/api/printing/", "models")):
+            with self.subTest(url=url), CaptureQueriesContext(connection) as queries:
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual({row["id"]: row["is_reusable_spool"] for row in response.json()[key]}, expected)
+            design_queries = [q["sql"] for q in queries if f"FROM {design_table}" in q["sql"]]
+            self.assertEqual(len(design_queries), 1, design_queries)
+            self.assertIn(f"FROM {model_table}", design_queries[0])
 
 
 class AdministratorUserManagementTests(TestCase):
