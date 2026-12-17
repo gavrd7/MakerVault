@@ -14,6 +14,10 @@ import tempfile
 from datetime import datetime, timezone
 
 
+COMPOSE_NAMES = ("compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml")
+COMPOSE_OVERRIDES = ("compose.override.yaml", "compose.override.yml", "docker-compose.override.yaml", "docker-compose.override.yml")
+
+
 class BackupError(Exception):
     pass
 
@@ -72,11 +76,12 @@ def digest(path):
 def backup(args):
     docker = (["sudo"] if args.sudo else []) + ["docker"]
     source = Path(args.source_dir).resolve()
-    if not (source / ".env").is_file() or not (source / "compose.yaml").is_file():
-        raise BackupError("Run from the MakerVault checkout containing .env and compose.yaml.")
+    compose_name = next((name for name in COMPOSE_NAMES if (source / name).is_file()), None)
+    if not (source / ".env").is_file() or compose_name is None:
+        raise BackupError("Run from the MakerVault checkout containing .env and a standard Compose file.")
     # Resolve containers before stopping anything. Capture actual runtime settings,
     # including inline keys, instead of assuming .env still matches the running app.
-    print("1/5 Checking containers and backup destination...", flush=True)
+    print(f"1/5 Checking containers and backup destination (Compose file: {compose_name})...", flush=True)
     app = json.loads(run(docker + ["inspect", args.app_container]))[0]
     database = json.loads(run(docker + ["inspect", args.database_container]))[0]
     app_env, db_env = validate(app, database)
@@ -91,7 +96,7 @@ def backup(args):
     partial = bundle.with_suffix(bundle.suffix + ".partial")
     restart_needed = False
     try:
-        for name in (".env", "compose.yaml", "compose.override.yaml", "compose.override.yml", "docker-compose.override.yml"):
+        for name in (".env", compose_name, *COMPOSE_OVERRIDES):
             if (source / name).is_file():
                 shutil.copyfile(source / name, work / name)
         revision = subprocess.run(["git", "-C", str(source), "rev-parse", "HEAD"], capture_output=True, check=False)
