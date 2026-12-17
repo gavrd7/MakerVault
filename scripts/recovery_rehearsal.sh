@@ -79,14 +79,16 @@ for mode in volume bind; do
   config="$work/config-$mode"
   mkdir -p "$config"
   printf 'SYNTHETIC_RECOVERY_ONLY=true\n' > "$config/.env"
-  printf 'services: {}\n' > "$config/compose.yaml"
+  compose_name=docker-compose.yml
+  if [ "$mode" = bind ]; then compose_name=compose.yaml; fi
+  printf 'services: {}\n' > "$config/$compose_name"
   git -C "$config" init -q
   git -C "$config" -c user.name=Recovery -c user.email=recovery@example.invalid commit --allow-empty -qm synthetic
   python3 "$root/scripts/backup.py" --source-dir "$config" --destination "$work/bundles-$mode" \
     --app-container "$source_app" --database-container "$token-$mode-source"
   test "$(docker inspect -f '{{.State.Running}}' "$source_app")" = true
   tar -xzf "$work/bundles-$mode/"*.tar.gz -C "$work"
-  (cd "$work/makervault-backup" && sha256sum --check SHA256SUMS)
+  (cd "$work/makervault-backup" && grep -F "  $compose_name" SHA256SUMS && sha256sum --check SHA256SUMS)
   for kind in media keys; do
     target_var="target_$kind"
     docker run --rm -i --network none -v "${!target_var}:/data" --entrypoint tar "$image" -C /data -xzf - < "$work/makervault-backup/$kind.tar.gz"
