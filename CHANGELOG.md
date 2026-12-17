@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.9.6 — Faster everyday views and more reliable maintenance
+
+- **Less waiting in everyday views.** The dashboard, storage summary, printing overview and model library do less repeated work. Opening a printed part from a link no longer loads the same details twice.
+- **A cleaner Engine Manager.** Installed versions no longer appear again in the available downloads list. Other versions are still shown.
+- **More resilient filament catalogue refreshes.** A manufacturer source that cannot be resolved is recorded and skipped without stopping the refresh.
+- **Legacy backup compatibility.** The optional host backup helper recognises the standard Docker Compose filenames, including the `docker-compose.yml` supplied with MakerVault. The managed Backup & Restore flow is unchanged.
+
+**Upgrading:** Update the app and slicer worker as a matching pair and keep your existing engine store. See the [upgrade instructions](docs/guide/administration/updates.md#after-upgrading-to-v196).
+
 ## v1.9.5 — Faster engine management and slicing
 
 - **Engine Manager opens faster.** See installed versions and install or uninstall progress without waiting for upstream release checks. A slow or failed refresh no longer hides the last known installed list.
