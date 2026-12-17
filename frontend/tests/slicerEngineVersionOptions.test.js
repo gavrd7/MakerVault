@@ -1,0 +1,49 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {buildEngineVersionOptions, chooseEngineVersionOption} from "../src/components/slicerEngineVersionOptions.js";
+
+const release = (version, source="official", bundle_sha256=version) => ({version, source, bundle_sha256});
+
+test("installed versions appear once, with their active and source information intact",()=>{
+  const versions = [
+    {version:"2.5.4"},
+    {version:"2.5.3",active:true,source:"official"},
+    {version:"2.5.0"},
+    {version:"2.5.0"},
+  ];
+  const options = buildEngineVersionOptions(versions, ["2.5.4","2.5.3","2.5.0","2.4.2"].map(v=>release(v)), "2.5.3");
+  assert.deepEqual(options.map(row=>[row.version,row.local,row.active]), [
+    ["2.5.4",true,false], ["2.5.3",true,true], ["2.5.0",true,false], ["2.4.2",false,false],
+  ]);
+  assert.equal(options[1].source, "official");
+  assert.equal(chooseEngineVersionOption(options, null, "2.5.3", true).id, "local:2.5.3");
+});
+
+test("a known installed version is not offered for download while inventory loads",()=>{
+  assert.deepEqual(buildEngineVersionOptions([], [release("7.3.2"),release("7.3.3")], "7.3.2").map(row=>row.id),
+    ["release:7.3.3:7.3.3","local:7.3.2"]);
+});
+
+test("selection follows the installed copy after an update without switching the active version",()=>{
+  const oldVersion = {version:"2.5.3",active:true};
+  const releases = [release("2.5.4"),release("2.5.3")];
+  const pending = buildEngineVersionOptions([oldVersion], releases, "2.5.3")[0];
+  const after = buildEngineVersionOptions([oldVersion,{version:"2.5.4"}], [], "2.5.3");
+  const chosen = chooseEngineVersionOption(after, pending, "2.5.3", true);
+  assert.equal(chosen.id, "local:2.5.4");
+  assert.equal(chosen.active, false);
+  assert.equal(after.find(row=>row.active).id, "local:2.5.3");
+});
+
+test("different sources stay available until their matching version is installed or is removed again",()=>{
+  const version = "2.0.0.7";
+  const official = release(version,"official-anycubic-apt","official-digest");
+  const community = release(version,"community-anycubic-appimage","community-digest");
+  const releases = [community,official,official,release("2.0.0.8")];
+  const before = buildEngineVersionOptions([], releases);
+  assert.deepEqual(before.map(row=>row.digest), ["2.0.0.8","official-digest","community-digest"]);
+  const installed = buildEngineVersionOptions([{version,source:community.source}], releases);
+  assert.deepEqual(installed.map(row=>row.id), ["release:2.0.0.8:2.0.0.8","local:"+version]);
+  assert.equal(installed[1].source, community.source);
+  assert.deepEqual(buildEngineVersionOptions([], releases), before);
+});
