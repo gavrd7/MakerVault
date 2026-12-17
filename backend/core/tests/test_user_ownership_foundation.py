@@ -1,6 +1,8 @@
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.core.files.uploadedfile import SimpleUploadedFile
 
 from core.storage_usage import StorageQuotaExceeded, ensure_storage_capacity, storage_summary
@@ -15,6 +17,7 @@ from core.models import (
     PrintingLocation,
     Project,
     ProjectTemplate,
+    ReusableSpoolDesign,
     Spool,
     StorageSettings,
     UserStorageProfile,
@@ -211,10 +214,49 @@ class UserIsolationApiTests(TestCase):
             item.full_clean()
 
     def test_dashboard_counts_only_current_users_private_data(self):
-        response = self.client.get("/api/dashboard/")
+        self.alice_item.status = "available"
+        self.alice_item.save(update_fields=["status"])
+        for index, status in enumerate(("in_use", "retired"), start=2):
+            InventoryItem.objects.create(
+                owner=self.alice, inventory_id=f"OTH-{index:04d}", item_type="other",
+                custom_name=status, quantity=1, status=status,
+            )
+        self.alice_project.status = "active"
+        self.alice_project.save(update_fields=["status"])
+        Project.objects.create(owner=self.alice, created_by=self.alice, name="Old project", status="archived")
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get("/api/dashboard/")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["inventory_total"], 1)
-        self.assertEqual(response.json()["projects_total"], 1)
+        payload = response.json()
+        self.assertEqual(
+            {key: payload[key] for key in ("inventory_total", "inventory_available", "inventory_in_use", "projects_active", "projects_total")},
+            {"inventory_total": 3, "inventory_available": 1, "inventory_in_use": 1, "projects_active": 1, "projects_total": 2},
+        )
+        inventory_table = connection.ops.quote_name(InventoryItem._meta.db_table)
+        project_table = connection.ops.quote_name(Project._meta.db_table)
+        for table in (inventory_table, project_table):
+            count_queries = [q["sql"] for q in queries if "COUNT(" in q["sql"] and f"FROM {table}" in q["sql"]]
+            self.assertEqual(len(count_queries), 1, count_queries)
+
+
+    def test_printing_model_lists_do_not_query_each_models_spool_designs(self):
+        spool_model = Model3D.objects.create(owner=self.alice, name="Spool")
+        plain_model = Model3D.objects.create(owner=self.alice, name="Other model")
+        private_model = Model3D.objects.create(owner=self.bob, name="Private model")
+        ReusableSpoolDesign.objects.create(owner=self.alice, model_3d=spool_model, name="Printed spool")
+        ReusableSpoolDesign.objects.create(owner=self.bob, model_3d=private_model, name="Private spool")
+        expected = {str(spool_model.pk): True, str(plain_model.pk): False}
+        design_table = connection.ops.quote_name(ReusableSpoolDesign._meta.db_table)
+        model_table = connection.ops.quote_name(Model3D._meta.db_table)
+
+        for url, key in (("/api/printing/models/", "rows"), ("/api/printing/", "models")):
+            with self.subTest(url=url), CaptureQueriesContext(connection) as queries:
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual({row["id"]: row["is_reusable_spool"] for row in response.json()[key]}, expected)
+            design_queries = [q["sql"] for q in queries if f"FROM {design_table}" in q["sql"]]
+            self.assertEqual(len(design_queries), 1, design_queries)
+            self.assertIn(f"FROM {model_table}", design_queries[0])
 
 
 class AdministratorUserManagementTests(TestCase):
