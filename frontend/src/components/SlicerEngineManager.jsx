@@ -2,51 +2,24 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {engineOperationsUrl, engineRequest, engineStatusUrl} from "../slicerEngineRequests";
 import {GitHubTokenSettings} from "./GitHubTokenSettings";
 import {SlicerEngineLogo} from "./SlicerEngineChoices";
+import {buildEngineVersionOptions, chooseEngineVersionOption} from "./slicerEngineVersionOptions";
 
 const TERMINAL = new Set(["completed", "failed", "cancelled"]);
 const SIGNED_VERSION = /^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$/;
 
 function EngineReleasePicker({engine, releases, installedVersions, installed, disabled, onRequest,
   emptyMessage, removeVersion, removalAvailable = true, pendingRemovals = []}) {
-  const [selection,setSelection] = useState("");
-  const available = useMemo(()=>{
-    const options = [];
-    const seen = new Set();
-    for (const row of installedVersions) {
-      if (!row || typeof row.version !== "string" || seen.has("local:"+row.version)) continue;
-      seen.add("local:"+row.version);
-      options.push({id:"local:"+row.version,version:row.version,local:true,digest:"",
-        source:row.source||"installed",provider:row.provider,active:!!row.active});
-    }
-    for (const row of releases) {
-      if (!row || typeof row.version !== "string" || typeof row.bundle_sha256 !== "string") continue;
-      // Cura has only one official distribution per version. An installed copy
-      // switches in place rather than presenting a second, non-installable row.
-      if (row.source === "official-cura-signed" && seen.has("local:"+row.version)) continue;
-      const id="release:"+row.version+":"+row.bundle_sha256;
-      if (seen.has(id)) continue;
-      seen.add(id);
-      options.push({id,version:row.version,local:false,digest:row.bundle_sha256,
-        source:row.source||"official",provider:row.provider,active:false});
-    }
-    if (installed && engine.installed_version && !seen.has("local:"+engine.installed_version)) {
-      options.push({id:"local:"+engine.installed_version,version:engine.installed_version,
-        local:true,digest:"",source:"installed",active:true});
-    }
-    return options.sort((a,b)=>b.version.localeCompare(a.version,undefined,{numeric:true}) ||
-      Number(b.local)-Number(a.local) ||
-      Number(b.source==="official-anycubic-apt")-Number(a.source==="official-anycubic-apt"));
-  },[installedVersions,releases,installed,engine.installed_version]);
+  const [selection,setSelection] = useState(null);
+  const available = useMemo(()=>buildEngineVersionOptions(
+    installedVersions, releases, installed ? engine.installed_version : undefined),
+    [installedVersions,releases,installed,engine.installed_version]);
   const activeVersion = engine.installed_version || installedVersions.find(row=>row.active)?.version;
-  const chosen = available.find(row=>row.id===selection) ||
-    available.find(row=>row.local && row.version===activeVersion) ||
-    (installed && available.find(row=>row.local)) || available[0];
+  const chosen = chooseEngineVersionOption(available, selection, activeVersion, installed);
 
   if (!chosen) return emptyMessage || (engine.key === "anycubicslicernext"
     ? <small role="status">No approved Anycubic Linux release is currently available. Official packages are preferred; independently reviewed community AppImages can be offered if available. <a href="https://github.com/ANYCUBIC-3D/AnycubicSlicerNext/issues/21" target="_blank" rel="noopener noreferrer">Publisher repository issue</a></small>
     : <small>Installation package not yet available.</small>);
   const current = installed && chosen.local && chosen.version === activeVersion;
-  const sameVersionInstalled = !chosen.local && installedVersions.some(row=>row.version===chosen.version);
   const sourceLabel = row => {
     const origin = row.source==="community-anycubic-appimage"
       ? "community: "+(row.provider||"reviewed")
@@ -60,7 +33,7 @@ function EngineReleasePicker({engine, releases, installedVersions, installed, di
       style={{display:"flex",alignItems:"center",gap:"0.5rem",minWidth:0}}>
       <span>Version</span>
       <select aria-label={engine.label+" version"} value={chosen.id}
-        onChange={event=>setSelection(event.target.value)}
+        onChange={event=>setSelection(available.find(row=>row.id===event.target.value))}
         disabled={disabled || !canSelect}
         style={{flex:"1 1 auto",minWidth:0,width:"100%"}}>
         {available.map(row=><option key={row.id} value={row.id}>
@@ -70,8 +43,7 @@ function EngineReleasePicker({engine, releases, installedVersions, installed, di
     </label>
     <div className="slicerEngineManagerActions"
       style={{display:"grid",gridTemplateColumns:installed?"1fr 1fr":"1fr",gap:"0.5rem",minWidth:0}}>
-      {!current ? <button type="button" disabled={disabled || sameVersionInstalled}
-        title={sameVersionInstalled ? "Remove the existing installation of this version before changing its distribution source." : undefined}
+      {!current ? <button type="button" disabled={disabled}
         onClick={()=>onRequest(engine.key, chosen.version,
           chosen.local ? "activate" : installed ? "update" : "install",chosen.digest,chosen.source)}>
         {chosen.local ? "Switch" : installed ? "Install version" : "Install"}
@@ -82,7 +54,6 @@ function EngineReleasePicker({engine, releases, installedVersions, installed, di
         Uninstall
       </button>}
     </div>
-    {sameVersionInstalled && <small role="status">This application version is already installed. In-place replacement is blocked; remove it before installing a different distribution of the same version.</small>}
   </div>;
 }
 
