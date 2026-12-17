@@ -1928,12 +1928,18 @@ def dashboard(request):
         if _project_deadline(project)["urgent"]
     )
 
+    inventory_counts = InventoryItem.objects.filter(owner=request.user).aggregate(
+        inventory_total=Count("pk"),
+        inventory_available=Count("pk", filter=Q(status="available")),
+        inventory_in_use=Count("pk", filter=Q(status="in_use")),
+    )
+    project_counts = Project.objects.filter(owner=request.user).aggregate(
+        projects_active=Count("pk", filter=Q(status="active")),
+        projects_total=Count("pk"),
+    )
     data = {
-        "inventory_total": InventoryItem.objects.filter(owner=request.user).count(),
-        "inventory_available": InventoryItem.objects.filter(owner=request.user).filter(status="available").count(),
-        "inventory_in_use": InventoryItem.objects.filter(owner=request.user).filter(status="in_use").count(),
-        "projects_active": Project.objects.filter(owner=request.user).filter(status="active").count(),
-        "projects_total": Project.objects.filter(owner=request.user).count(),
+        **inventory_counts,
+        **project_counts,
         "projects_deadline_alerts": project_deadline_alerts,
         "project_attention": [_serialise_project_attention(project) for project in project_attention],
         "board_models": BoardModel.objects.count(),

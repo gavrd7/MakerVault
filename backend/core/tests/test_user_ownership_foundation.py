@@ -1,6 +1,8 @@
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.core.files.uploadedfile import SimpleUploadedFile
 
 from core.storage_usage import StorageQuotaExceeded, ensure_storage_capacity, storage_summary
@@ -211,10 +213,29 @@ class UserIsolationApiTests(TestCase):
             item.full_clean()
 
     def test_dashboard_counts_only_current_users_private_data(self):
-        response = self.client.get("/api/dashboard/")
+        self.alice_item.status = "available"
+        self.alice_item.save(update_fields=["status"])
+        for index, status in enumerate(("in_use", "retired"), start=2):
+            InventoryItem.objects.create(
+                owner=self.alice, inventory_id=f"OTH-{index:04d}", item_type="other",
+                custom_name=status, quantity=1, status=status,
+            )
+        self.alice_project.status = "active"
+        self.alice_project.save(update_fields=["status"])
+        Project.objects.create(owner=self.alice, created_by=self.alice, name="Old project", status="archived")
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get("/api/dashboard/")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["inventory_total"], 1)
-        self.assertEqual(response.json()["projects_total"], 1)
+        payload = response.json()
+        self.assertEqual(
+            {key: payload[key] for key in ("inventory_total", "inventory_available", "inventory_in_use", "projects_active", "projects_total")},
+            {"inventory_total": 3, "inventory_available": 1, "inventory_in_use": 1, "projects_active": 1, "projects_total": 2},
+        )
+        inventory_table = connection.ops.quote_name(InventoryItem._meta.db_table)
+        project_table = connection.ops.quote_name(Project._meta.db_table)
+        for table in (inventory_table, project_table):
+            count_queries = [q["sql"] for q in queries if "COUNT(" in q["sql"] and f"FROM {table}" in q["sql"]]
+            self.assertEqual(len(count_queries), 1, count_queries)
 
 
 class AdministratorUserManagementTests(TestCase):
