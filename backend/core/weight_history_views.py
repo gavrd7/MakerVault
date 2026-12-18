@@ -1,11 +1,11 @@
 """Session-authenticated measurement history for existing MakerVault detail pages."""
 from uuid import UUID
 
-from django.contrib.auth.decorators import login_required, permission_required
+from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from django.views.decorators.http import require_GET
 
-from .device_measurements import TARGETS
+from .device_measurements import TARGETS, measurement_row
 from .models import DeviceWeightMeasurement
 
 
@@ -34,13 +34,6 @@ def weight_history(request):
     rows = base.order_by("-recorded_at", "-pk")[:limit]
     return JsonResponse({
         "total": base.count(),
-        "rows": [{
-            "id": str(item.pk),
-            "recorded_at": item.recorded_at.isoformat(),
-            "gross_weight_g": str(item.gross_weight_g),
-            "tare_weight_g": str(item.tare_weight_g),
-            "net_weight_g": str(item.net_weight_g),
-            "updated_spool": item.updated_spool,
-            "previous_spool_weight_g": str(item.previous_spool_weight_g) if item.previous_spool_weight_g is not None else None,
-        } for item in rows],
+        "rows": [dict(measurement_row(item), confirmed_by=item.confirmed_by.get_username() if item.confirmed_by else None)
+                 for item in rows.select_related("confirmed_by")],
     })
