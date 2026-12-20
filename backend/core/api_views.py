@@ -6851,7 +6851,21 @@ def printing_spool_detail(request, spool_id):
         if denied:
             return denied
         try:
-            item.delete()
+            with transaction.atomic():
+                setting = PrintingIntegrationSetting.objects.select_for_update().filter(
+                    owner=request.user, provider="spoolman",
+                ).first()
+                if setting:
+                    external_ids = set(ExternalSpoolLink.objects.filter(
+                        spool=item, provider="spoolman",
+                    ).values_list("external_id", flat=True))
+                    if external_ids:
+                        config = dict(setting.config or {})
+                        ignored = {str(value) for value in (config.get("ignored_external_ids") or [])}
+                        config["ignored_external_ids"] = sorted(ignored | external_ids)
+                        setting.config = config
+                        setting.save(update_fields=["config", "updated_at"])
+                item.delete()
             return JsonResponse({"deleted": True})
         except ProtectedError:
             return _error("This spool is referenced by print history and cannot be deleted.", status=409)

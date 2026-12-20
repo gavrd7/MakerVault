@@ -112,7 +112,7 @@ def _spoolman_get_spools(endpoint_url: str) -> tuple[str, list[dict]]:
     try:
         response = requests.get(
             root + "/spool",
-            params={"allow_archived": "true"},
+            params={"allow_archived": "false"},
             headers={"User-Agent": "MakerVault/0.6 (Spoolman sync)"},
             timeout=(4, 20),
         )
@@ -126,7 +126,8 @@ def _spoolman_get_spools(endpoint_url: str) -> tuple[str, list[dict]]:
         raise PrintingSyncError("Spoolman returned invalid JSON while reading spools.") from exc
     if not isinstance(payload, list):
         raise PrintingSyncError("Spoolman returned an unexpected spool list.")
-    return root, payload
+    # Defensive filtering for older servers or proxies that ignore the query.
+    return root, [row for row in payload if isinstance(row, dict) and not row.get("archived")]
 
 
 def _normalise_match_text(value) -> str:
@@ -389,6 +390,7 @@ def _spoolman_pending_reviews(setting: PrintingIntegrationSetting) -> list[dict]
     return rows if isinstance(rows, list) else []
 
 
+@transaction.atomic
 def resolve_spoolman_review(
     setting: PrintingIntegrationSetting,
     external_id: str,
@@ -402,6 +404,7 @@ def resolve_spoolman_review(
     if setting.provider != "spoolman":
         raise PrintingSyncError("Review resolution is not implemented for this integration yet.")
 
+    setting = PrintingIntegrationSetting.objects.select_for_update().get(pk=setting.pk)
     external_id = str(external_id or "").strip()
     reviews = _spoolman_pending_reviews(setting)
     review = next((row for row in reviews if str(row.get("external_id")) == external_id), None)
@@ -410,9 +413,14 @@ def resolve_spoolman_review(
 
     config = dict(setting.config or {})
     ignored = {str(value) for value in (config.get("ignored_external_ids") or [])}
-    remote = review.get("raw") or {}
-    snapshot = _spoolman_snapshot(remote)
-    root = _spoolman_api_root(setting.endpoint_url)
+    if action in {"link", "create"}:
+        if external_id in ignored:
+            raise PrintingSyncError("This spool is excluded from Spoolman imports.")
+        root, active_spools = _spoolman_get_spools(setting.endpoint_url)
+        remote = next((row for row in active_spools if str(row.get("id")) == external_id), None)
+        if remote is None:
+            raise PrintingSyncError("This spool is no longer active in Spoolman. Sync again to refresh the review list.")
+        snapshot = _spoolman_snapshot(remote)
     now = timezone.now()
 
     if action == "ignore":
@@ -494,7 +502,9 @@ def _spoolman_remote_matches_export(remote: dict | None, payload: dict) -> bool:
     """Skip writes only when every exported value matches a fresh Spoolman snapshot."""
     if not isinstance(remote, dict):
         return False
-    if not isinstance(remote.get("archived"), bool) or remote["archived"] != payload["archived"]:
+    if "archived" in payload and (
+        not isinstance(remote.get("archived"), bool) or remote["archived"] != payload["archived"]
+    ):
         return False
     if "location" not in remote or str(remote.get("location") or "") != payload["location"]:
         return False
@@ -508,7 +518,11 @@ def _spoolman_remote_matches_export(remote: dict | None, payload: dict) -> bool:
     return True
 
 
+@transaction.atomic
 def sync_spoolman(setting: PrintingIntegrationSetting) -> dict:
+    setting = PrintingIntegrationSetting.objects.select_for_update().get(pk=setting.pk)
+    if not setting.enabled:
+        raise PrintingSyncError("Integration is disabled.")
     root, remote_spools = _spoolman_get_spools(setting.endpoint_url)
     direction = setting.sync_direction
     do_import = direction in {"import", "bidirectional"}
@@ -520,6 +534,7 @@ def sync_spoolman(setting: PrintingIntegrationSetting) -> dict:
     exported = 0
     unchanged_exports = 0
     skipped_unlinked = 0
+    skipped_inactive = 0
     review_queued = 0
     ignored_count = 0
     locations_discovered = 0
@@ -631,6 +646,7 @@ def sync_spoolman(setting: PrintingIntegrationSetting) -> dict:
         config["pending_reviews"] = list(pending.values())
         config["ignored_external_ids"] = sorted(ignored)
         setting.config = config
+        setting.save(update_fields=["config", "updated_at"])
 
     if do_export:
         remote_by_id = {str(item.get('id')): item for item in remote_spools if isinstance(item, dict) and item.get('id') is not None}
@@ -643,6 +659,11 @@ def sync_spoolman(setting: PrintingIntegrationSetting) -> dict:
         linked_ids = {link.spool_id for link in links}
         skipped_unlinked = Spool.objects.filter(owner=setting.owner).exclude(pk__in=linked_ids).count()
         for link in links:
+            external_id = str(link.external_id)
+            remote = remote_by_id.get(external_id)
+            if remote is None or external_id in ignored:
+                skipped_inactive += 1
+                continue
             spool = link.spool
             location = ""
             if spool.assigned_printer_id:
@@ -651,15 +672,16 @@ def sync_spoolman(setting: PrintingIntegrationSetting) -> dict:
                 location = spool.storage_location.name
             elif spool.location:
                 location = spool.location
-            payload = {
-                "archived": spool.status == "retired",
-                "location": location[:64],
-            }
+            payload = {"location": location[:64]}
+            # Explicit local retirement may archive an active remote spool. Never
+            # send false: a spool could have been archived since we fetched it.
+            if spool.status == "retired":
+                payload["archived"] = True
             if spool.remaining_weight_g is not None:
                 payload["remaining_weight"] = float(spool.remaining_weight_g)
             if spool.notes:
                 payload["comment"] = spool.notes[:1024]
-            if _spoolman_remote_matches_export(remote_by_id.get(str(link.external_id)), payload):
+            if _spoolman_remote_matches_export(remote, payload):
                 link.last_synced_at = now
                 link.save(update_fields=["last_synced_at", "updated_at"])
                 unchanged_exports += 1
@@ -678,6 +700,9 @@ def sync_spoolman(setting: PrintingIntegrationSetting) -> dict:
                     "The initial connection succeeded but the write request failed or timed out. "
                     "Check Spoolman and reverse-proxy logs."
                 ) from exc
+            if response.status_code == 404:
+                skipped_inactive += 1
+                continue
             if response.status_code not in {200, 201}:
                 raise PrintingSyncError(
                     f"Spoolman returned {_spoolman_response_error(response)} "
@@ -700,6 +725,7 @@ def sync_spoolman(setting: PrintingIntegrationSetting) -> dict:
         "ignored": ignored_count,
         "locations_discovered": locations_discovered,
         "unlinked_local_spools_skipped": skipped_unlinked,
+        "inactive_or_excluded_exports_skipped": skipped_inactive,
         "authority": "makervault_primary",
     }
 
@@ -1490,6 +1516,10 @@ def sync_printing_integration(provider: str, triggered_by: str = "manual", *, ow
         raise PrintingSyncError("Integration is disabled.")
 
     now = timezone.now()
+    sync_fields = [
+        "status", "last_error", "last_checked_at", "last_sync_at", "last_sync_triggered_by",
+        "last_sync_result", "next_sync_at", "updated_at",
+    ] if provider == "spoolman" else None
     try:
         if provider == "spoolman":
             result = sync_spoolman(setting)
@@ -1510,7 +1540,9 @@ def sync_printing_integration(provider: str, triggered_by: str = "manual", *, ow
             setting.next_sync_at = now + timedelta(minutes=setting.sync_interval_minutes)
         else:
             setting.next_sync_at = None
-        setting.save()
+        setting.save(update_fields=sync_fields)
+        if provider == "spoolman":
+            setting.refresh_from_db(fields=["config"])
         return setting, result
     except PrintingSyncConnectionError as exc:
         setting.status = "disconnected"
@@ -1521,7 +1553,7 @@ def sync_printing_integration(provider: str, triggered_by: str = "manual", *, ow
         setting.last_sync_result = {"provider": provider, "error": str(exc)}
         if setting.auto_sync:
             setting.next_sync_at = now + timedelta(minutes=setting.sync_interval_minutes)
-        setting.save()
+        setting.save(update_fields=sync_fields)
         raise
     except PrintingSyncError as exc:
         setting.status = "error"
@@ -1532,7 +1564,7 @@ def sync_printing_integration(provider: str, triggered_by: str = "manual", *, ow
         setting.last_sync_result = {"provider": provider, "error": str(exc)}
         if setting.auto_sync:
             setting.next_sync_at = now + timedelta(minutes=setting.sync_interval_minutes)
-        setting.save()
+        setting.save(update_fields=sync_fields)
         raise
     except Exception as exc:
         logger.exception("Unexpected %s integration sync failure", provider)
@@ -1549,5 +1581,5 @@ def sync_printing_integration(provider: str, triggered_by: str = "manual", *, ow
         }
         if setting.auto_sync:
             setting.next_sync_at = now + timedelta(minutes=setting.sync_interval_minutes)
-        setting.save()
+        setting.save(update_fields=sync_fields)
         raise PrintingSyncError(message) from exc

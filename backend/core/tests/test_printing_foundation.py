@@ -1243,6 +1243,115 @@ class PrintingFoundationTests(TestCase):
         self.assertEqual(setting.status, "connected")
         self.assertIsNotNone(setting.last_sync_at)
 
+    def _spoolman_fixture(self, direction):
+        return PrintingIntegrationSetting.objects.update_or_create(
+            owner=self.user, provider="spoolman", defaults={
+                "enabled": True, "endpoint_url": "https://spoolman.example.test",
+                "sync_direction": direction,
+            },
+        )[0]
+
+    @patch("core.printing_sync.requests.patch")
+    @patch("core.printing_sync.requests.get")
+    def test_spoolman_skips_archived_and_missing_records_on_repeated_sync(self, get_mock, patch_mock):
+        setting = self._spoolman_fixture("bidirectional")
+        setting.config = {"pending_reviews": [{"external_id": "42"}, {"external_id": "99"}]}
+        setting.save(update_fields=["config"])
+        ExternalSpoolLink.objects.create(
+            spool=self.spool, provider="spoolman", external_id="42", sync_direction="bidirectional",
+        )
+        self.spool.refresh_from_db()
+        weight = self.spool.remaining_weight_g
+        response = Mock(status_code=200)
+        response.json.return_value = [
+            {"id": 42, "archived": True, "remaining_weight": 0, "location": "Old shelf"},
+            {"id": 99, "archived": True, "location": "Old shelf"},
+        ]
+        get_mock.return_value = response
+        for _ in range(2):
+            synced = self.client.post("/api/settings/printing-integrations/spoolman/sync/")
+            self.assertEqual(synced.status_code, 200, synced.content)
+            result = synced.json()["result"]
+            self.assertEqual((result["created"], result["updated"], result["pending_review"]), (0, 0, 0))
+            self.assertEqual(result["inactive_or_excluded_exports_skipped"], 1)
+            response.json.return_value = []
+        self.assertEqual(get_mock.call_args.kwargs["params"], {"allow_archived": "false"})
+        patch_mock.assert_not_called()
+        self.spool.refresh_from_db()
+        self.assertEqual(self.spool.remaining_weight_g, weight)
+        self.assertFalse(PrintingLocation.objects.filter(owner=self.user, name="Old shelf").exists())
+
+    @patch("core.printing_sync.requests.patch")
+    @patch("core.printing_sync.requests.get")
+    def test_spoolman_does_not_reimport_manually_deleted_spool(self, get_mock, patch_mock):
+        setting = self._spoolman_fixture("import")
+        ExternalSpoolLink.objects.create(
+            spool=self.spool, provider="spoolman", external_id="42", sync_direction="import",
+        )
+        response = Mock(status_code=200)
+        response.json.return_value = [
+            {"id": 42, "archived": False, "remaining_weight": 500, "location": "Old shelf"},
+            {"id": 99, "archived": True, "location": "Old shelf"},
+        ]
+        get_mock.return_value = response
+        deleted = self.client.delete(f"/api/printing/spools/{self.spool.id}/")
+        self.assertEqual(deleted.status_code, 200, deleted.content)
+        for direction in ("import", "bidirectional"):
+            setting = self._spoolman_fixture(direction)
+            self.assertEqual(setting.config["ignored_external_ids"], ["42"])
+            synced = self.client.post("/api/settings/printing-integrations/spoolman/sync/")
+            self.assertEqual(synced.status_code, 200, synced.content)
+            self.assertEqual(synced.json()["result"]["created"], 0)
+            self.assertEqual(synced.json()["result"]["ignored"], 1)
+        self.assertFalse(Spool.objects.filter(owner=self.user).exists())
+        self.assertFalse(PrintingLocation.objects.filter(owner=self.user, name="Old shelf").exists())
+        patch_mock.assert_not_called()
+
+    @patch("core.printing_sync.requests.get")
+    def test_spoolman_stale_review_cannot_restore_archived_or_missing_spool(self, get_mock):
+        setting = self._spoolman_fixture("import")
+        setting.config = {"pending_reviews": [{"external_id": "42", "raw": {"id": 42}}]}
+        setting.save(update_fields=["config"])
+        response = Mock(status_code=200)
+        get_mock.return_value = response
+        for remote in ([{"id": 42, "archived": True}], []):
+            response.json.return_value = remote
+            for data in ({"action": "create"}, {"action": "link", "spool_id": str(self.spool.id)}):
+                result = self.client.post(
+                    "/api/settings/printing-integrations/spoolman/reviews/42/",
+                    data=data, content_type="application/json",
+                )
+                self.assertEqual(result.status_code, 409, result.content)
+        self.assertFalse(ExternalSpoolLink.objects.filter(spool__owner=self.user).exists())
+
+    @patch("core.printing_sync.requests.patch")
+    @patch("core.printing_sync.requests.get")
+    def test_spoolman_exports_active_changes_without_unarchiving(self, get_mock, patch_mock):
+        self._spoolman_fixture("export")
+        ExternalSpoolLink.objects.create(
+            spool=self.spool, provider="spoolman", external_id="42", sync_direction="export",
+        )
+        response = Mock(status_code=200)
+        response.json.return_value = [{"id": 42, "archived": False, "location": "Remote shelf"}]
+        get_mock.return_value = response
+        patch_mock.return_value = Mock(status_code=200)
+        result = self.client.post("/api/settings/printing-integrations/spoolman/sync/")
+        self.assertEqual(result.status_code, 200, result.content)
+        self.assertEqual(result.json()["result"]["exported"], 1)
+        self.assertNotIn("archived", patch_mock.call_args.kwargs["json"])
+
+        self.spool.status = "retired"
+        self.spool.save(update_fields=["status"])
+        result = self.client.post("/api/settings/printing-integrations/spoolman/sync/")
+        self.assertEqual(result.status_code, 200, result.content)
+        self.assertIs(patch_mock.call_args.kwargs["json"]["archived"], True)
+
+        patch_mock.return_value = Mock(status_code=404)
+        result = self.client.post("/api/settings/printing-integrations/spoolman/sync/")
+        self.assertEqual(result.status_code, 200, result.content)
+        self.assertEqual(result.json()["result"]["inactive_or_excluded_exports_skipped"], 1)
+        self.assertTrue(ExternalSpoolLink.objects.filter(spool=self.spool).exists())
+
     @patch("core.printing_sync.requests.get")
     def test_spoolman_sync_rounds_remote_decimal_precision_to_makervault_fields(self, get_mock):
         response = Mock(status_code=200)
@@ -1318,7 +1427,7 @@ class PrintingFoundationTests(TestCase):
                 "id": 99,
                 "remaining_weight": 450,
                 "initial_weight": 1000,
-                "archived": True,
+                "archived": False,
                 "location": "Spoolman shelf",
                 "comment": "Remote note must not replace local notes",
                 "filament": {
