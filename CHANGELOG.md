@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.9.7 — Spoolman sync respects archived and deleted spools
+
+- **Archived spools stay out of MakerVault imports.** Only active Spoolman spools are pulled into inventory, including in import-only mode.
+- **Deleted spools stay deleted.** When you delete a Spoolman-linked spool in MakerVault, later syncs no longer add it back. Two-way sync does not unarchive spools in Spoolman or write to missing remote records.
+- **Existing inventory stays intact.** The upgrade does not automatically delete spools brought in by earlier syncs. Review any old entries separately.
+
+**Upgrading:** Update the app and slicer worker together and keep your existing engine store. If you paused Spoolman sync, run one manual sync first. See the [upgrade instructions](docs/guide/administration/updates.md#after-upgrading-to-v197).
+
 ## v1.9.6 — Faster everyday views and more reliable maintenance
 
 - **Less waiting in everyday views.** The dashboard, storage summary, printing overview and model library do less repeated work. Opening a printed part from a link no longer loads the same details twice.
