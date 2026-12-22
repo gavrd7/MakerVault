@@ -1,5 +1,5 @@
 """Personal spool imagery must never overwrite global catalogue artwork."""
-from io import BytesIO
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -7,6 +7,7 @@ from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
+from django.urls import reverse
 
 from core.models import ReusableSpoolCatalogEntry, ReusableSpoolCatalogImageOverride, ReusableSpoolDesign
 
@@ -85,3 +86,45 @@ class PersonalSpoolImageTests(TestCase):
             design.refresh_from_db()
             self.assertTrue(design.image.name.startswith("catalogue/reusable-spools/personal-designs/"))
             self.assertTrue(design.image.storage.exists(design.image.name))
+
+
+    def test_personal_image_delivery_is_owner_scoped_with_legacy_names(self):
+        override = ReusableSpoolCatalogImageOverride.objects.create(
+            owner=self.owner, catalog_entry=self.entry, image="placeholder",
+        )
+        design = ReusableSpoolDesign.objects.create(owner=self.owner, name="Personal reel")
+        fixtures = (
+            (override, "catalogue/reusable-spools/personal-catalogue/owner.webp"),
+            (override, "user/reusable-spool-catalogue/owner.webp"),
+            (design, "catalogue/reusable-spools/personal-designs/owner.webp"),
+            (design, "user/reusable-spool-designs/owner.webp"),
+        )
+        with TemporaryDirectory() as media, override_settings(MEDIA_ROOT=Path(media)):
+            for row, name in fixtures:
+                with self.subTest(name=name):
+                    row.image = row.image.storage.save(name, ContentFile(b"fixture-image"))
+                    row.save(update_fields=["image"])
+                    url = reverse("media-file", kwargs={"path": row.image.name})
+                    self.client.force_login(self.owner)
+                    response = self.client.get(url)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response["Content-Type"], "image/webp")
+                    self.assertIn("inline", response["Content-Disposition"])
+                    self.assertIn("private", response["Cache-Control"])
+                    self.assertIn("no-store", response["Cache-Control"])
+                    self.assertEqual(b"".join(response.streaming_content), b"fixture-image")
+                    self.client.force_login(self.other)
+                    self.assertEqual(self.client.get(url).status_code, 404)
+                    self.client.logout()
+                    self.assertEqual(self.client.get(url).status_code, 302)
+
+    def test_shared_spool_artwork_remains_available_to_signed_in_accounts(self):
+        with TemporaryDirectory() as media, override_settings(MEDIA_ROOT=Path(media)):
+            self.entry.image.save("shared.webp", ContentFile(b"fixture-shared"))
+            url = reverse("media-file", kwargs={"path": self.entry.image.name})
+            for account in (self.owner, self.other):
+                with self.subTest(account=account.username):
+                    self.client.force_login(account)
+                    response = self.client.get(url)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(b"".join(response.streaming_content), b"fixture-shared")

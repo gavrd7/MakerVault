@@ -11,12 +11,23 @@ from django.core.cache import cache
 from django.db import connection
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import render
+from django.utils.cache import add_never_cache_headers
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 from .appearance import user_appearance
-from .models import FileAsset, InventoryItem, Project
+from .models import FileAsset, InventoryItem, Project, ReusableSpoolCatalogImageOverride, ReusableSpoolDesign
 
 logger = logging.getLogger(__name__)
+
+_PRIVATE_MEDIA_PREFIXES = ("private/", "files/", "projects/covers/", "inventory/")
+# Keep authorising the original paths retained by existing installations.
+_SPOOL_IMAGE_PREFIXES = (
+    (("catalogue/reusable-spools/personal-catalogue/", "user/reusable-spool-catalogue/"), ReusableSpoolCatalogImageOverride),
+    (("catalogue/reusable-spools/personal-designs/", "user/reusable-spool-designs/"), ReusableSpoolDesign),
+)
+_PROTECTED_MEDIA_PREFIXES = _PRIVATE_MEDIA_PREFIXES + tuple(
+    prefix for prefixes, _ in _SPOOL_IMAGE_PREFIXES for prefix in prefixes
+)
 
 
 @never_cache
@@ -37,7 +48,13 @@ def media_file(request, path):
     # transparently decrypts authenticated blobs; raw encrypted bytes are never
     # returned by this view.
     normalised = str(path or "").lstrip("/")
-    private_prefix = normalised.startswith(("private/", "files/", "projects/covers/", "inventory/"))
+    private_prefix = normalised.startswith(_PROTECTED_MEDIA_PREFIXES)
+    for prefixes, model in _SPOOL_IMAGE_PREFIXES:
+        if normalised.startswith(prefixes):
+            record = model.objects.filter(owner=request.user, image=normalised).only("image").first()
+            if record is None:
+                raise Http404
+            return _personal_spool_image(record.image)
 
     asset = FileAsset.objects.filter(owner=request.user, file=normalised).first()
     project = None if asset else Project.objects.filter(owner=request.user, cover_image=normalised).first()
@@ -87,10 +104,10 @@ def media_file(request, path):
     root = settings.MEDIA_ROOT.resolve()
     requested = (root / normalised).resolve()
     try:
-        requested.relative_to(root)
+        relative = requested.relative_to(root).as_posix()
     except ValueError as exc:
         raise Http404 from exc
-    if not requested.is_file():
+    if relative.startswith(_PROTECTED_MEDIA_PREFIXES) or not requested.is_file():
         raise Http404
 
     content_type, _ = mimetypes.guess_type(requested.name)
@@ -101,6 +118,23 @@ def media_file(request, path):
         filename=requested.name,
         content_type=content_type or "application/octet-stream",
     )
+
+
+def _personal_spool_image(field):
+    try:
+        stream = field.storage.open(field.name, "rb")
+    except (FileNotFoundError, OSError, ValueError) as exc:
+        raise Http404 from exc
+    filename = Path(field.name).name
+    content_type, _ = mimetypes.guess_type(filename)
+    response = FileResponse(
+        stream,
+        as_attachment=content_type not in {"image/png", "image/jpeg", "image/webp", "image/gif"},
+        filename=filename,
+        content_type=content_type or "application/octet-stream",
+    )
+    add_never_cache_headers(response)
+    return response
 
 
 def healthz(request):
