@@ -3,8 +3,9 @@
 </p>
 
 <h1 align="center">MakerVault</h1>
-<p align="center"><strong>Your workshop, organised.</strong></p>
-<p align="center">An open-source, self-hosted home for maker projects, electronics, inventory and 3D printing.</p>
+<p align="center"><strong>Make things, not more spreadsheets.</strong></p>
+<p align="center">A free, open-source workshop manager for makers, electronics enthusiasts and 3D printing hobbyists. Plan builds, track parts and filament, and manage prints in one place instead of juggling separate apps.</p>
+<p align="center">Self-hosted on your own server, with your workshop data under your control.</p>
 <p align="center">
   <a href="docs/guide/getting-started/install.md">Get started</a> ·
   <a href="https://gavrd7.github.io/MakerVault-docs/">User guide</a> ·
@@ -18,11 +19,16 @@
   <img src="docs/guide/assets/makervault-cover.png" alt="MakerVault cover" width="100%">
 </p>
 
-## Make things, not more spreadsheets
+## Why MakerVault?
 
-A workshop is more than a collection of parts. Projects need components, wiring, models, materials, print jobs and the notes that connect them. MakerVault brings those pieces together, so you can find what you have, see what a build needs and keep a record of what you make.
-
-MakerVault runs on your own server, with your workshop data and files under your control. There is no MakerVault cloud subscription to manage.
+- **Free and open source.** No subscription fees or paid slicing credits.
+- **Fully self-hosted.** Run on your own hardware and keep control of your data.
+- **Organised inventory.** Know what parts and materials you have, where they are and what your next build needs.
+- **Electronics reference library.** Find component and board information and bring it into your projects.
+- **Connected project management.** Keep bills of materials, design files, notes and costs together.
+- **Manufacturer-independent 3D printing.** Manage supported printers, filament and print jobs in one place.
+- **Eight slicer engines, one workspace.** Prepare and slice models from your browser, without cloud processing limits.
+- **Desktop and mobile access.** Work at your desk or physical workbench, with optional QR/RFID/NFC tagging.
 
 ## What can you do with MakerVault?
 
@@ -48,17 +54,19 @@ Each part of that workflow can be used on its own, but the connections are what 
 
 ## A slicer built into your workflow
 
-**MakerVault Slicer** is a browser-based workspace for preparing models, choosing native profiles, slicing and reviewing G-code. Instead of tying your library to one slicing application, it provides a shared interface for independently managed engines:
+**MakerVault Slicer** lets you prepare, slice and preview 3D models without leaving MakerVault. Work from a desktop, tablet or phone, with all slicing performed on your own hardware rather than in the cloud.
+
+Choose from eight independently managed slicing engines, all accessible through the same MakerVault workspace:
 
 **OrcaSlicer · Creality Print · Bambu Studio · PrusaSlicer · Snapmaker Orca · Elegoo Slicer · Anycubic Slicer Next · UltiMaker Cura**
 
-The workbench includes model placement and transforms, colour, seam, support and fuzzy-skin painting, modifiers, variable layer heights and multi-material preparation where supported by the selected engine and profile. Choose native printer, process and filament profiles for the active engine, or find an official filament profile directly from a loaded slot. The same MakerVault build plate sits under manufacturer artwork whichever engine you use. When no matching artwork is available, the plate uses MakerVault’s own design. Engine versions can be installed, selected and managed separately.
+- Arrange, scale and prepare models on an interactive build plate.
+- Choose compatible native printer, process and filament profiles.
+- Fine-tune your prints with painting, modifiers, variable layer heights and multi-material tools where supported.
+- Preview and save G-code, then send it to supported printers.
+- Install, update and switch between available engine versions from within MakerVault.
 
-Anycubic Slicer Next supports verified offline slicing. The engine manager prefers the official Linux distribution and may offer separately identified, checksum-reviewed community packages. See the [Anycubic guide](docs/V1_7_7_RELEASE_GUIDE.md) for native restrictions and hardware validation status.
-
-UltiMaker Cura is available through the same engine manager on Linux AMD64. Install an official signed version, choose compatible Cura profiles in the Workbench, and slice and review the result in your private G-code Library. The [Cura guide](docs/guide/3d-printing/slicer.md#ultimaker-cura) explains the supported tools and when the standard printer submission flow is available.
-
-Printer connectivity and advanced combinations depend on the engine, printer and firmware; software validation does not guarantee hardware compatibility. The [MakerVault Slicer guide](https://gavrd7.github.io/MakerVault-docs/slicer/) explains setup, profiles and supported workflows, with more detailed [compatibility and validation notes](docs/guide/3d-printing/slicer.md).
+There are no cloud slicing credits, subscription fees or service-imposed usage limits. Available tools and printer compatibility vary by engine, profile and firmware. See the [MakerVault Slicer guide](https://gavrd7.github.io/MakerVault-docs/slicer/) for setup and everyday workflows, and the [detailed compatibility notes](docs/guide/3d-printing/slicer.md) for engine-specific requirements and hardware validation.
 
 ## Get started
 
@@ -98,7 +106,7 @@ MakerVault is an AI-coded open-source project developed under human direction. T
 
 MakerVault-authored code is licensed under the [GNU Affero General Public License v3](LICENSE). Third-party components retain their respective licences and attributions.
 
-MakerVault Slicer integrates independent upstream projects: [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer), [Creality Print](https://github.com/CrealityOfficial/CrealityPrint), [Bambu Studio](https://github.com/bambulab/BambuStudio), [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer), [Snapmaker Orca](https://github.com/Snapmaker/OrcaSlicer), [ElegooSlicer](https://github.com/elegooofficial/ElegooSlicer) [Anycubic Slicer Next](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext) and [UltiMaker Cura](https://github.com/Ultimaker/Cura). Thank you to their maintainers, contributors and the Slic3r community. See [third-party notices](THIRD_PARTY_NOTICES.md) and [reviewed Orca source/build information](docs/development/orca-corresponding-source.md). No endorsement by these projects is implied.
+MakerVault Slicer integrates independent upstream projects: [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer), [Creality Print](https://github.com/CrealityOfficial/CrealityPrint), [Bambu Studio](https://github.com/bambulab/BambuStudio), [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer), [Snapmaker Orca](https://github.com/Snapmaker/OrcaSlicer), [ElegooSlicer](https://github.com/elegooofficial/ElegooSlicer), [Anycubic Slicer Next](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext) and [UltiMaker Cura](https://github.com/Ultimaker/Cura). Thank you to their maintainers, contributors and the Slic3r community. See [third-party notices](THIRD_PARTY_NOTICES.md) and [reviewed Orca source/build information](docs/development/orca-corresponding-source.md). No endorsement by these projects is implied.
 
 ## Contact
 
