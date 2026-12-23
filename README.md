@@ -19,6 +19,17 @@
   <img src="docs/guide/assets/makervault-cover.png" alt="MakerVault cover" width="100%">
 </p>
 
+## Why MakerVault?
+
+- **Free and open source.** No subscription fees or paid slicing credits.
+- **Fully self-hosted.** Run on your own hardware and keep control of your data.
+- **Organised inventory.** Know what parts and materials you have, where they are and what your next build needs.
+- **Electronics reference library.** Find component and board information and bring it into your projects.
+- **Connected project management.** Keep bills of materials, design files, notes and costs together.
+- **Manufacturer-independent 3D printing.** Manage supported printers, filament and print jobs in one place.
+- **Eight slicer engines, one workspace.** Prepare and slice models from your browser, without cloud processing limits.
+- **Desktop and mobile access.** Work at your desk or physical workbench, with optional QR/RFID/NFC tagging.
+
 ## What can you do with MakerVault?
 
 - **Know what you have.** Catalogue electronics, boards, tools and materials; track stock and storage locations. Record incoming orders, receive deliveries in batches and keep invoices and tracking details with the order.
