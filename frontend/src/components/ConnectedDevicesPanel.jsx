@@ -1,8 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import { apiFetch } from "../api";
 
+const SCALE = "filament_scale";
+const CALIBRATION_LABELS = { calibrated: "Calibrated", uncalibrated: "Calibration required", unknown: "Unknown" };
+
 export default function ConnectedDevicesPanel() {
   const [rows, setRows] = useState([]);
+  const [loaded, setLoaded] = useState(false);
   const [adding, setAdding] = useState(false);
   const [step, setStep] = useState(0);
   const [networkReady, setNetworkReady] = useState(false);
@@ -24,7 +28,7 @@ export default function ConnectedDevicesPanel() {
     const result = await apiFetch("/api/account/connected-devices/");
     setRows(result.rows || []);
   }
-  useEffect(() => { reload().catch(e => setError(e.message)); }, []);
+  useEffect(() => { reload().catch(e => setError(e.message)).finally(() => setLoaded(true)); }, []);
   // Refresh only device status data; never reload Settings or reset open forms.
   useEffect(() => {
     let stopped = false;
@@ -60,7 +64,7 @@ export default function ConnectedDevicesPanel() {
         const paired = (data.rows || []).find(device => device.device_uid === awaiting.device_uid && !device.revoked_at);
         if (paired) {
           setAwaiting(null);
-          setNotice(`${paired.name} has completed pairing. ${paired.last_seen_at ? "Its heartbeat has also been received." : "Awaiting its first heartbeat; check that the terminal saved its key and started heartbeat requests."}`);
+          setNotice(`${paired.name} has completed pairing. ${paired.last_seen_at ? "Its heartbeat has also been received." : "Awaiting its first heartbeat; check that the device saved its key and started heartbeat requests."}`);
         }
       } catch (e) { if (!stopped) setError(e.message); }
     }
@@ -164,12 +168,13 @@ export default function ConnectedDevicesPanel() {
         <p>Select the hardware you want to connect. These settings will be submitted when you approve the device's pairing code.</p>
         <div className="formGrid">
           <label>Device type<select value={kind} onChange={e => { setKind(e.target.value); setInitialScopes(["tags:read", "devices:status"]); }}>
-            <option value="rfid_terminal">RFID/NFC terminal</option><option value="filament_scale">Filament weighing station</option>
+            <option value="rfid_terminal">RFID/NFC terminal</option><option value="filament_scale">MakerVault Weigh Station</option>
           </select></label>
-          <label>Device name<input required maxLength={120} value={name} onChange={e => setName(e.target.value)} placeholder="Workshop reader" /></label>
+          <label>Device name<input required maxLength={120} value={name} onChange={e => setName(e.target.value)} placeholder={kind === SCALE ? "Workshop scale" : "Workshop reader"} /></label>
         </div>
         <fieldset className="devicePermissionGroup"><legend>Permissions</legend>
           <p>Read-only tag access and connection reporting are enabled by default. Additional access is optional.</p>
+          {kind === SCALE && <p>To weigh spools, grant <strong>Record confirmed spool weights</strong>. Connection reporting is required for requests sent from Spool Inventory.</p>}
           <div className="devicePermissionList">
             {(permissionOptions[kind] || []).map(([scope, label]) => <label key={scope} className="devicePermissionOption">
               <input type="checkbox" checked={initialScopes.includes(scope)} onChange={e => setInitialScopes(old =>
@@ -183,17 +188,17 @@ export default function ConnectedDevicesPanel() {
         <h4>2. Connect the device to Wi-Fi</h4>
         <p>MakerVault cannot connect to or discover hardware that has not joined a network.</p>
         <div className="deviceWizardInfo">
-          <strong>Already connected?</strong><p>Use your terminal's saved Wi-Fi connection and continue.</p>
-          <strong>Using a phone?</strong><p>On the terminal, open its Connections setup and use the LAN QR webpage, or start its temporary setup Wi-Fi when offline. Enter Wi-Fi credentials locally on the device.</p>
+          <strong>Already connected?</strong><p>Use your device’s saved Wi-Fi connection and continue.</p>
+          <strong>Using a phone?</strong><p>{kind === SCALE ? "Follow the Weigh Station’s local network setup. Enter Wi-Fi credentials on the device or through its local setup page if supported." : "On the terminal, open its Connections setup and use the LAN QR webpage, or start its temporary setup Wi-Fi when offline. Enter Wi-Fi credentials locally on the device."}</p>
           <strong>Desktop setup</strong><p>Use the hardware's local configuration page or a compatible USB setup helper, if available.</p>
         </div>
         <label className="devicePermissionOption"><input type="checkbox" checked={networkReady} onChange={e => setNetworkReady(e.target.checked)} /><span>My device is connected to a usable network.</span></label>
       </div>}
       {step === 2 && <div className="deviceWizardPage">
         <h4>3. Enable verified HTTPS</h4>
-        <div className="deviceWizardRequirement"><strong>HTTPS is required to pair devices.</strong><p>Enable HTTPS for MakerVault before continuing. Both the browser approval and the terminal's API connection must use secure HTTPS.</p></div>
-        <p>Configure the MakerVault HTTPS URL in your terminal. Publicly trusted certificates normally work automatically; for self-signed/private certificates, explicitly install the trusted CA or certificate on the device. Never disable TLS verification.</p>
-        <p>Then open <strong>Connections → MakerVault → Pair device</strong> on the terminal. It will request and display an eight-digit code from MakerVault. The terminal + phone method uses the same pairing API and approval below.</p>
+        <div className="deviceWizardRequirement"><strong>HTTPS is required to pair devices.</strong><p>Enable HTTPS for MakerVault before continuing. Both the browser approval and the device’s API connection must use secure HTTPS.</p></div>
+        <p>Configure the MakerVault HTTPS URL on the device. Publicly trusted certificates normally work automatically; for self-signed/private certificates, explicitly install the trusted CA or certificate on the device. Never disable TLS verification.</p>
+        {kind === SCALE ? <p>Start pairing on the Weigh Station and wait for the eight-digit code on its display.</p> : <p>Then open <strong>Connections → MakerVault → Pair device</strong> on the terminal. It will request and display an eight-digit code from MakerVault. The terminal + phone method uses the same pairing API and approval below.</p>}
         <label className="devicePermissionOption"><input type="checkbox" checked={httpsReady} onChange={e => setHttpsReady(e.target.checked)} /><span>MakerVault HTTPS is enabled and the device trusts its certificate.</span></label>
       </div>}
       {step === 3 && <div className="deviceWizardPage">
@@ -204,9 +209,9 @@ export default function ConnectedDevicesPanel() {
             <input required autoComplete="off" inputMode="numeric" pattern="[0-9]{8}" maxLength={8} value={code}
               onChange={e => setCode(e.target.value.split("").filter(char => char >= "0" && char <= "9").join(""))} placeholder="00000000" />
           </label>
-          <p><strong>Device:</strong> {name.trim()} ({kind === "rfid_terminal" ? "RFID/NFC terminal" : "Filament weighing station"})</p>
+          <p><strong>Device:</strong> {name.trim()} ({kind === "rfid_terminal" ? "RFID/NFC terminal" : "MakerVault Weigh Station"})</p>
           <p><strong>Permissions:</strong> {initialScopes.join(", ")}</p>
-          <p>After approval, MakerVault will watch for the terminal to complete pairing and store its credential.</p>
+          <p>After approval, MakerVault will watch for the device to complete pairing and store its credential.</p>
         </form>
       </div>}
       <div className="deviceWizardActions">
@@ -215,10 +220,10 @@ export default function ConnectedDevicesPanel() {
           <button form="devicePairApproval" className="primary" disabled={busy || code.length !== 8 || !name.trim() || !initialScopes.length}>Approve pairing</button>}
       </div>
     </div>}
-    {rows.length === 0 ? <p className="deviceEmptyState">No devices paired yet.</p> : <div className="settingsList deviceList">
+    {!loaded ? <p className="deviceEmptyState" role="status">Loading connected devices…</p> : rows.length === 0 ? <p className="deviceEmptyState">{error ? "Devices could not be loaded." : "No devices paired yet."}</p> : <div className="settingsList deviceList">
       {rows.map(device => <article key={device.id} className="settingsListItem deviceListItem">
         <div className="deviceCardHeader">
-          <div><h4>{device.name}</h4><span className="deviceCardType">{device.device_type === "rfid_terminal" ? "RFID/NFC Terminal" : "Filament Weighing Station"}</span></div>
+          <div><h4>{device.name}</h4><span className="deviceCardType">{device.device_type === "rfid_terminal" ? "RFID/NFC Terminal" : "MakerVault Weigh Station"}</span></div>
           <span className={`deviceStateBadge ${device.revoked_at ? "unpaired" : device.online ? "online" : "offline"}`}>
             {device.revoked_at ? "Unpaired" : device.online ? "Connected" : "Offline"}
           </span>
@@ -227,10 +232,11 @@ export default function ConnectedDevicesPanel() {
           <div className="deviceStatusTile"><span>Wi-Fi</span><strong>{device.online ? (device.reported_status?.wifi || "Not reported") : "Unknown"}</strong></div>
           <div className="deviceStatusTile"><span>MakerVault API</span><strong>{device.revoked_at ? "Revoked" : device.online ? "Recently verified" : "No recent heartbeat"}</strong></div>
           <div className="deviceStatusTile"><span>Hardware</span><strong>{device.online ? (device.reported_status?.hardware || "Not reported") : "Unknown"}</strong></div>
+          {device.device_type === SCALE && <div className="deviceStatusTile"><span>Calibration</span><strong>{CALIBRATION_LABELS[device.reported_status?.calibration] || "Not reported"}</strong>{!device.online && device.reported_status?.calibration && <small>Last reported</small>}</div>}
           <div className="deviceStatusTile"><span>Last heartbeat</span><strong>{device.last_seen_at ? new Date(device.last_seen_at).toLocaleString() : "Never"}</strong></div>
         </div>
         <details className="deviceDetails"><summary>Device details and permissions</summary>
-          <dl><dt>Device ID</dt><dd>{device.device_uid}</dd><dt>Firmware</dt><dd>{device.firmware_version || "Not reported"}</dd><dt>Permissions</dt>
+          <dl><dt>Device ID</dt><dd>{device.device_uid}</dd><dt>Firmware</dt><dd>{device.firmware_version || "Not reported"}</dd>{device.device_type === SCALE && <><dt>Capabilities</dt><dd>{device.capabilities?.join(", ") || "Not reported"}</dd></>}<dt>Permissions</dt>
             <dd><div className="deviceScopeList">{(device.scopes || []).map(scope => <code key={scope}>{scope}</code>)}</div></dd>
           </dl>
         </details>

@@ -12,6 +12,7 @@ from . import slicer_material_preferences
 from . import slicer_cura_catalogue_api
 from . import slicer_cura_artwork_api
 from . import slicer_cura_preview_api
+from . import device_weigh_requests
 from . import api_views, printed_parts, camera_views, reusable_spools, reusable_spool_discovery, api_key_views, device_api_views, device_pairing, device_measurements, device_tag_registration, device_tag_lookup, weight_history_views, tag_ndef, device_ndef_write, device_cfs_lookup, device_makertag_operations, device_pending_work
 
 urlpatterns = [
@@ -92,6 +93,9 @@ urlpatterns = [
     path("account/connected-devices/pair/approve/", device_pairing.approve_pairing, name="api-connected-device-approve"),
     path("account/connected-devices/<uuid:device_id>/", device_pairing.device_detail, name="api-connected-device-detail"),
     path("account/connected-devices/<uuid:device_id>/revoke/", device_pairing.revoke_device, name="api-connected-device-revoke"),
+    path("account/weigh-requests/", device_weigh_requests.browser_begin, name="api-weigh-request-begin"),
+    path("account/weigh-requests/<uuid:request_id>/", device_weigh_requests.browser_detail, name="api-weigh-request-detail"),
+    path("device/v1/weigh-requests/<uuid:request_id>/", device_weigh_requests.device_detail, name="api-device-weigh-request-detail"),
     path("device/v1/measurements/requests/<uuid:request_id>/", device_measurements.measurement_request_status, name="api-device-measurement-request-status"),
     path("weight-history/", weight_history_views.weight_history, name="api-weight-history"),
     path("device/v1/spools/identify/", device_measurements.identify_spool, name="api-device-spool-identify"),

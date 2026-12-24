@@ -4,6 +4,7 @@ from django.db import transaction
 from django.contrib.auth.models import Group
 
 from .models import (
+    DeviceWeightMeasurement,
     FileAsset,
     InventoryItem,
     PurchaseOrder,
@@ -140,6 +141,7 @@ def purge_user_private_data(user) -> dict:
         Printer.objects.filter(owner=user).delete()
         PrintingLocation.objects.filter(owner=user).delete()
         PrintingIntegrationSetting.objects.filter(owner=user).delete()
+        DeviceWeightMeasurement.objects.filter(owner=user).delete()
         refresh_user_storage_profile(user)
 
     _delete_blob_refs(blob_refs)

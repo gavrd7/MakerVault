@@ -30,7 +30,13 @@ export default function WeightHistory({ targetType, targetId, projectStyle = fal
     <div key={row.id} className="printingListRow">
       <div>
         <strong>{Number(row.net_weight_g).toFixed(2)} g net</strong>
-        <small>{new Date(row.recorded_at).toLocaleString()} · Gross {row.gross_weight_g} g · Tare {row.tare_weight_g} g{row.updated_spool ? " · Inventory updated" : ""}</small>
+        <small>{new Date(row.recorded_at).toLocaleString()} · Physical measurement{row.source_device_name ? ` · ${row.source_device_name}` : ""}</small>
+        <small>{row.weighing_mode === "session_tared"
+          ? "Empty reel tared on station"
+          : `Gross ${row.measured_gross_weight_g ?? row.gross_weight_g} g · Tare ${row.tare_weight_g} g`}
+          {row.updated_spool ? " · Inventory updated" : ""}
+          {row.previous_spool_weight_g != null ? ` · Previously ${row.previous_spool_weight_g} g` : ""}
+          {row.confirmed_by ? ` · Confirmed by ${row.confirmed_by}` : ""}</small>
       </div>
     </div>
   );

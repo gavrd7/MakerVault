@@ -93,3 +93,15 @@ class PostgreSQLDeviceConcurrencyTests(TransactionTestCase):
         self.assertEqual(record.previous_spool_weight_g, Decimal("500.00"))
         self.assertEqual(self.a.remaining_weight_g, record.net_weight_g)
         self.assertEqual(DeviceWeightMeasurement.objects.filter(target_id=self.a.pk).count(), 1)
+
+    def test_duplicate_confirmation_from_same_key_is_idempotent_under_concurrency(self):
+        path = "/api/device/v1/measurements/"
+        data = {"request_id": str(uuid4()), "target_type": "spool", "target_id": str(self.a.pk),
+                "gross_weight_g": "650.00", "tare_weight_g": "150.00", "update_inventory": True}
+        response = self.post(path + "preview/", data)
+        self.assertEqual(response.status_code, 200, response.content)
+        data["preview_receipt"] = response.json()["preview_receipt"]
+        replies = self.race([(path + "confirm/", data), (path + "confirm/", data)])
+        self.assertEqual(sorted(r.status_code for r in replies), [200, 201], [r.content for r in replies])
+        self.assertEqual({r.json()["measurement"]["measurement_id"] for r in replies},
+                         {str(DeviceWeightMeasurement.objects.get().pk)})
