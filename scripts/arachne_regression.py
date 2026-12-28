@@ -144,7 +144,7 @@ def parse_gcode(lines, *, tool_e="shared", require_layer_marker=True):
 
     Absolute E may be shared (default) or per-tool as selected by the caller
     according to the firmware dialect. G90/G91 control XYZ independently of
-    explicit M82/M83. Arc and volumetric extrusion require linear/mm input and
+    explicit M82/M83. Extruding arcs and volumetric E require linear/mm input and
     deliberately fail rather than silently undercounting. Retraction debt is
     per physical tool, including resets of the logical E coordinate.
     """
@@ -178,8 +178,8 @@ def parse_gcode(lines, *, tool_e="shared", require_layer_marker=True):
             raise ValueError(f"Inch units unsupported at line {n}")
         if command == "M200" and (args.get("D", 0) > 0 or args.get("S",0) > 0):
             raise ValueError(f"Volumetric E unsupported at line {n}")
-        if command in {"G2","G3"}:
-            raise ValueError(f"Arc moves unsupported at line {n}; disable arc fitting")
+        if command in {"G2","G3"} and "E" in args:
+            raise ValueError(f"Extruding arc moves unsupported at line {n}; disable arc fitting")
         if command in {"G10","G11"}:
             warnings.add("Firmware retract commands present; implicit material moves not counted")
         if command == "G90":
@@ -198,7 +198,7 @@ def parse_gcode(lines, *, tool_e="shared", require_layer_marker=True):
                     offsets[axis] = xyz[axis] - args[axis]
             if "E" in args:
                 e_positions[e_key] = args["E"]
-        elif command in {"G0","G1"}:
+        elif command in {"G0","G1","G2","G3"}:
             before = (xyz["X"], xyz["Y"])
             for axis in "XYZ":
                 if axis in args:
@@ -316,13 +316,18 @@ def summarize(segments, *, region=None, diameter=1.75):
             baseline = statistics.median(neighbors)
             if baseline > EPS and row["deposited_filament_mm"] > baseline*1.25:
                 row["local_extrusion_spike_ratio"] = round(row["deposited_filament_mm"]/baseline,4)
-    return {"layers":result,"layer_count":len(result),
+    return {"layers":result,"deposition_plane_count":len(result),
+            "model_labelled_plane_count":sum(any(k in row["feature_filament_mm"] for k in ("wall","solid","infill","other_model")) for row in result),
+            "layer_count":len(result), # Actual deposition planes, including identified non-model moves.
             "deposited_filament_mm":round(sum(row["deposited_filament_mm"] for row in result),5),
             "deposited_volume_mm3":round(sum(row["deposited_volume_mm3"] for row in result),5)}
 
 
 def audit(path, *, engine, version, profile, mode, region=None, diameter=1.75, tool_e="shared",
-          require_layer_marker=True):
+          require_layer_marker=True, fixture_sha256=None, profile_sha256=None):
+    for name,digest in (("fixture",fixture_sha256),("profile",profile_sha256)):
+        if digest is not None and not re.fullmatch(r"[0-9a-f]{64}",digest):
+            raise ValueError(f"Invalid {name} SHA-256")
     if engine not in ENGINES:
         raise ValueError("Unknown engine identity")
     if not math.isfinite(diameter) or diameter <= 0:
@@ -340,13 +345,13 @@ def audit(path, *, engine, version, profile, mode, region=None, diameter=1.75, t
     # Report metadata strings without substituting vendor estimates for
     # measured deposition; purge/skirt/retract can make totals differ.
     metadata = [line.strip() for line in lines if re.match(
-        r"\s*;\s*(?:filament used|total filament used|filament_usage)",line,re.I)][:30]
+        r"\s*;\s*(?:filament used|total filament (?:used|length|volume|weight)|filament_usage)",line,re.I)][:30]
     report = summarize(segments, region=region, diameter=diameter)
     # Known metadata forms only. Multi-tool comma-separated mm entries are
     # summed; unknown formats and conflicting repeated values remain raw.
     lengths = set()
     for line in metadata:
-        m = re.fullmatch(r";\s*filament used\s*\[mm\]\s*=\s*([0-9., ]+)",line,re.I)
+        m = re.fullmatch(r";\s*(?:filament used|total filament length)\s*\[mm\]\s*[=:]\s*([0-9., ]+)",line,re.I)
         if m:
             try:
                 lengths.add(sum(float(part.strip()) for part in m[1].split(",")))
@@ -363,6 +368,7 @@ def audit(path, *, engine, version, profile, mode, region=None, diameter=1.75, t
             report["deposited_minus_reported_mm"] = round(report["deposited_filament_mm"]-estimate,5)
     return {"schema":1,"engine":engine,"version":version,"profile":profile,"mode":mode,
             "gcode_sha256":hashlib.sha256(raw).hexdigest(),"region_mm":region,
+            "fixture_sha256":fixture_sha256,"profile_sha256":profile_sha256,
             "filament_diameter_mm":diameter,"absolute_e_coordinate":tool_e,
             "require_layer_marker":require_layer_marker,"warnings":warnings,
             "reported_material_metadata":metadata,
@@ -372,7 +378,7 @@ def audit(path, *, engine, version, profile, mode, region=None, diameter=1.75, t
 def compare(baseline, candidate):
     # Cross-engine or mismatched-profile quantities are not valid comparisons.
     for key in ("engine","profile","filament_diameter_mm","region_mm",
-                "absolute_e_coordinate","require_layer_marker"):
+                "absolute_e_coordinate","require_layer_marker","fixture_sha256","profile_sha256"):
         if baseline[key] != candidate[key]:
             raise ValueError(f"Comparison requires matching {key}")
     old = {row["z_mm"]:row for row in baseline["layers"]}
@@ -406,6 +412,8 @@ def main(argv=None):
     report.add_argument("--engine",choices=ENGINES,required=True)
     report.add_argument("--version",required=True)
     report.add_argument("--profile",required=True,help="Identity of matching settings supplied to both slices")
+    report.add_argument("--fixture-sha256",help="Verified input fixture identity")
+    report.add_argument("--profile-sha256",help="Hash of matching flattened settings excluding wall-generator mode")
     report.add_argument("--mode",choices=("arachne","classic","fixed","unknown"),required=True)
     report.add_argument("--region",nargs=4,type=float)
     report.add_argument("--diameter",type=float,default=1.75)
@@ -424,7 +432,8 @@ def main(argv=None):
     elif args.action=="audit":
         result=audit(args.gcode,engine=args.engine,version=args.version,profile=args.profile,
                      mode=args.mode,region=args.region,diameter=args.diameter,
-                     tool_e=args.tool_e,require_layer_marker=not args.allow_unmarked_layers)
+                     tool_e=args.tool_e,require_layer_marker=not args.allow_unmarked_layers,
+                     fixture_sha256=args.fixture_sha256,profile_sha256=args.profile_sha256)
     else:
         result=compare(json.loads(args.baseline.read_text()),json.loads(args.candidate.read_text()))
     print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))

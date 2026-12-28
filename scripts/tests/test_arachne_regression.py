@@ -65,6 +65,21 @@ class GCodeTests(unittest.TestCase):
         self.assertEqual([s.z for s in segments],[.2]*4)
         self.assertEqual([s.feature for s in segments],["wall"]*4)
 
+    def test_nonextruding_arc_updates_endpoint(self):
+        segments=self.parse("""
+        M83
+        ;LAYER:0
+        G1 Z.2
+        G2 X5 Y0 I2.5 J0
+        G3 Z.6 I1 J0 P1
+        G1 Z.2
+        ;TYPE:Inner wall
+        G1 X10 E1
+        """)
+        self.assertEqual(len(segments),1)
+        self.assertEqual(segments[0].start,(5.,0.))
+        self.assertEqual(segments[0].z,.2)
+
     def test_per_tool_e_and_coordinate_offsets(self):
         seg=self.parse("""
         ;LAYER:0
@@ -141,6 +156,22 @@ class GCodeTests(unittest.TestCase):
                 a.compare(old,{**new,"profile":"other"})
             with self.assertRaisesRegex(ValueError,"Layer heights differ"):
                 a.compare(old,{**new,"layers":[]})
+            with self.assertRaisesRegex(ValueError,"matching fixture_sha256"):
+                a.compare(old,{**new,"fixture_sha256":"a"*64})
+            with self.assertRaisesRegex(ValueError,"Invalid fixture SHA"):
+                a.audit(p,engine="orcaslicer",version="test",profile="fixture",mode="arachne",fixture_sha256="invalid")
+
+    def test_bambu_total_filament_header_and_planes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            p=Path(directory)/"in.gcode"
+            p.write_text("; total filament length [mm] : 2.0\nM83\n; CHANGE_LAYER\n"
+                         "G1 Z.2\n; FEATURE: Inner wall\nG1 X4 E1\n"
+                         "G1 Z.3\n; FEATURE: Custom\nG1 X0 E1\n")
+            report=a.audit(p,engine="bambustudio",version="test",mode="arachne",profile="fixture")
+            self.assertEqual(report["reported_filament_mm"],2)
+            self.assertEqual(report["deposition_plane_count"],2)
+            self.assertEqual(report["model_labelled_plane_count"],1)
+            self.assertEqual(report["deposited_to_reported_ratio"],1)
 
     def test_local_spike_and_travel_hop(self):
         seg=[a.Segment((0,0),(10,0),z,0,"wall",e) for z,e in [(.2,1),(.4,2),(.6,1)]]
