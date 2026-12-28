@@ -1,4 +1,5 @@
 """Regression coverage for vanished publisher AppImages and Bambu release discovery."""
+import errno
 import hashlib
 import io
 import json
@@ -135,6 +136,35 @@ class ResilienceTests(unittest.TestCase):
                     # Race: catalogue already read just before a 404 invalidated it.
                     with self.assertRaisesRegex(ValueError, "temporarily unavailable"):
                         installer.start_install("bambustudio", BAMBU_VERSION, BAMBU_SHA)
+
+    def test_disk_full_cleans_failed_stage_before_persisting_operation(self):
+        candidate = release()
+        with tempfile.TemporaryDirectory() as temp:
+            store = Path(temp)
+            installer.OPERATIONS["full"] = {"status": "queued"}
+            def failed_download(_release, destination, _progress):
+                destination.write_bytes(b"partial archive")
+                raise OSError(errno.ENOSPC, "full")
+            def journal():
+                if installer.OPERATIONS["full"]["status"] == "failed":
+                    self.assertFalse(list((store / "versions" / "bambustudio").glob(".stage-*")))
+            with patch.object(installer, "STORE", store), \
+                 patch.object(installer, "_download", side_effect=failed_download), \
+                 patch.object(installer, "_persist_operations", side_effect=journal):
+                installer._install("full", candidate)
+            self.assertEqual(installer.OPERATIONS["full"]["status"], "failed")
+            self.assertIn("Not enough free space", installer.OPERATIONS["full"]["message"])
+            self.assertFalse((store / "active.json").exists())
+
+    def test_journal_full_does_not_leave_a_phantom_queued_install(self):
+        candidate = release()
+        with patch.object(installer, "catalogue_response", return_value={"releases": [candidate]}), \
+             patch.object(installer, "_persist_operations", side_effect=OSError(errno.ENOSPC, "full")), \
+             patch.object(installer, "Thread") as thread:
+            with self.assertRaisesRegex(ValueError, "Check free space"):
+                installer.start_install("bambustudio", BAMBU_VERSION, BAMBU_SHA)
+        self.assertEqual(installer.OPERATIONS, {})
+        thread.assert_not_called()
 
     def test_transient_http_error_does_not_hide_verified_asset(self):
         candidate = release()

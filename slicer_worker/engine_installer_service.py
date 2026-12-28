@@ -7,6 +7,7 @@ queried, and the GitHub release API SHA-256 digest is mandatory.
 
 No arbitrary paths, URLs, archives, commands or arguments come from clients.
 """
+import errno
 import hashlib
 import io
 import hmac
@@ -1217,13 +1218,28 @@ def _install(op_id, release):
         _write_operation(op_id, status="completed", progress=100,
                          message="Installed and activated", binary_sha256=binary_hash)
     except Exception as exc:
+        # Remove a failed, unpublished stage before attempting to persist
+        # failure. Extraction can exhaust the volume and prevent the status
+        # journal from being written until its scratch directory is reclaimed.
+        if stage is not None:
+            shutil.rmtree(stage, ignore_errors=True)
+            stage = None
         # No raw paths, URLs, command output or credentials in the UI.
-        reason = str(exc) if isinstance(exc, ValueError) else (
-            f"Installer failed during {OPERATIONS.get(op_id, {}).get('status', 'unknown')} "
-            f"({type(exc).__name__})."
-        )
+        if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+            reason = ("Not enough free space in the engine store. Existing versions have not "
+                      "been removed. Free space and check installed versions before retrying.")
+        else:
+            reason = str(exc) if isinstance(exc, ValueError) else (
+                f"Installer failed during {OPERATIONS.get(op_id, {}).get('status', 'unknown')} "
+                f"({type(exc).__name__})."
+            )
         LOGGER.error("Engine installation %s %s failed: %s", engine, version, reason[:180])
-        _write_operation(op_id, status="failed", message=reason[:180], progress=0)
+        try:
+            _write_operation(op_id, status="failed", message=reason[:180], progress=0)
+        except OSError:
+            # The in-memory operation is already marked failed. On restart
+            # the existing journal's unfinished operation is marked failed.
+            LOGGER.error("Could not persist failed engine installation status.")
     finally:
         if stage is not None:
             shutil.rmtree(stage, ignore_errors=True)
@@ -1722,7 +1738,13 @@ def start_install(engine, version, digest):
             if OPERATIONS[key]["status"] not in {"completed", "failed"}:
                 break
             OPERATIONS.pop(key)
-        _persist_operations()
+        try:
+            _persist_operations()
+        except OSError as exc:
+            # No worker has started; don't leave a permanently queued
+            # operation blocking future installs when the journal is full.
+            OPERATIONS.pop(op_id, None)
+            raise ValueError("Could not save installation request. Check free space and installer storage.") from exc
         queued = dict(OPERATIONS[op_id])
     Thread(target=_install, args=(op_id, release), daemon=True).start()
     return queued
