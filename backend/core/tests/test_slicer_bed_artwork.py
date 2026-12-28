@@ -64,6 +64,27 @@ class SlicerBedArtworkTests(SimpleTestCase):
         self.profile.engine_version = "../../master"
         self.assertIsNone(official_artwork_source(self.profile))
 
+    @patch("core.slicer_bed_artwork._get_json")
+    @patch("core.slicer_bed_artwork._inspect_source")
+    def test_snapmaker_243_separate_profile_source_and_engine_artwork(self, inspect, get):
+        from core.slicer_snapmaker_official_profiles import BUNDLED_243_PROFILE_REF
+        _official_machine_model.cache_clear()
+        self.addCleanup(_official_machine_model.cache_clear)
+        self.profile.engine = "snapmakerorca"
+        self.profile.engine_version = "2.4.3"
+        self.profile.provenance = ("Snapmaker/snapmaker-profiles@" + BUNDLED_243_PROFILE_REF
+                                   + "/Snapmaker/machine/Snapmaker U1 (0.4 nozzle).json")
+        inspect.return_value = {"printer_model": "Snapmaker U1"}
+        get.side_effect = [
+            ({"machine_model_list": [{"name": "Snapmaker U1", "sub_path": "machine/Snapmaker U1.json"}]}, b""),
+            ({"type": "machine_model", "name": "Snapmaker U1", "bed_texture": "Snapmaker U1_texture.svg"}, b""),
+        ]
+        source = official_artwork_source(self.profile)
+        self.assertIn("Snapmaker/OrcaSlicer/4e2cec3ab81a332c18b27d05e69ddbc63438189a/resources/profiles/Snapmaker/", source[0])
+        self.assertIn("Snapmaker/snapmaker-profiles/" + BUNDLED_243_PROFILE_REF, get.call_args.args[0])
+        self.profile.provenance = "Snapmaker/OrcaSlicer@4e2cec3ab81a332c18b27d05e69ddbc63438189a/Snapmaker/machine/Snapmaker U1.json"
+        self.assertIsNone(official_artwork_source(self.profile))
+
     @patch("core.slicer_bed_artwork.resolved_native_profile")
     def test_creality_native_artwork_adapter(self, resolve):
         self.profile.engine = "crealityprint"

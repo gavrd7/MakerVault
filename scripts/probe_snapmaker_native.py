@@ -18,7 +18,11 @@ import urllib.request
 
 VERSION = "2.4.1"
 SOURCE = "Snapmaker/OrcaSlicer"
-PREFIX = f"https://raw.githubusercontent.com/{SOURCE}/v{VERSION}/resources/profiles"
+PROFILE_BASES = {
+    "2.4.1": f"https://raw.githubusercontent.com/{SOURCE}/v2.4.1/resources/profiles",
+    "2.4.3": "https://raw.githubusercontent.com/Snapmaker/snapmaker-profiles/bcc264bdac86110bfe9a87b2bb5c65a1b5186177",
+}
+PREFIX = PROFILE_BASES[VERSION]
 CHOICES = {
     "printer": "Snapmaker U1 (0.4 nozzle)",
     "process": "0.20mm Standard @Snapmaker U1 (0.4 nozzle)",
@@ -28,8 +32,17 @@ INDEX_KEYS = {"printer": "machine_list", "process": "process_list", "filament": 
 HEADER = {"User-Agent": "MakerVault-Snapmaker-native-fixture/1"}
 
 
-def fetch_json(relative, limit=1024 * 1024):
-    url = PREFIX + "/" + "/".join(urllib.parse.quote(bit, safe="") for bit in relative.split("/"))
+def fetch_json(relative, limit=1024 * 1024, *, version=VERSION, bundle_profiles=None):
+    if bundle_profiles is not None:
+        path = (bundle_profiles / relative).resolve(strict=True)
+        if not path.is_relative_to(bundle_profiles.resolve(strict=True)) or path.stat().st_size > limit:
+            raise ValueError("Invalid bundle preset path or size.")
+        result = json.loads(path.read_text(encoding="utf-8-sig"))
+        if not isinstance(result, dict):
+            raise ValueError("Bundled Snapmaker native profile is invalid.")
+        return result
+    prefix = PROFILE_BASES[version]
+    url = prefix + "/" + "/".join(urllib.parse.quote(bit, safe="") for bit in relative.split("/"))
     with urllib.request.urlopen(urllib.request.Request(url, headers=HEADER), timeout=30) as response:
         raw = response.read(limit + 1)
     if not raw or len(raw) > limit:
@@ -40,10 +53,12 @@ def fetch_json(relative, limit=1024 * 1024):
     return result
 
 
-def native_profiles(*, colour_mixing=False):
-    manifest = fetch_json("Snapmaker.json", 512 * 1024)
+def native_profiles(*, colour_mixing=False, version=VERSION, bundle_profiles=None):
+    manifest = fetch_json("Snapmaker.json", 512 * 1024, version=version, bundle_profiles=bundle_profiles)
     result = {}
     selected = dict(CHOICES)
+    if version == "2.4.3":
+        selected["filament"] = "Snapmaker PLA Basic @U1 0.4 nozzle"
     if colour_mixing:
         selected["process"] = "0.10mm Color Mixing @Snapmaker U1 (0.4 nozzle)"
     for kind, name in selected.items():
@@ -56,7 +71,7 @@ def native_profiles(*, colour_mixing=False):
             prefix = "machine/" if kind == "printer" else kind + "/"
             if not filename.startswith(prefix) or ".." in filename or not filename.endswith(".json"):
                 raise ValueError("Unexpected native preset path.")
-            current = fetch_json("Snapmaker/" + filename)
+            current = fetch_json("Snapmaker/" + filename, version=version, bundle_profiles=bundle_profiles)
             parent = current.get("inherits")
             if parent:
                 inherited = resolve(parent, visited + (selected,))
@@ -84,6 +99,8 @@ def verify_gcode(outputdir):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--official-version", choices=PROFILE_BASES, default=VERSION)
+    parser.add_argument("--bundle-profiles", type=Path, help="Use profiles from verified extracted AppImage")
     parser.add_argument("--apprun", type=Path, required=True)
     parser.add_argument("--appimage-extract-and-run", action="store_true")
     parser.add_argument("--model", type=Path, required=True)
@@ -159,7 +176,7 @@ def main():
     # checked-in source model to an absolute path before launching it.
     model_path = args.model.resolve(strict=True)
     runtime_path = args.apprun.resolve(strict=True)
-    profiles = native_profiles(colour_mixing=args.native_colour_mixing_process)
+    profiles = native_profiles(colour_mixing=args.native_colour_mixing_process, version=args.official_version, bundle_profiles=args.bundle_profiles)
     if profiles["printer"].get("printer_model") != "Snapmaker U1":
         raise ValueError("Official Snapmaker U1 machine identity changed.")
     # Snapmaker 2.4.1's CLI load_config_file() normalizes each JSON
@@ -384,7 +401,7 @@ def main():
                     result["gcode_path"], reverse=args.reverse_object_effects)
                 proof.update(effects)
             print(json.dumps({
-                "engine": "snapmakerorca", "version": VERSION,
+                "engine": "snapmakerorca", "version": args.official_version,
                 "printer": CHOICES["printer"], "native_tools": len(nozzles),
                 "via": "MakerVault existing Orca worker",
                 **proof,
@@ -490,7 +507,7 @@ def main():
             result = probe(fixture_dir, runtime_path, engine="snapmakerorca",
                            production_validator=args.modifier_production_validator)
             print(json.dumps({"engine": "snapmakerorca",
-                "version": VERSION, "native_tools": len(nozzles),
+                "version": args.official_version, "native_tools": len(nozzles),
                 "modifier_audit": result}, sort_keys=True))
             return
         if args.negative_fixtures:
@@ -600,7 +617,7 @@ def main():
             raw = next(destination.glob("*.gcode")).read_bytes()
             proof.update(verify_native_painted_cube(
                 raw, args.native_project_paint_tools))
-        print(json.dumps({"engine": "snapmakerorca", "version": VERSION,
+        print(json.dumps({"engine": "snapmakerorca", "version": args.official_version,
                           "printer": CHOICES["printer"], "native_tools": len(nozzles),
                           **proof}, sort_keys=True))
 

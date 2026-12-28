@@ -83,6 +83,12 @@ SNAPMAKER_VERSION = "2.4.1"
 SNAPMAKER_ASSET = "Snapmaker_Orca_Linux_AppImage_Ubuntu2404_V2.4.1.AppImage"
 SNAPMAKER_SHA256 = "2b5117e22d04a3a27bcdfc5a873c55d28ff3b7ce9721946de1f134fa97d2cc06"
 SNAPMAKER_SIZE = 137423352
+# Publisher changed the Ubuntu AppImage name in 2.4.3. Keep both reviewed
+# releases and bind the new exact asset identity, including its size.
+SNAPMAKER_243_VERSION = "2.4.3"
+SNAPMAKER_243_ASSET = "Snapmaker_Orca_Linux_ubuntu_V2.4.3_x86_64.AppImage"
+SNAPMAKER_243_SHA256 = "6d87682e140862ebbcbb223d7854f3cc5919ba57d73f12ceeb57668d21407d94"
+SNAPMAKER_243_SIZE = 137730552
 # The official v2.4.1 U1 native STL fixture now passes through the
 # extracted AppRun AND MakerVault's existing Orca worker (real extrusion G-code).
 # The process preset receives the printer's exact nozzle vector transiently;
@@ -527,6 +533,8 @@ def _reviewed_rate_limit_fallback():
          "410338565babf59640d082fae39c1c327034eb98883b597d740eaa587c89b75e", 131983864),
         ("snapmakerorca", SNAPMAKER_VERSION, "v" + SNAPMAKER_VERSION,
          SNAPMAKER_ASSET, SNAPMAKER_SHA256, SNAPMAKER_SIZE),
+        ("snapmakerorca", SNAPMAKER_243_VERSION, "v" + SNAPMAKER_243_VERSION,
+         SNAPMAKER_243_ASSET, SNAPMAKER_243_SHA256, SNAPMAKER_243_SIZE),
         ("elegooslicer", "1.5.3.4", "v1.5.3.4",
          "ElegooSlicer_Linux_V1.5.3.4.AppImage",
          "5f7a31d6da5700f75d9b6aa0c8135a8cffdb210afd7f0eb59de7930104c5b323", 153848312),
@@ -797,6 +805,8 @@ def _refresh_release_catalogue():
                     f"Snapmaker_Orca_Linux_AppImage_Ubuntu2404_V{version}.AppImage",
                     f"Snapmaker_Orca_Linux_ubuntu_2404_V{version}.AppImage",
                 }
+                if version == SNAPMAKER_243_VERSION:
+                    expected_names = {SNAPMAKER_243_ASSET}
                 for asset in release.get("assets", []):
                     if not isinstance(asset, dict) or asset.get("name") not in expected_names:
                         continue
@@ -811,6 +821,10 @@ def _refresh_release_catalogue():
                     if (version == SNAPMAKER_VERSION and
                             (name, digest[7:], size) !=
                             (SNAPMAKER_ASSET, SNAPMAKER_SHA256, SNAPMAKER_SIZE)):
+                        continue
+                    if (version == SNAPMAKER_243_VERSION and
+                            (name, digest[7:], size) !=
+                            (SNAPMAKER_243_ASSET, SNAPMAKER_243_SHA256, SNAPMAKER_243_SIZE)):
                         continue
                     releases.append({
                         "engine": engine, "version": version,
@@ -1024,6 +1038,12 @@ def _install(op_id, release):
                     or release.get("binary_sha256") != release_sha
                     or release.get("bundle_url") != expected_url):
                 raise ValueError(f"Reviewed Orca {version} release identity is not approved.")
+        if engine == "snapmakerorca" and version == SNAPMAKER_243_VERSION:
+            expected_url = ("https://github.com/Snapmaker/OrcaSlicer/releases/download/v"
+                            + SNAPMAKER_243_VERSION + "/" + SNAPMAKER_243_ASSET)
+            if (release.get("bundle_url"), release.get("bundle_sha256"), release.get("asset_size")) != (
+                    expected_url, SNAPMAKER_243_SHA256, SNAPMAKER_243_SIZE):
+                raise ValueError("Snapmaker Orca 2.4.3 release identity is not approved.")
         _write_operation(op_id, status="verifying" if bundled_orca else "downloading",
                          progress=2, message=("Checking bundled MakerVault-reviewed Orca"
                                               if bundled_orca else "Downloading official release"))

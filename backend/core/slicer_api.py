@@ -65,7 +65,7 @@ from .slicer_snapmaker_official_profiles import (
     search_snapmaker_profiles, fetch_snapmaker_profile, available_snapmaker_vendors,
     official_catalogue_models as snapmaker_catalogue_models,
     ENGINE_VERSION as OFFICIAL_SNAP_VERSION, SOURCE as OFFICIAL_SNAP_SOURCE,
-    REF as OFFICIAL_SNAP_REF,
+    REF as OFFICIAL_SNAP_REF, snapmaker_profile_source,
 )
 from .slicer_prusa_official_profiles import (
     search_prusa_profiles, fetch_prusa_model, fetch_prusa_profile, available_prusa_vendors,
@@ -2025,6 +2025,8 @@ def official_profiles(request):
         # than mislabelling it with the PrusaSlicer application repository.
         if engine == "prusaslicer" and vendor == "PrusaResearchINDX":
             source, ref = OFFICIAL_INDX_SOURCE, OFFICIAL_INDX_COMMIT
+        if engine == "snapmakerorca":
+            source, ref, _base = snapmaker_profile_source(vendor, version)
         name = selection.get("name")
         subpath = selection.get("sub_path")
         if not isinstance(name, str) or len(name) > 200:
