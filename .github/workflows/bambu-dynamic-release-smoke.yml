@@ -1,7 +1,7 @@
 name: Bambu Studio newly released native-runtime regression
 
-# Fixed publicly released 02.09.02.62 evidence fixture verifies that the
-# dynamic installer doesn't merely accept a new AppImage based on --help.
+# Fixed publicly released 02.09.02.62 and 02.09.02.65 evidence fixtures verify
+# the dynamic installer does not merely accept new AppImages based on --help.
 # No printer credentials, registry mutation or production release.
 on:
   pull_request:
@@ -22,6 +22,23 @@ jobs:
   dynamic-bambu-real-slice:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: "02.09.02.62"
+            asset: BambuStudio_ubu24-v02.09.02.62-20261124164959.AppImage
+            sha: 01a9d25179df6495ecb3d402628232b31a10cff1f8991f052988383adf680eea
+            size: 188738040
+          - version: "02.09.02.65"
+            asset: BambuStudio_ubuntu24.04-v02.09.02.65-20261208142859.AppImage
+            sha: 7a94fed5e851157dd6ec18877a7657dd6d6407284c592736d3144555ed5bc04c
+            size: 188738040
+    env:
+      BAMBU_VERSION: ${{ matrix.version }}
+      BAMBU_ASSET: ${{ matrix.asset }}
+      BAMBU_SHA256: ${{ matrix.sha }}
+      BAMBU_SIZE: ${{ matrix.size }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,16 +50,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=v02.09.02.62
-          asset=BambuStudio_ubu24-v02.09.02.62-20261124164959.AppImage
-          sha=01a9d25179df6495ecb3d402628232b31a10cff1f8991f052988383adf680eea
-          gh api "repos/bambulab/BambuStudio/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "BambuStudio_ubu24-v02.09.02.62-20261124164959.AppImage") | .digest' \
-            | grep -Fx "sha256:$sha"
+          tag="v$BAMBU_VERSION"
+          gh api "repos/bambulab/BambuStudio/releases/tags/$tag" > /tmp/bambu-release.json
+          jq -e --arg tag "$tag" --arg asset "$BAMBU_ASSET" --arg digest "sha256:$BAMBU_SHA256" --argjson size "$BAMBU_SIZE" \
+            '.tag_name == $tag and .draft == false and .prerelease == false and
+             ([.assets[] | select(.name == $asset and .digest == $digest and .size == $size)] | length == 1)' \
+            /tmp/bambu-release.json
           curl --fail --location --silent --show-error --retry 3 --max-time 300 \
-            "https://github.com/bambulab/BambuStudio/releases/download/$tag/$asset" \
+            "https://github.com/bambulab/BambuStudio/releases/download/$tag/$BAMBU_ASSET" \
             -o /tmp/bambu-new.AppImage
-          echo "$sha  /tmp/bambu-new.AppImage" | sha256sum --check --status
+          echo "$BAMBU_SHA256  /tmp/bambu-new.AppImage" | sha256sum --check --status
+          test "$(stat -c %s /tmp/bambu-new.AppImage)" = "$BAMBU_SIZE"
           chmod 0555 /tmp/bambu-new.AppImage
 
       - name: Extract authentic runtime without host installation
@@ -84,11 +102,11 @@ jobs:
             args=()
             if [ "$source" = 3mf ]; then args+=(--bambu-core-3mf); fi
             timeout 240s python3 -m slicer_worker.probe \
-              --engine bambustudio --version 02.09.02.62 \
+              --engine bambustudio --version "$BAMBU_VERSION" \
               --binary /tmp/bambu-new/squashfs-root/AppRun \
               --printer /tmp/bambu-new-profiles/printer.json \
               --process /tmp/bambu-new-profiles/process.json \
               --filament /tmp/bambu-new-profiles/filament.json \
               --timeout 180 "${args[@]}"
           done
-          echo 'New Bambu 02.09.02.62 real CLI slices produced validated positive-E G-code; no printer dispatch.' >> "$GITHUB_STEP_SUMMARY"
+          echo "Bambu $BAMBU_VERSION real CLI slices produced validated positive-E G-code; no printer dispatch." >> "$GITHUB_STEP_SUMMARY"

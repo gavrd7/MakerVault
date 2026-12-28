@@ -158,6 +158,12 @@ MAX_OPERATIONS = 50
 RELEASE_CACHE = {"time": 0.0, "items": []}
 RELEASE_CACHE_SECONDS = 6 * 60 * 60
 RELEASE_FAILURE_CACHE_SECONDS = 15 * 60
+# A missing asset can outlive cached publisher metadata or be re-uploaded.
+# Temporarily suppress only its exact approved identity, never its installed
+# runtime or a legitimate replacement digest.
+MISSING_DOWNLOADS = {}
+MISSING_DOWNLOAD_SECONDS = RELEASE_FAILURE_CACHE_SECONDS
+MAX_MISSING_DOWNLOADS = 100
 APPIMAGE_EXTRACTION_TIMEOUT = 900
 ENGINE_CLI_TIMEOUT = 180
 CATALOGUE_REFRESH_LOCK = Lock()
@@ -465,13 +471,43 @@ def _catalogue_recovery_loop():
         time.sleep(CATALOGUE_RECOVERY_INTERVAL)
 
 
+def _download_identity(release):
+    return (release.get("engine"), release.get("version"), release.get("bundle_sha256"),
+            release.get("bundle_url"))
+
+
+def _available_downloads(rows):
+    """Filter confirmed missing archives, including stale/partial catalogues.
+
+    Caller holds LOCK. Expiry permits legitimate publisher re-uploads to be
+    retried; the normal URL, size, hash and native compatibility gates remain.
+    """
+    now = time.monotonic()
+    for identity, expires in list(MISSING_DOWNLOADS.items()):
+        if expires <= now:
+            MISSING_DOWNLOADS.pop(identity, None)
+    return [row for row in rows if _download_identity(row) not in MISSING_DOWNLOADS]
+
+
+def _mark_download_missing(release):
+    # No installed-version, receipt, or manifest changes. Keep the tally
+    # bounded and in memory; release metadata may be valid again after expiry.
+    with LOCK:
+        MISSING_DOWNLOADS[_download_identity(release)] = time.monotonic() + MISSING_DOWNLOAD_SECONDS
+        if len(MISSING_DOWNLOADS) > MAX_MISSING_DOWNLOADS:
+            oldest = min(MISSING_DOWNLOADS, key=MISSING_DOWNLOADS.get)
+            MISSING_DOWNLOADS.pop(oldest)
+        RELEASE_CACHE["time"] = 0
+        RELEASE_CACHE["retry_at"] = 0
+
+
 def catalogue_response():
     """Serve verified results immediately while upstream discovery runs."""
     global CATALOGUE_REFRESHING, CATALOGUE_REFRESH_FAILED
     with CATALOGUE_HTTP_LOCK:
         with LOCK:
             fresh = _catalogue_is_fresh()
-            rows = list(RELEASE_CACHE["items"])
+            rows = _available_downloads(RELEASE_CACHE["items"])
             failed = RELEASE_CACHE.get("failed", False)
         if not fresh and not CATALOGUE_REFRESHING:
             CATALOGUE_PARTIAL[:] = rows
@@ -481,8 +517,9 @@ def catalogue_response():
         status = ("refreshing" if CATALOGUE_REFRESHING else
                   "available" if rows else
                   "unavailable" if CATALOGUE_REFRESH_FAILED or failed else "empty")
-        result = {"releases": list(CATALOGUE_PARTIAL) if CATALOGUE_REFRESHING else rows,
-                  "status": status}
+        with LOCK:
+            visible = _available_downloads(CATALOGUE_PARTIAL if CATALOGUE_REFRESHING else rows)
+        result = {"releases": visible, "status": status}
         if GITHUB_RETRY_AT > time.time():
             result["github_retry_at"] = int(GITHUB_RETRY_AT)
         return result
@@ -557,7 +594,7 @@ def _refresh_release_catalogue():
         return []
     with LOCK:
         if _catalogue_is_fresh():
-            return list(RELEASE_CACHE["items"])
+            return _available_downloads(RELEASE_CACHE["items"])
     releases = []
     failed_engines = set()
     with LOCK:
@@ -681,7 +718,7 @@ def _refresh_release_catalogue():
                         continue
                     name = item.get("name", "")
                     if not isinstance(name, str) or not re.fullmatch(
-                            r"BambuStudio_(?:ubu24|ubuntu-?24\\.04)[-_]v" + re.escape(version) + r"-[0-9]{8,14}\.AppImage", name):
+                            r"BambuStudio_(?:ubu24|ubuntu-?24\.04)[-_]v" + re.escape(version) + r"-[0-9]{8,14}\.AppImage", name):
                         continue
                     digest = item.get("digest")
                     expected_url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
@@ -944,7 +981,7 @@ def _refresh_release_catalogue():
         RELEASE_CACHE["retry_at"] = GITHUB_RETRY_AT if time.time() < GITHUB_RETRY_AT else 0
         RELEASE_CACHE["items"] = list(releases)
         RELEASE_CACHE["time"] = time.monotonic()
-    return releases
+        return _available_downloads(releases)
 
 
 def _download(release, destination, progress):
@@ -963,22 +1000,36 @@ def _download(release, destination, progress):
     sha = hashlib.sha256()
     total = 0
     last_progress = None
-    with opener.open(req, timeout=35) as response, destination.open("xb") as output:
-        while True:
-            chunk = response.read(1024 * 1024)
-            if not chunk:
-                break
-            total += len(chunk)
-            if total > MAX_BYTES or total > release["asset_size"]:
-                raise ValueError("Release exceeded its published size.")
-            sha.update(chunk)
-            output.write(chunk)
-            percent = min(65, int(total * 65 / release["asset_size"]))
-            # A repeated percentage adds no information but would fsync the
-            # same operation journal while holding the shared progress lock.
-            if percent != last_progress:
-                progress(percent)
-                last_progress = percent
+    try:
+        with opener.open(req, timeout=35) as response, destination.open("xb") as output:
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_BYTES or total > release["asset_size"]:
+                    raise ValueError("Release exceeded its published size.")
+                sha.update(chunk)
+                output.write(chunk)
+                percent = min(65, int(total * 65 / release["asset_size"]))
+                # A repeated percentage adds no information but would fsync the
+                # same operation journal while holding the shared progress lock.
+                if percent != last_progress:
+                    progress(percent)
+                    last_progress = percent
+    except urllib.error.HTTPError as exc:
+        if exc.code in {404, 410}:
+            _mark_download_missing(release)
+            raise ValueError(
+                "Publisher download is no longer reachable (HTTP " + str(exc.code)
+                + "). Existing installed versions are unchanged. Choose another release or retry later."
+            ) from exc
+        if exc.code in {403, 429} or exc.code >= 500:
+            raise ValueError(
+                "Publisher download temporarily unavailable (HTTP " + str(exc.code)
+                + "). Existing installed versions are unchanged; retry later."
+            ) from exc
+        raise
     if total != release["asset_size"] or sha.hexdigest() != release["bundle_sha256"]:
         raise ValueError("Official release download failed SHA-256 verification.")
 
@@ -1656,9 +1707,11 @@ def start_install(engine, version, digest):
     release = next((row for row in releases if row["engine"] == engine and
                     row["version"] == version and row["bundle_sha256"] == digest), None)
     if not release:
-        raise ValueError("This engine version is not in the approved release catalogue.")
+        raise ValueError("This engine version is not in the approved release catalogue. Refresh releases or retry later.")
     op_id = str(uuid.uuid4())
     with LOCK:
+        if not _available_downloads([release]):
+            raise ValueError("The publisher download is temporarily unavailable. Refresh and choose another release or retry later.")
         if any(op["status"] not in {"completed", "failed"} for op in OPERATIONS.values()):
             raise ValueError("Another engine install is running.")
         OPERATIONS[op_id] = {"id": op_id, "engine": engine, "version": version,

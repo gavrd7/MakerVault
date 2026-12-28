@@ -47,3 +47,14 @@ test("different sources stay available until their matching version is installed
   assert.equal(installed[1].source, community.source);
   assert.deepEqual(buildEngineVersionOptions([], releases), before);
 });
+
+test("withdrawn download does not hide an installed Bambu version or silently switch it",()=>{
+  const installed = [{version:"02.08.02.61",active:true},{version:"02.09.01.70"}];
+  const withdrawn = release("02.08.02.61");
+  const latest = release("02.09.02.65");
+  const before = buildEngineVersionOptions(installed,[withdrawn,latest],"02.08.02.61");
+  const pending = before.find(row=>row.version===latest.version);
+  const after = buildEngineVersionOptions(installed,[],"02.08.02.61");
+  assert.deepEqual(after.map(row=>row.id),["local:02.09.01.70","local:02.08.02.61"]);
+  assert.equal(chooseEngineVersionOption(after,pending,"02.08.02.61",true).id,"local:02.08.02.61");
+});

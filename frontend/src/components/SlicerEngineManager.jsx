@@ -71,6 +71,15 @@ export default function SlicerEngineManager({engines = [], onChanged, onOperatio
   const hasCuraCard = engines.some(engine=>engine.key === "cura");
   const lastInstalledSnapshot = useRef(null);
   const refreshing = useRef(null);
+  const operationWasActive = useRef(false);
+  // A completed/failed download can change the verified catalogue and local
+  // choices. Refresh now rather than leave a withdrawn asset selectable for
+  // another idle catalogue polling interval.
+  useEffect(()=>{
+    if (operationWasActive.current && !activeOperation)
+      setCatalogueRefresh(value=>value+1);
+    operationWasActive.current = activeOperation;
+  },[activeOperation]);
   const onChangedRef = useRef(onChanged);
   useEffect(()=>{onChangedRef.current = onChanged;},[onChanged]);
 
