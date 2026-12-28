@@ -1,0 +1,36 @@
+name: Shared Arachne regression diagnostics
+
+on:
+  pull_request:
+    paths:
+      - "scripts/arachne_regression.py"
+      - "scripts/tests/test_arachne_regression.py"
+      - ".github/workflows/arachne-regression.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arachne-regression-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fixture-and-parser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test deterministic fixture and diagnostics
+        run: |
+          python3 -m unittest -v scripts.tests.test_arachne_regression
+          python3 scripts/arachne_regression.py fixture "$RUNNER_TEMP/arachne-fixture.stl"
+      - name: Upload the original regression fixture
+        uses: actions/upload-artifact@v4
+        with:
+          name: arachne-original-fixture
+          path: ${{ runner.temp }}/arachne-fixture.stl
+          if-no-files-found: error
+      - name: Document acceptance scope
+        run: |
+          echo 'Fixture and G-code analysis contract only; not native-engine qualification or physical print evidence.' >> "$GITHUB_STEP_SUMMARY"
