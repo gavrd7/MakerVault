@@ -5,6 +5,7 @@ on:
       - '.github/workflows/snapmaker-243-native.yml'
       - 'scripts/probe_snapmaker_native.py'
       - 'scripts/qualify_snapmaker_243.py'
+      - 'scripts/qualify_snapmaker_243_lifecycle.py'
       - 'backend/core/slicer_snapmaker*.py'
       - 'slicer_worker/engine_installer_service.py'
   workflow_dispatch:
@@ -49,3 +50,7 @@ jobs:
           ROOT=/tmp/snapmaker243
           python3 scripts/probe_snapmaker_native.py --official-version 2.4.3 --bundle-profiles "$ROOT/squashfs-root/resources/profiles" --worker-contract --verify-two-tools --verify-prime-tower --apprun "$ROOT/squashfs-root/AppRun" --model "$ROOT/two.3mf"
           python3 scripts/probe_snapmaker_native.py --official-version 2.4.3 --bundle-profiles "$ROOT/squashfs-root/resources/profiles" --tower-shift-fixture --apprun "$ROOT/squashfs-root/AppRun" --model "$ROOT/two.3mf"
+      - name: Exercise actual clean installation, candidate retention, activation and rollback
+        run: |
+          set -euo pipefail
+          PYTHONPATH=.:backend python3 scripts/qualify_snapmaker_243_lifecycle.py --scratch /tmp/snapmaker243 --candidate-image /tmp/snapmaker243/snapmaker.AppImage
