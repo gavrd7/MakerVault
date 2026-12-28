@@ -1,4 +1,5 @@
 import collections
+import math
 import json
 from pathlib import Path
 import struct
@@ -133,7 +134,7 @@ class GCodeTests(unittest.TestCase):
             a.Segment((1,1),(2,1),.2,1,"solid",2),
             a.Segment((2,2),(3,3),.2,1,"solid",4),
         ]
-        report=a.summarize(seg,region=(0,0,2,2))
+        report=a.summarize(seg,region=(0,0,2,2),diameter=1.75)
         self.assertEqual(report["deposited_filament_mm"],3)
         self.assertEqual(report["layers"][0]["tool_filament_mm"],{"0":1,"1":2})
         self.assertAlmostEqual(report["deposited_volume_mm3"],7.21585,places=4)
@@ -143,9 +144,9 @@ class GCodeTests(unittest.TestCase):
             p=Path(directory)/"in.gcode"
             p.write_text("M83\n;LAYER:0\nG1 Z0.2\n;TYPE:Inner wall\nG1 X4 E1\n"
                          ";TYPE:Internal solid infill\nG1 X0 E2\n; filament used [mm] = 3\n")
-            old=a.audit(p,engine="orcaslicer",version="2.5.4",mode="arachne",profile="K1")
+            old=a.audit(p,engine="orcaslicer",version="2.5.4",mode="arachne",profile="K1",extrusion_units="filament-mm")
             p.write_text("M83\n;LAYER:0\nG1 Z0.2\n;TYPE:Inner wall\nG1 X4 E1\n")
-            new=a.audit(p,engine="orcaslicer",version="2.5.5",mode="arachne",profile="K1")
+            new=a.audit(p,engine="orcaslicer",version="2.5.5",mode="arachne",profile="K1",extrusion_units="filament-mm")
             result=a.compare(old,new)
             self.assertEqual(result["layers"][0]["solid_filament_delta_mm"],-2)
             self.assertEqual(result["layers"][0]["old_pair_overlap_length_mm"],4)
@@ -167,11 +168,82 @@ class GCodeTests(unittest.TestCase):
             p.write_text("; total filament length [mm] : 2.0\nM83\n; CHANGE_LAYER\n"
                          "G1 Z.2\n; FEATURE: Inner wall\nG1 X4 E1\n"
                          "G1 Z.3\n; FEATURE: Custom\nG1 X0 E1\n")
-            report=a.audit(p,engine="bambustudio",version="test",mode="arachne",profile="fixture")
+            report=a.audit(p,engine="bambustudio",version="test",mode="arachne",profile="fixture",extrusion_units="filament-mm")
             self.assertEqual(report["reported_filament_mm"],2)
             self.assertEqual(report["deposition_plane_count"],2)
             self.assertEqual(report["model_labelled_plane_count"],1)
             self.assertEqual(report["deposited_to_reported_ratio"],1)
+
+    def test_per_tool_diameters_no_implicit_conversion(self):
+        seg=[
+            a.Segment((0,0),(1,0),.2,0,"wall",2),
+            a.Segment((1,0),(2,0),.2,1,"solid",3),
+        ]
+        report=a.summarize(seg,tool_diameters={0:1.75,1:2.85})
+        expected=2*math.pi*(1.75/2)**2+3*math.pi*(2.85/2)**2
+        self.assertAlmostEqual(report["deposited_volume_mm3"],expected,places=4)
+        self.assertEqual(report["deposited_filament_mm"],5)
+        self.assertAlmostEqual(report["layers"][0]["feature_volume_mm3"]["solid"],
+                               3*math.pi*(2.85/2)**2,places=4)
+        partial=a.summarize(seg,tool_diameters={0:1.75})
+        self.assertIsNone(partial["deposited_volume_mm3"])
+        self.assertIsNone(partial["layers"][0]["tool_volume_mm3"]["1"])
+        self.assertIsNone(a.summarize(seg)["deposited_volume_mm3"])
+        with self.assertRaisesRegex(ValueError,"either"):
+            a.summarize(seg,diameter=1.75,tool_diameters={1:2.85})
+
+    def test_cura_volumetric_header_keeps_zero_tool_slot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            p=Path(directory)/"in.gcode"
+            p.write_text(";FLAVOR:Marlin(Volumetric)\n;Filament used: 2mm3, 0mm3, 3mm3\n"
+                         "M83\nM200 D1.75\n;LAYER:0\nG1 Z.2\n"
+                         ";TYPE:WALL-INNER\nG1 X2 E2\nT2\n;TYPE:SKIN\nG1 X3 E3\n")
+            r=a.audit(p,engine="cura",version="5.14.1",mode="arachne",profile="test")
+            self.assertEqual(r["extrusion_units"],"volume-mm3")
+            self.assertEqual(r["deposited_volume_mm3"],5)
+            self.assertEqual(r["reported_tool_volume_mm3"],[2,0,3])
+            self.assertEqual(r["reported_volume_mm3"],5)
+            self.assertEqual(r["deposited_to_reported_volume_mm3_ratio"],1)
+            self.assertIsNone(r["deposited_filament_mm"])
+            self.assertNotIn("reported_filament_mm",r)
+            rr=a.audit(p,engine="cura",version="5.14.1",mode="arachne",profile="test",
+                       tool_diameters={0:1.75,2:2.85})
+            expected=2/(math.pi*(1.75/2)**2)+3/(math.pi*(2.85/2)**2)
+            self.assertAlmostEqual(rr["deposited_filament_mm"],expected,places=4)
+            self.assertAlmostEqual(rr["reported_filament_mm"],expected,places=4)
+            self.assertEqual(a.compare(r,r)["total_deposited_volume_delta_mm3"],0)
+            self.assertIsNone(a.compare(r,r)["total_deposited_filament_delta_mm"])
+            with self.assertRaisesRegex(ValueError,"conflict with FLAVOR"):
+                a.audit(p,engine="cura",version="5.14.1",mode="arachne",profile="test",
+                        extrusion_units="filament-mm")
+            p.write_text(p.read_text()+"M200 D0\n")
+            with self.assertRaisesRegex(ValueError,"Mixed or mismatched"):
+                a.audit(p,engine="cura",version="5.14.1",mode="arachne",profile="test")
+
+    def test_cura_linear_header_and_aggregate_material_without_diameter(self):
+        with tempfile.TemporaryDirectory() as directory:
+            p=Path(directory)/"in.gcode"
+            p.write_text(";FLAVOR:Marlin\n;Filament used: 0.002m, 0m, 0.003m\n"
+                         "M83\n;LAYER:0\nG1 Z.2\n;TYPE:WALL-INNER\nG1 X2 E2\nT2\nG1 X3 E3\n")
+            r=a.audit(p,engine="cura",version="5.14.1",mode="arachne",profile="test",
+                      tool_diameters={0:1.75,2:2.85})
+            self.assertEqual(r["reported_tool_filament_mm"],[2,0,3])
+            self.assertAlmostEqual(r["reported_volume_mm3"],r["deposited_volume_mm3"],places=4)
+            p.write_text(p.read_text().replace(";Filament used: 0.002m, 0m, 0.003m","; total filament length [mm] : 5"))
+            aggregate=a.audit(p,engine="bambustudio",version="test",mode="arachne",profile="test",
+                              tool_diameters={0:1.75,2:2.85})
+            self.assertNotIn("reported_volume_mm3",aggregate)
+            self.assertEqual(aggregate["reported_filament_mm"],5)
+            p.write_text(p.read_text()+"; total filament length [mm] : 6\n")
+            with self.assertRaisesRegex(ValueError,"Conflicting reported"):
+                a.audit(p,engine="bambustudio",version="test",mode="arachne",profile="test")
+
+    def test_units_missing_or_conflicting_requires_verified_setting(self):
+        self.assertEqual(a.resolve_e_units([";FLAVOR:Marlin(Volumetric)"],None),"volume-mm3")
+        with self.assertRaisesRegex(ValueError,"unknown"):
+            a.resolve_e_units([],None)
+        with self.assertRaisesRegex(ValueError,"Conflicting FLAVOR"):
+            a.resolve_e_units([";FLAVOR:Marlin(Volumetric)",";FLAVOR:Marlin"],None)
 
     def test_local_spike_and_travel_hop(self):
         seg=[a.Segment((0,0),(10,0),z,0,"wall",e) for z,e in [(.2,1),(.4,2),(.6,1)]]

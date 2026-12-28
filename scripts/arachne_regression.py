@@ -139,13 +139,13 @@ COMMAND = re.compile(r"^([GMT])\s*(\d+)\s*", re.I)
 PARAM = re.compile(r"([A-Z])\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))", re.I)
 
 
-def parse_gcode(lines, *, tool_e="shared", require_layer_marker=True):
+def parse_gcode(lines, *, tool_e="shared", require_layer_marker=True, extrusion_units="filament-mm"):
     """Parse linear deposition; no command execution, no firmware macro inference.
 
     Absolute E may be shared (default) or per-tool as selected by the caller
     according to the firmware dialect. G90/G91 control XYZ independently of
-    explicit M82/M83. Extruding arcs and volumetric E require linear/mm input and
-    deliberately fail rather than silently undercounting. Retraction debt is
+    explicit M82/M83. E uses one declared unit throughout; unit-changing M200
+    commands and extruding arcs deliberately fail. Retraction debt is
     per physical tool, including resets of the logical E coordinate.
     """
     xyz = dict.fromkeys("XYZ", 0.)
@@ -176,8 +176,15 @@ def parse_gcode(lines, *, tool_e="shared", require_layer_marker=True):
         e_key = tool if tool_e == "per-tool" else 0
         if command == "G20":
             raise ValueError(f"Inch units unsupported at line {n}")
-        if command == "M200" and (args.get("D", 0) > 0 or args.get("S",0) > 0):
-            raise ValueError(f"Volumetric E unsupported at line {n}")
+        if command == "M200":
+            declarations = {args[key] > 0 for key in ("D","S") if key in args}
+            if any(args[key] < 0 for key in ("D","S") if key in args):
+                raise ValueError(f"Invalid M200 value at line {n}")
+            if len(declarations) > 1 or (declarations and
+                    declarations != {extrusion_units == "volume-mm3"}):
+                raise ValueError(f"Mixed or mismatched extrusion units at line {n}")
+            # Treat M200 only as a consistency check. Its diameter is not
+            # a trusted source for per-tool effective material settings.
         if command in {"G2","G3"} and "E" in args:
             raise ValueError(f"Extruding arc moves unsupported at line {n}; disable arc fitting")
         if command in {"G10","G11"}:
@@ -282,12 +289,53 @@ def overlap_report(segments):
     return {"near_coincident_wall_solid_pairs":pairs,"pair_overlap_length_mm":round(length,5)}
 
 
-def summarize(segments, *, region=None, diameter=1.75):
+def _diameters(diameter, tool_diameters):
+    if diameter is not None and tool_diameters:
+        raise ValueError("Use either a common diameter or explicit tool diameters")
+    if diameter is not None and (not math.isfinite(diameter) or diameter <= 0):
+        raise ValueError("Invalid filament diameter")
+    tool_diameters = {} if tool_diameters is None else dict(tool_diameters)
+    if any(type(tool) is not int or tool < 0 or not math.isfinite(value) or value <= 0
+           for tool,value in tool_diameters.items()):
+        raise ValueError("Invalid tool filament diameter")
+    return {str(tool):value for tool,value in sorted(tool_diameters.items())}
+
+
+def _area(tool, diameter, tool_diameters):
+    actual = tool_diameters.get(str(tool), diameter)
+    return math.pi * (actual/2)**2 if actual is not None else None
+
+
+def _quantities(raw, tool, extrusion_units, diameter, tool_diameters):
+    area = _area(tool, diameter, tool_diameters)
+    if extrusion_units == "filament-mm":
+        return raw, raw*area if area is not None else None
+    return raw/area if area is not None else None, raw
+
+
+def _sum_known(values):
+    values = list(values)
+    if any(v is None for v in values):
+        return None
+    return sum(values)
+
+
+def _round_known(value):
+    return round(value,5) if value is not None else None
+
+
+def _amounts(rows, key):
+    return _sum_known(row[key] for row in rows)
+
+
+def summarize(segments, *, region=None, diameter=None, tool_diameters=None,
+              extrusion_units="filament-mm"):
+    if extrusion_units not in {"filament-mm","volume-mm3"}:
+        raise ValueError("Unsupported extrusion units")
+    diameters = _diameters(diameter, tool_diameters)
     layers = defaultdict(list)
     for seg in segments:
         if region is not None:
-            # Entire segment must be in region; avoids attributing boundary
-            # crossings to the wrong coupon. Regions are bed coordinates.
             if not all(region[0] <= x <= region[2] and region[1] <= y <= region[3]
                        for x,y in (seg.start,seg.end)):
                 continue
@@ -295,43 +343,147 @@ def summarize(segments, *, region=None, diameter=1.75):
     if not layers:
         raise ValueError("No deposition inside selected region")
     result = []
-    area = math.pi * (diameter/2)**2
     for z, layer in sorted(layers.items()):
-        features = defaultdict(float)
-        tools = defaultdict(float)
+        features = defaultdict(list)
+        tools = defaultdict(list)
         for seg in layer:
-            features[seg.feature]+=seg.extrusion
-            tools[str(seg.tool)]+=seg.extrusion
-        total = sum(features.values())
-        result.append({"z_mm":z,"deposited_filament_mm":round(total,5),
-                       "deposited_volume_mm3":round(total*area,5),
-                       "feature_filament_mm":{k:round(v,5) for k,v in sorted(features.items())},
-                       "tool_filament_mm":{k:round(v,5) for k,v in sorted(tools.items())},
+            filament, volume = _quantities(seg.extrusion,seg.tool,extrusion_units,diameter,diameters)
+            entry = {"e":seg.extrusion,"filament":filament,"volume":volume}
+            features[seg.feature].append(entry)
+            tools[str(seg.tool)].append(entry)
+        items = [entry for group in features.values() for entry in group]
+        def group_amounts(groups,quantity):
+            return {key:_round_known(_amounts(values,quantity)) for key,values in sorted(groups.items())}
+        result.append({"z_mm":z,"deposited_e":round(_amounts(items,"e"),5),
+                       "deposited_filament_mm":_round_known(_amounts(items,"filament")),
+                       "deposited_volume_mm3":_round_known(_amounts(items,"volume")),
+                       "feature_e":group_amounts(features,"e"),
+                       "feature_filament_mm":group_amounts(features,"filament"),
+                       "feature_volume_mm3":group_amounts(features,"volume"),
+                       "tool_e":group_amounts(tools,"e"),
+                       "tool_filament_mm":group_amounts(tools,"filament"),
+                       "tool_volume_mm3":group_amounts(tools,"volume"),
                        **overlap_report(layer)})
-    # Interior local spike signal, not assertion: topology changes, skins and
-    # layer thickness can legitimately change extrusion.
+    # Native E is only directly comparable between matching unit/settings
+    # reports. Prefer volume when known on all planes; otherwise use raw E.
+    spike_key = ("deposited_volume_mm3" if all(row["deposited_volume_mm3"] is not None for row in result)
+                 else "deposited_e")
     for i,row in enumerate(result):
         if 1 <= i < len(result)-1:
-            neighbors = [result[i-1]["deposited_filament_mm"],result[i+1]["deposited_filament_mm"]]
+            neighbors = [result[i-1][spike_key],result[i+1][spike_key]]
             baseline = statistics.median(neighbors)
-            if baseline > EPS and row["deposited_filament_mm"] > baseline*1.25:
-                row["local_extrusion_spike_ratio"] = round(row["deposited_filament_mm"]/baseline,4)
+            if baseline > EPS and row[spike_key] > baseline*1.25:
+                row["local_extrusion_spike_ratio"] = round(row[spike_key]/baseline,4)
     return {"layers":result,"deposition_plane_count":len(result),
-            "model_labelled_plane_count":sum(any(k in row["feature_filament_mm"] for k in ("wall","solid","infill","other_model")) for row in result),
-            "layer_count":len(result), # Actual deposition planes, including identified non-model moves.
-            "deposited_filament_mm":round(sum(row["deposited_filament_mm"] for row in result),5),
-            "deposited_volume_mm3":round(sum(row["deposited_volume_mm3"] for row in result),5)}
+            "model_labelled_plane_count":sum(any(k in row["feature_e"] for k in ("wall","solid","infill","other_model")) for row in result),
+            "layer_count":len(result),
+            "spike_measure":spike_key,
+            "deposited_e":_round_known(_amounts(result,"deposited_e")),
+            "deposited_filament_mm":_round_known(_amounts(result,"deposited_filament_mm")),
+            "deposited_volume_mm3":_round_known(_amounts(result,"deposited_volume_mm3"))}
 
 
-def audit(path, *, engine, version, profile, mode, region=None, diameter=1.75, tool_e="shared",
+def resolve_e_units(lines, requested):
+    # Cura's tagged exporter uses volumetric E for Marlin(Volumetric) /
+    # UltiGCode. Header volume/length estimates alone do not determine motion
+    # units. Common other slicers omit FLAVOR; require explicit declaration.
+    known = set()
+    for line in lines:
+        match = re.match(r"^\s*;\s*FLAVOR:\s*(.*?)\s*$",line,re.I)
+        if not match:
+            continue
+        flavor = re.sub(r"\s+","",match[1].casefold())
+        if flavor in {"marlin(volumetric)","reprap(volumetric)","ultigcode"}:
+            known.add("volume-mm3")
+        elif flavor in {"marlin","reprap","griffin","cheetah","repetier"}:
+            known.add("filament-mm")
+    if len(known)>1:
+        raise ValueError("Conflicting FLAVOR extrusion units")
+    if requested is not None and requested not in {"filament-mm","volume-mm3"}:
+        raise ValueError("Unsupported extrusion units")
+    if requested and known and requested not in known:
+        raise ValueError("Explicit extrusion units conflict with FLAVOR")
+    if known:
+        return known.pop()
+    if requested:
+        return requested
+    raise ValueError("Extrusion units unknown: specify --extrusion-units after verifying effective settings")
+
+
+def _reported_quantities(metadata, diameter, diameters):
+    # Preserve vector positions (unused tool == 0), and distinguish metres of
+    # filament from mm³. Header quantities are estimates, not E-axis evidence.
+    declarations = {"filament-mm":set(),"volume-mm3":set()}
+    aggregate_lengths = set()
+    number = r"(?:\d+(?:\.\d*)?|\.\d+)"
+    for line in metadata:
+        match = re.fullmatch(r";\s*(filament used|total filament length)\s*\[mm\]\s*[=:]\s*([0-9., ]+)",line,re.I)
+        if match:
+            try:
+                values = tuple(float(piece.strip()) for piece in match[2].split(","))
+            except ValueError:
+                continue
+            if all(math.isfinite(v) and v >= 0 for v in values):
+                if match[1].casefold()=="total filament length":
+                    # Bambu's aggregate does not identify tool consumption.
+                    # Never multiply it by a single selected tool diameter.
+                    aggregate_lengths.add(sum(values))
+                else:
+                    declarations["filament-mm"].add(values)
+            continue
+        match = re.fullmatch(r";\s*Filament used:\s*(.+)",line,re.I)
+        if not match:
+            continue
+        pieces = [re.fullmatch(rf"({number})\s*(mm3|m)",piece.strip(),re.I)
+                  for piece in match[1].split(",")]
+        if not pieces or any(piece is None for piece in pieces):
+            continue
+        units = {piece[2].lower() for piece in pieces}
+        if len(units)!=1:
+            raise ValueError("Mixed material metadata units")
+        unit = units.pop()
+        values = tuple(float(piece[1])*(1000 if unit=="m" else 1) for piece in pieces)
+        if all(math.isfinite(v) for v in values):
+            declarations["filament-mm" if unit=="m" else "volume-mm3"].add(values)
+    if len(aggregate_lengths)>1 or any(len(variants)>1 for variants in declarations.values()):
+        raise ValueError("Conflicting reported material declarations")
+    report={}
+    for units,variants in declarations.items():
+        if not variants:
+            continue
+        values = variants.pop()
+        report["reported_tool_" + ("filament_mm" if units=="filament-mm" else "volume_mm3")] = list(values)
+        quantities = [_quantities(amount,tool,units,diameter,diameters) if amount else (0.,0.)
+                      for tool,amount in enumerate(values)]
+        for i,key in enumerate(("reported_filament_mm","reported_volume_mm3")):
+            quantity = _sum_known(pair[i] for pair in quantities)
+            if quantity is None:
+                continue
+            # Different display units are rounded independently. Avoid
+            # inferring an exact equality; reject materially discrepant totals.
+            if key in report and not math.isclose(report[key],quantity,rel_tol=.01,abs_tol=.1):
+                raise ValueError("Conflicting reported material totals")
+            report[key] = _round_known(quantity)
+    if aggregate_lengths:
+        length = aggregate_lengths.pop()
+        if "reported_filament_mm" in report and not math.isclose(
+                report["reported_filament_mm"],length,rel_tol=.01,abs_tol=.1):
+            raise ValueError("Conflicting reported material totals")
+        report["reported_filament_mm"] = _round_known(length)
+        if diameter is not None:
+            report["reported_volume_mm3"] = _round_known(length*_area(0,diameter,diameters))
+    return report
+
+
+def audit(path, *, engine, version, profile, mode, region=None, diameter=None,
+          tool_diameters=None, extrusion_units=None, tool_e="shared",
           require_layer_marker=True, fixture_sha256=None, profile_sha256=None):
     for name,digest in (("fixture",fixture_sha256),("profile",profile_sha256)):
         if digest is not None and not re.fullmatch(r"[0-9a-f]{64}",digest):
             raise ValueError(f"Invalid {name} SHA-256")
     if engine not in ENGINES:
         raise ValueError("Unknown engine identity")
-    if not math.isfinite(diameter) or diameter <= 0:
-        raise ValueError("Invalid filament diameter")
+    diameters = _diameters(diameter,tool_diameters)
     if region and (len(region)!=4 or not all(math.isfinite(x) for x in region)
                    or region[0]>=region[2] or region[1]>=region[3]):
         raise ValueError("Region must be xmin ymin xmax ymax")
@@ -341,44 +493,45 @@ def audit(path, *, engine, version, profile, mode, region=None, diameter=1.75, t
     if not raw or len(raw)>MAX_GCODE_BYTES:
         raise ValueError("Missing or oversized G-code")
     lines = raw.decode("utf-8").splitlines()
-    segments,warnings = parse_gcode(lines, tool_e=tool_e, require_layer_marker=require_layer_marker)
-    # Report metadata strings without substituting vendor estimates for
-    # measured deposition; purge/skirt/retract can make totals differ.
+    units = resolve_e_units(lines,extrusion_units)
+    segments,warnings = parse_gcode(lines,tool_e=tool_e,require_layer_marker=require_layer_marker,
+                                    extrusion_units=units)
     metadata = [line.strip() for line in lines if re.match(
         r"\s*;\s*(?:filament used|total filament (?:used|length|volume|weight)|filament_usage)",line,re.I)][:30]
-    report = summarize(segments, region=region, diameter=diameter)
-    # Known metadata forms only. Multi-tool comma-separated mm entries are
-    # summed; unknown formats and conflicting repeated values remain raw.
-    lengths = set()
-    for line in metadata:
-        m = re.fullmatch(r";\s*(?:filament used|total filament length)\s*\[mm\]\s*[=:]\s*([0-9., ]+)",line,re.I)
-        if m:
-            try:
-                lengths.add(sum(float(part.strip()) for part in m[1].split(",")))
-            except ValueError:
-                continue
-        m = re.fullmatch(r";\s*Filament used:\s*(\d+(?:\.\d+)?)m",line,re.I)
-        if m:
-            lengths.add(1000*float(m[1]))
-    if len(lengths)==1 and region is None:
-        estimate = lengths.pop()
-        if math.isfinite(estimate) and estimate > 0:
-            report["reported_filament_mm"] = estimate
-            report["deposited_to_reported_ratio"] = round(report["deposited_filament_mm"]/estimate,5)
-            report["deposited_minus_reported_mm"] = round(report["deposited_filament_mm"]-estimate,5)
-    return {"schema":1,"engine":engine,"version":version,"profile":profile,"mode":mode,
+    report = summarize(segments,region=region,diameter=diameter,tool_diameters=tool_diameters,
+                       extrusion_units=units)
+    if report["deposited_filament_mm"] is None or report["deposited_volume_mm3"] is None:
+        warnings.append("Effective filament diameter unknown for one or more depositing tools; conversion omitted")
+    if region is None:
+        report.update(_reported_quantities(metadata,diameter,diameters))
+        for suffix in ("filament_mm","volume_mm3"):
+            estimate = report.get("reported_"+suffix)
+            actual = report["deposited_"+suffix]
+            if estimate is not None and estimate>0 and actual is not None:
+                report["deposited_to_reported_"+suffix+"_ratio"] = round(actual/estimate,5)
+                report["deposited_minus_reported_"+suffix] = round(actual-estimate,5)
+                if suffix=="filament_mm":
+                    report["deposited_to_reported_ratio"] = round(actual/estimate,5)
+                    report["deposited_minus_reported_mm"] = round(actual-estimate,5)
+    return {"schema":2,"engine":engine,"version":version,"profile":profile,"mode":mode,
             "gcode_sha256":hashlib.sha256(raw).hexdigest(),"region_mm":region,
             "fixture_sha256":fixture_sha256,"profile_sha256":profile_sha256,
-            "filament_diameter_mm":diameter,"absolute_e_coordinate":tool_e,
+            "filament_diameter_mm":diameter,"tool_filament_diameters_mm":diameters,
+            "extrusion_units":units,"absolute_e_coordinate":tool_e,
             "require_layer_marker":require_layer_marker,"warnings":warnings,
-            "reported_material_metadata":metadata,
-            **report}
+            "reported_material_metadata":metadata,**report}
+
+
+def _delta(before,after):
+    return round(after-before,5) if before is not None and after is not None else None
 
 
 def compare(baseline, candidate):
-    # Cross-engine or mismatched-profile quantities are not valid comparisons.
-    for key in ("engine","profile","filament_diameter_mm","region_mm",
-                "absolute_e_coordinate","require_layer_marker","fixture_sha256","profile_sha256"):
+    if baseline.get("schema")!=2 or candidate.get("schema")!=2:
+        raise ValueError("Regenerate both audits with the current extrusion-unit schema")
+    for key in ("engine","profile","filament_diameter_mm","tool_filament_diameters_mm",
+                "extrusion_units","region_mm","absolute_e_coordinate","require_layer_marker",
+                "fixture_sha256","profile_sha256"):
         if baseline[key] != candidate[key]:
             raise ValueError(f"Comparison requires matching {key}")
     old = {row["z_mm"]:row for row in baseline["layers"]}
@@ -388,18 +541,24 @@ def compare(baseline, candidate):
     rows = []
     for z in sorted(old):
         a,b=old[z],new[z]
-        rows.append({"z_mm":z,
-            "deposited_filament_delta_mm":round(b["deposited_filament_mm"]-a["deposited_filament_mm"],5),
-            "wall_filament_delta_mm":round(b["feature_filament_mm"].get("wall",0)-a["feature_filament_mm"].get("wall",0),5),
-            "solid_filament_delta_mm":round(b["feature_filament_mm"].get("solid",0)-a["feature_filament_mm"].get("solid",0),5),
-            "old_pair_overlap_length_mm":a["pair_overlap_length_mm"],
-            "new_pair_overlap_length_mm":b["pair_overlap_length_mm"]})
+        row={"z_mm":z,"old_pair_overlap_length_mm":a["pair_overlap_length_mm"],
+             "new_pair_overlap_length_mm":b["pair_overlap_length_mm"]}
+        for quantity,suffix in (("e","e"),("filament_mm","filament_delta_mm"),
+                                ("volume_mm3","volume_delta_mm3")):
+            ending = "e_delta" if quantity=="e" else suffix
+            row["deposited_"+ending]=_delta(a["deposited_"+quantity],b["deposited_"+quantity])
+            for feature in ("wall","solid"):
+                row[feature+"_"+ending]=_delta(a["feature_"+quantity].get(feature,0),
+                                               b["feature_"+quantity].get(feature,0))
+        rows.append(row)
     return {"engine":baseline["engine"],"profile":baseline["profile"],
+            "extrusion_units":baseline["extrusion_units"],
             "baseline_version":baseline["version"],"candidate_version":candidate["version"],
             "baseline_mode":baseline["mode"],"candidate_mode":candidate["mode"],
             "layers":rows,"diagnostic_only":True,
-            "total_deposited_filament_delta_mm":round(candidate["deposited_filament_mm"]-
-                                                       baseline["deposited_filament_mm"],5)}
+            "total_deposited_e_delta":_delta(baseline["deposited_e"],candidate["deposited_e"]),
+            "total_deposited_filament_delta_mm":_delta(baseline["deposited_filament_mm"],candidate["deposited_filament_mm"]),
+            "total_deposited_volume_delta_mm3":_delta(baseline["deposited_volume_mm3"],candidate["deposited_volume_mm3"])}
 
 
 def main(argv=None):
@@ -416,7 +575,11 @@ def main(argv=None):
     report.add_argument("--profile-sha256",help="Hash of matching flattened settings excluding wall-generator mode")
     report.add_argument("--mode",choices=("arachne","classic","fixed","unknown"),required=True)
     report.add_argument("--region",nargs=4,type=float)
-    report.add_argument("--diameter",type=float,default=1.75)
+    report.add_argument("--diameter",type=float,help="Verified common filament diameter for every used tool")
+    report.add_argument("--tool-diameter",nargs=2,action="append",metavar=("TOOL","MM"),default=[],
+                        help="Verified per-tool diameter; repeat for each tool")
+    report.add_argument("--extrusion-units",choices=("filament-mm","volume-mm3"),
+                        help="E units; required when no recognised FLAVOR header")
     report.add_argument("--tool-e",choices=("shared","per-tool"),default="shared")
     report.add_argument("--allow-unmarked-layers",action="store_true")
     pair=commands.add_parser("compare")
@@ -430,8 +593,15 @@ def main(argv=None):
         result={"stl":str(args.stl),"sha256":hashlib.sha256(data).hexdigest(),
                 "triangles":(len(data)-84)//50}
     elif args.action=="audit":
+        tool_diameters = {}
+        for raw_tool,raw_diameter in args.tool_diameter:
+            tool = int(raw_tool)
+            if tool in tool_diameters:
+                parser.error("Duplicate tool diameter")
+            tool_diameters[tool] = float(raw_diameter)
         result=audit(args.gcode,engine=args.engine,version=args.version,profile=args.profile,
                      mode=args.mode,region=args.region,diameter=args.diameter,
+                     tool_diameters=tool_diameters,extrusion_units=args.extrusion_units,
                      tool_e=args.tool_e,require_layer_marker=not args.allow_unmarked_layers,
                      fixture_sha256=args.fixture_sha256,profile_sha256=args.profile_sha256)
     else:

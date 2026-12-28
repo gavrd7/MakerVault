@@ -66,7 +66,8 @@ def run(binary, vendor_file, output):
                 raise ValueError(f"Native Prusa {mode} output did not confirm selected wall generator")
             report=audit(path,engine="prusaslicer",version=VERSION,
                          profile="MK4S 0.4 0.20 SPEED",mode=mode,
-                         fixture_sha256=model_digest,profile_sha256=fingerprint)
+                         fixture_sha256=model_digest,profile_sha256=fingerprint,
+                         extrusion_units="filament-mm",diameter=float(filament["filament_diameter"]))
             if report["model_labelled_plane_count"]!=20:
                 raise ValueError("Native Prusa output lacks twenty fixture model planes")
             reports[mode]=report
