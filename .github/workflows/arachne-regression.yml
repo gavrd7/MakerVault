@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "scripts/arachne_regression.py"
+      - "scripts/prusa_arachne_regression.py"
       - "scripts/tests/test_arachne_regression.py"
       - ".github/workflows/arachne-regression.yml"
   workflow_dispatch:
@@ -34,3 +35,72 @@ jobs:
       - name: Document acceptance scope
         run: |
           echo 'Fixture and G-code analysis contract only; not native-engine qualification or physical print evidence.' >> "$GITHUB_STEP_SUMMARY"
+  native-prusa-298:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare the exact publisher source profile bundle
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/prusa-arachne-out"
+          chmod 0777 "$RUNNER_TEMP/prusa-arachne-out"
+          curl -fsSL --retry 2 --max-time 60 \
+            https://raw.githubusercontent.com/prusa3d/PrusaSlicer/9d6d12461f0ac466fa3f923a266a6ba818ef464a/resources/profiles/PrusaResearch.ini \
+            -o "$RUNNER_TEMP/prusa-arachne-out/PrusaResearch.ini"
+          echo "a6155d92471d3b0ae11bed051bb04a4c1157fd6b05fef22416eafd12bce9c839  $RUNNER_TEMP/prusa-arachne-out/PrusaResearch.ini" | sha256sum --check
+      - name: Build current worker (not a production image)
+        run: docker build --file slicer_worker/Dockerfile.generic --tag prusa-arachne-test .
+      - name: Install exact signed official 2.9.8 into isolated store
+        run: |
+          set -euo pipefail
+          store="$RUNNER_TEMP/prusa-arachne-store"
+          mkdir "$store"
+          sudo chown 10002:10002 "$store"
+          docker run --rm --network bridge --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 3g \
+            --user 10002:10002 --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --tmpfs /var/tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$store:/opt/engine-store:rw" \
+            --entrypoint python3 prusa-arachne-test -c '
+          from slicer_worker.engine_installer_service import STORE, OPERATIONS, _install_official_prusa, _manifest
+          from slicer_worker.prusa_flatpak_distribution import discover_official_prusa, parse_official_prusa_release, run_flatpak
+          from slicer_worker.engine_compatibility_qualification import read_qualification
+          commit = "1e56c9157b538e72cbe2ba68ef8207deb7a37faef3c27a1d7bb760d4ff592bfa"
+          release = discover_official_prusa(STORE)
+          if release["bundle_sha256"] != commit:
+              release = parse_official_prusa_release(run_flatpak(STORE, [
+                  "remote-info", "--commit=" + commit, "flathub", "com.prusa3d.PrusaSlicer"]))
+          assert release["version"] == "2.9.8" and release["bundle_sha256"] == commit, release
+          operation = "arachne-candidate"
+          OPERATIONS[operation] = {"id": operation, "status": "queued"}
+          _install_official_prusa(operation, release)
+          assert OPERATIONS[operation]["status"] == "completed", OPERATIONS[operation]
+          row = _manifest(STORE)["engines"]["prusaslicer"]
+          assert row["version"] == "2.9.8", row
+          proof = read_qualification(STORE, "prusaslicer", "2.9.8", row["binary_sha256"])
+          assert proof["features"]["single_material_gcode"] == "passed", proof
+          '
+      - name: Slice the original fixture through offline worker
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 4g \
+            --user 10001:10001 --env HOME=/tmp --env TMPDIR=/tmp \
+            --env PYTHONPATH=/tmp:/opt/makervault-slicer \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$RUNNER_TEMP/prusa-arachne-store:/opt/engine-store:ro" \
+            --volume "$RUNNER_TEMP/prusa-arachne-out:/work:rw" \
+            --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
+            --entrypoint python3 prusa-arachne-test \
+            /tmp/scripts/prusa_arachne_regression.py \
+            /opt/engine-store/versions/prusaslicer/2.9.8/flatpak-app/bin/prusa-slicer \
+            /work/PrusaResearch.ini /work
+      - name: Upload exact Prusa diagnostic reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: prusa-298-arachne-diagnostic
+          path: ${{ runner.temp }}/prusa-arachne-out/*.json
+          if-no-files-found: error
