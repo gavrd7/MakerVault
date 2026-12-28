@@ -73,6 +73,7 @@ def run(binary, vendor_file, output):
             (output/(mode+".json")).write_text(json.dumps(report,indent=2)+"\n")
             print(mode,report["model_labelled_plane_count"],"model planes;",
                   report["deposited_filament_mm"],"mm deposition;",
+                  report.get("reported_filament_mm"),"mm reported;",
                   sum(l["near_coincident_wall_solid_pairs"] for l in report["layers"]),
                   "near-coincident pairs",flush=True)
     (output/"comparison.json").write_text(json.dumps(compare(reports["classic"],reports["arachne"]),indent=2)+"\n")

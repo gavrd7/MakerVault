@@ -11,11 +11,11 @@ third-party STL is embedded.
 |---|---|---|
 | OrcaSlicer | [#18675](https://github.com/OrcaSlicer/OrcaSlicer/pull/18675) merged and [2.5.5](https://github.com/OrcaSlicer/OrcaSlicer/releases/tag/v2.5.5) released with correction | 2.5.4-mv1 and 2.5.5 original fixture in both modes; upstream coupon old/new Arachne reproduced below |
 | Bambu Studio | [#13832](https://github.com/bambulab/BambuStudio/issues/13832) reports overlapping infill in 2.9.2.65; [#13884](https://github.com/bambulab/BambuStudio/pull/13884) open | Original fixture both modes native 2.9.2.65; original #13832 reproduction pending |
-| PrusaSlicer | [#11607](https://github.com/prusa3d/PrusaSlicer/issues/11607); [#16582](https://github.com/prusa3d/PrusaSlicer/pull/16582) open | Pending exact-binary review |
+| PrusaSlicer | [#11607](https://github.com/prusa3d/PrusaSlicer/issues/11607); [#16582](https://github.com/prusa3d/PrusaSlicer/pull/16582) open | Exact signed 2.9.8 original fixture both modes in hosted restricted worker; upstream reproduction pending |
 | CuraEngine | [#2457](https://github.com/Ultimaker/CuraEngine/pull/2457) open | Cached native CuraEngine 5.14.0 original fixture only; 5.14.1 and upstream reproducer pending; fixed/classic baseline unavailable |
 | Creality Print | Derivative relationship alone does not show affectedness | Native pre-release 7.3.4.6469 original fixture both modes; stable versions not tested |
 | Snapmaker Orca | Derivative relationship alone does not show affectedness | 2.4.3 original fixture both modes; no reproduction |
-| Elegoo Slicer | Derivative relationship alone does not show affectedness | Not tested |
+| Elegoo Slicer | Derivative relationship alone does not show affectedness | Official 1.5.3.5 CC2 original fixture both modes; material discrepancy needs review |
 | Anycubic Slicer Next | Derivative relationship alone does not show affectedness | Official and community 2.0.0.7 original fixture both modes, offscreen research only |
 
 The patch addresses reversed even-width Arachne line assembly, not every
@@ -133,14 +133,18 @@ exploratory fixture, not proof that the original upstream bug is absent.
 
 | Engine and exact version | Profile | Arachne | Classic | Limitations |
 |---|---|---:|---:|---|
+| PrusaSlicer 2.9.8 | MK4S 0.4 / 0.20 SPEED | 286.136 / see report | 281.950 / see report | 20 model planes; [hosted signed runtime, JSON reports](https://github.com/gavrd7/MakerVault/actions/runs/52317305615) |
 | Bambu Studio 02.09.02.65 | X1 Carbon 0.4 / 0.20 Standard | 394.448 / 395.25 | 383.614 / 384.41 | 20 model planes, one extra non-model deposition plane; some Arachne paths unclassified |
 | Snapmaker Orca 2.4.3 | U1 0.4 / 0.20 Standard | 289.603 / 304.60 | 278.353 / 293.35 | 20 planes; first layer 0.25 mm and ~15 mm difference vs total estimate in both modes; investigate priming scope, not an accuracy pass |
 | Anycubic Slicer Next 2.0.0.7 community | Kobra X 0.4 / 0.20 Standard | 281.196 / 281.20 | 270.003 / 270.00 | 20 planes; headless offscreen research only |
 | Anycubic Slicer Next 2.0.0.7 official | Same Kobra X presets | 281.196 / 281.20 | 270.003 / 270.00 | 20 planes; exact matching output quantities; headless offscreen research only |
+| Elegoo Slicer 1.5.3.5 | CC2 0.4 / 0.20 Standard | 278.154 / 454.47 | 267.458 / 443.77 | 20 model planes; ~176.3 mm discrepancy both modes; counting pre-layer XY adds 20.8 mm only, material accounting unresolved |
 | Creality Print 7.3.4.6469 pre-release | K1 0.4 / 0.20 Standard | 287.123 / 287.12 | 275.897 / 275.90 | 20 model planes, some Arachne paths unclassified; pre-release only |
 | CuraEngine 5.14.0 | Ender-3 0.4 / 0.20, 2 walls, 15% infill | 302.783 / 302.783 | Unsupported | Cached release-manifest-pinned offline engine; does not establish 5.14.1 status |
 
-Native binary provenance: Bambu official AppImage SHA-256
+Native binary provenance: Prusa signed Flathub OSTree commit
+`1e56c9157b538e72cbe2ba68ef8207deb7a37faef3c27a1d7bb760d4ff592bfa`;
+Bambu official AppImage SHA-256
 `7a94fed5e851157dd6ec18877a7657dd6d6407284c592736d3144555ed5bc04c`;
 Snapmaker official AppImage SHA-256
 `6d87682e140862ebbcbb223d7854f3cc5919ba57d73f12ceeb57668d21407d94`;
@@ -150,16 +154,23 @@ and community AppImage SHA-256
 `df56cbca6ff6a2b7c148b03e717e345ec2744285e4b841d7afc83ce8344ab5bf`
 have the same native ELF SHA-256
 `18562b63fa9da65d6b8f7dfb7292a2bb5e4fb93a7e704702b93298b957714df4`.
+Elegoo official AppImage SHA-256
+`7b3b3f08e0d0d51bb472c85865d1be9b0c28385423daba1cb0c3b225d0101afc`.
 Creality pre-release official AppImage SHA-256
 `0162451c9de4ce579c8c89ac210cced2709cc68da519a88c5677bde81eb97c0a`.
 Cached CuraEngine 5.14.0 ELF SHA-256
 `30e5f0270ce176e315cfef005614dee8515b9d4be576129de159bd4ea8acce21`.
-No production Xvfb evidence for Anycubic, no local native Prusa due unavailable
-Flatpak runtime, no 5.14.1 Cura binary, no native stable Creality or Elegoo local fixture evidence
-yet. The Bambu and Snapmaker unmatched metadata quantities are observations,
+No production Xvfb evidence for Anycubic, Prusa fixture tested through hosted
+restricted worker because local Flatpak unavailable, no 5.14.1 Cura binary,
+no native stable Creality fixture evidence yet. The Bambu, Snapmaker and Elegoo unmatched metadata quantities are observations,
 not certified material accounting.
 
 The path-filtered CI workflow validates fixture generation and synthetic
-G-code parsing on future changes. It deliberately does not download eight
-large binaries for every PR or grant production qualification. Native evidence
-must be collected per exact binary/version/profile.
+G-code parsing on relevant changes. A second job uses the same exact signed
+Prusa 2.9.8 installer and restricted network-none worker contract as the
+independent #288 candidate qualification. It runs only for the fixture,
+parser and workflow paths, with the exact publisher source profile bundle
+and both wall generator modes, then uploads JSON evidence. This is not
+production feature admission. Native evidence must still be collected per
+exact binary/version/profile; the workflow does not download eight large
+binaries for unrelated PRs.
