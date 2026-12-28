@@ -1022,6 +1022,12 @@ def _install(op_id, release):
     target = base / version
     stage = None
     try:
+        if engine == "snapmakerorca" and version == SNAPMAKER_243_VERSION:
+            expected_url = ("https://github.com/Snapmaker/OrcaSlicer/releases/download/v"
+                            + SNAPMAKER_243_VERSION + "/" + SNAPMAKER_243_ASSET)
+            if (release.get("bundle_url"), release.get("bundle_sha256"), release.get("asset_size")) != (
+                    expected_url, SNAPMAKER_243_SHA256, SNAPMAKER_243_SIZE):
+                raise ValueError("Snapmaker Orca 2.4.3 release identity is not approved.")
         bundled_orca = (
             engine == "orcaslicer"
             and version == REVIEWED_ORCA_VERSION
@@ -1038,12 +1044,6 @@ def _install(op_id, release):
                     or release.get("binary_sha256") != release_sha
                     or release.get("bundle_url") != expected_url):
                 raise ValueError(f"Reviewed Orca {version} release identity is not approved.")
-        if engine == "snapmakerorca" and version == SNAPMAKER_243_VERSION:
-            expected_url = ("https://github.com/Snapmaker/OrcaSlicer/releases/download/v"
-                            + SNAPMAKER_243_VERSION + "/" + SNAPMAKER_243_ASSET)
-            if (release.get("bundle_url"), release.get("bundle_sha256"), release.get("asset_size")) != (
-                    expected_url, SNAPMAKER_243_SHA256, SNAPMAKER_243_SIZE):
-                raise ValueError("Snapmaker Orca 2.4.3 release identity is not approved.")
         _write_operation(op_id, status="verifying" if bundled_orca else "downloading",
                          progress=2, message=("Checking bundled MakerVault-reviewed Orca"
                                               if bundled_orca else "Downloading official release"))

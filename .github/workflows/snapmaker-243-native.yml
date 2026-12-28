@@ -38,12 +38,14 @@ jobs:
           git init /tmp/snapmaker243/profiles
           git -C /tmp/snapmaker243/profiles fetch --depth 1 https://github.com/Snapmaker/snapmaker-profiles.git bcc264bdac86110bfe9a87b2bb5c65a1b5186177
           git -C /tmp/snapmaker243/profiles checkout --detach FETCH_HEAD
-          PYTHONPATH=.:backend python3 scripts/qualify_snapmaker_243.py --apprun /tmp/snapmaker243/squashfs-root/AppRun --official-profiles /tmp/snapmaker243/profiles
+          export PYTHONPATH=.:backend
+          ROOT=/tmp/snapmaker243
+          python3 scripts/build_slicer_multimodel_fixture.py --output "$ROOT/plate.3mf" --compound-output "$ROOT/compound.3mf" --object-output "$ROOT/overrides.3mf" --object-reverse-output "$ROOT/reverse.3mf" --material-output "$ROOT/two.3mf"
+          python3 scripts/qualify_snapmaker_243.py --apprun "$ROOT/squashfs-root/AppRun" --official-profiles "$ROOT/profiles" --two-tool-fixture "$ROOT/two.3mf"
       - name: Require native multi-tool and shifted tower paths
         run: |
           set -euo pipefail
           export PYTHONPATH=.:backend
           ROOT=/tmp/snapmaker243
-          python3 scripts/build_slicer_multimodel_fixture.py --output "$ROOT/plate.3mf" --compound-output "$ROOT/compound.3mf" --object-output "$ROOT/overrides.3mf" --object-reverse-output "$ROOT/reverse.3mf" --material-output "$ROOT/two.3mf"
           python3 scripts/probe_snapmaker_native.py --official-version 2.4.3 --bundle-profiles "$ROOT/squashfs-root/resources/profiles" --worker-contract --verify-two-tools --verify-prime-tower --apprun "$ROOT/squashfs-root/AppRun" --model "$ROOT/two.3mf"
           python3 scripts/probe_snapmaker_native.py --official-version 2.4.3 --bundle-profiles "$ROOT/squashfs-root/resources/profiles" --tower-shift-fixture --apprun "$ROOT/squashfs-root/AppRun" --model "$ROOT/two.3mf"

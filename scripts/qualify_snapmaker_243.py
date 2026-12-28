@@ -14,7 +14,10 @@ import tempfile
 from core.slicer_preview import generated_preview
 from scripts.build_snapmaker_u1_fixture import build_fixture
 from scripts.probe_snapmaker_native import native_profiles
-from slicer_worker.material_gcode_audit import verify_four_u1_object_tool_regions, verify_multi_material_output
+from slicer_worker.material_gcode_audit import (
+    verify_four_u1_object_tool_regions, verify_multi_material_output, verify_two_object_tool_regions,
+)
+from slicer_worker.snapmaker_tower_probe import tower_extrusion_bounds
 from slicer_worker.orca_runner import run_orca
 
 
@@ -128,10 +131,80 @@ def slice_fixture(binary, profiles, model, *, four_tools):
         return meta
 
 
+
+def verify_tower_return_order(text, *, wall_gap, tower_bounds, bed_bounds):
+    """Require tower-local XY travel before Z descent for every actual transition.
+
+    The verified fixture enables native G-code comments, so the upstream
+    `Travel/Return to wipe tower` and `Force restore layer Z` markers are
+    test evidence. Physical tool-change behaviour is not inferred.
+    """
+    lines = text.splitlines()
+    transitions = []
+    expected_comment = 'Return to wipe tower' if wall_gap else 'Travel to wipe tower'
+    for index, line in enumerate(lines):
+        if 'Force restore layer Z' not in line:
+            continue
+        previous = lines[max(0, index-40):index]
+        choices = [i for i, code in enumerate(previous) if code.strip() in ('T0', 'T1')]
+        if not choices:
+            raise ValueError('Tower return lacks the preceding actual tool selection.')
+        routes = [code for code in previous[choices[-1]+1:] if expected_comment in code]
+        if not routes:
+            raise ValueError('Native tool-change restores layer Z before returning to tower.')
+        coords = []
+        for route in routes:
+            match = re.search(r'^G1 X([-+]?(?:\d+(?:\.\d*)?|\.\d+)) Y([-+]?(?:\d+(?:\.\d*)?|\.\d+))', route)
+            if not match:
+                raise ValueError('Native tower-return travel must contain an XY position.')
+            coords.append(tuple(map(float, match.groups())))
+        x0,y0,x1,y1 = bed_bounds
+        if any(not (x0 <= x <= x1 and y0 <= y <= y1) for x,y in coords):
+            raise ValueError('Native tower detour leaves the official printable bounds.')
+        x0,y0,x1,y1 = tower_bounds
+        x,y = coords[-1]
+        if not (x0 <= x <= x1 and y0 <= y <= y1):
+            raise ValueError('Layer Z restored outside the actual deposition tower bounds.')
+        transitions.append(len(coords))
+    if len(transitions) != 100:
+        raise ValueError('Expected 100 native two-tool tower transitions.')
+    if wall_gap and not (1 in transitions and max(transitions) > 1):
+        raise ValueError('Near-edge fixture did not exercise both direct fallback and detour.')
+    return {'transitions': len(transitions), 'direct_return_count': transitions.count(1)}
+
+
+def qualify_wall_gap(binary, profiles, model):
+    # U1 official native profile declares 0.5..270.5 x 1..271; the
+    # shifted X=235 fixture keeps tower plastic within that actual bed.
+    points = [tuple(map(float, p.split('x'))) for p in profiles['printer']['printable_area']]
+    bed = (min(p[0] for p in points), min(p[1] for p in points),
+           max(p[0] for p in points), max(p[1] for p in points))
+    results = []
+    for wall_gap, x in ((False, '15'), (True, '235')):
+        with tempfile.TemporaryDirectory(prefix='snapmaker243-gap-') as tmp:
+            folder = Path(tmp)
+            (folder / 'input.3mf').write_bytes(model)
+            for kind, value in profiles.items():
+                if kind == 'process':
+                    value = {**value, 'wipe_tower_wall_gap': '1' if wall_gap else '0',
+                             'wipe_tower_x': [x], 'wipe_tower_y': ['15'], 'gcode_comments': '1'}
+                (folder / (kind + '.json')).write_text(json.dumps(value), encoding='utf-8')
+            for tool in range(2):
+                (folder / f'filament-{tool}.json').write_text(json.dumps(profiles['filament']), encoding='utf-8')
+            result = run_orca(binary, folder, timeout_seconds=180)
+            raw = Path(result['gcode_path']).read_bytes()
+            verify_two_object_tool_regions(raw)
+            tower = tower_extrusion_bounds(raw)
+            proof = verify_tower_return_order(raw.decode('utf-8'), wall_gap=wall_gap,
+                                             tower_bounds=tower['bounds_mm'], bed_bounds=bed)
+            results.append({'wall_gap': wall_gap, 'tower_bounds_mm': tower['bounds_mm'], **proof})
+    return results
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--apprun', type=Path, required=True)
     parser.add_argument('--official-profiles', type=Path, required=True)
+    parser.add_argument('--two-tool-fixture', type=Path, help='Reviewed two-cube MakerVault 3MF for wall-gap/edge test')
     args = parser.parse_args()
     binary = args.apprun.resolve(strict=True)
     bundle = args.apprun.parent / 'resources/profiles'
@@ -144,7 +217,9 @@ def main():
     # MakerVault slices plates independently, not the native GUI all-plates panel.
     single = slice_fixture(binary, profiles, Path('slicer_worker/fixtures/tetrahedron.stl').read_bytes(), four_tools=False)
     four = slice_fixture(binary, profiles, build_fixture(), four_tools=True)
+    tower = qualify_wall_gap(binary, profiles, args.two_tool_fixture.read_bytes()) if args.two_tool_fixture else None
     print(json.dumps({'verified_profile_records': count, 'single_plate': single, 'four_tool_plate': four,
+                      'wall_gap_and_edge_tower': tower,
                       'independent_plate_sum_g': round(single['filament_g'] + four['filament_g'], 2),
                       'independent_plate_sum_seconds': single['estimated_time_seconds'] + four['estimated_time_seconds'],
                       'physical_submission_verified': False}, sort_keys=True))
