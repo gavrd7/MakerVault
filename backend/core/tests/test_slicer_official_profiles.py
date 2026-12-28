@@ -94,6 +94,9 @@ class OfficialOrcaProfileTests(SimpleTestCase):
     def test_orca_254_catalogue_and_import_use_the_candidate_upstream_commit(self):
         self._assert_versioned_orca_profile_source("2.5.4", "74449c731fb5ebcbb13dd950aa2016feef83a76c")
 
+    def test_orca_255_catalogue_and_import_use_immutable_official_commit(self):
+        self._assert_versioned_orca_profile_source("2.5.5", "3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a")
+
     def _assert_versioned_orca_profile_source(self, version, pinned):
         import core.slicer_official_profiles as official
         expected = ("printer", "Creality K2 0.4 nozzle",
@@ -112,7 +115,7 @@ class OfficialOrcaProfileTests(SimpleTestCase):
                 *expected, vendor="Creality", version=version), raw)
             self.assertIn("/" + pinned + "/", fetch.call_args.args[0])
         with self.assertRaises(OfficialProfileError):
-            official.available_official_vendors("2.5.5")
+            official.available_official_vendors("2.5.6")
 
     def test_version_specific_source_is_never_silently_relabelled(self):
         import core.slicer_official_profiles as official

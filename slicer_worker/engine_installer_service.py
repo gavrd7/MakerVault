@@ -97,8 +97,15 @@ BAMBU_ASSET = "BambuStudio_ubu24-v02.09.01.70-20261103183404.AppImage"
 # official executable caps it at 18 mm. Never substitute the stock AppImage
 # for the independently reviewed, source-patched MakerVault build.
 # 2.4.2 is an upstream-only version, with NO K2 compatibility approval.
+# Stock 2.5.5 includes the upstream CLI cut-retraction and Arachne fixes.
+# Keep older patched versions separate; never relabel an upstream build.
+ORCA_255_VERSION = "2.5.5"
+ORCA_255_SHA256 = "9b54233d2d9bea7f670a5a80db4b4c27c8368e9f07950832caf476ea811586d6"
+ORCA_255_ASSET = "OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.5.AppImage"
+ORCA_255_SIZE = 202275320
 APPROVED_ORCA = {
     "2.4.2": "d12fb8c8eac1aecd2dfb6377acd48f994f8fa439ed5292fa532dd82880f029fd",
+    ORCA_255_VERSION: ORCA_255_SHA256,
 }
 REVIEWED_ORCA_VERSION = "2.5.0"
 REVIEWED_ORCA_SHA256 = EXPECTED_ORCA_SHA
@@ -509,9 +516,6 @@ def _reviewed_rate_limit_fallback():
         ("crealityprint", "7.3.2", "v7.3.2",
          "CrealityPrint-V7.3.2.6412-x86_64-Release.AppImage",
          "8bb5dc45a8dc5a3cbc8def89cfb8e36fcd19c839b77e9e8b622d97624b0ff05a", 194304504),
-        ("bambustudio", "02.08.02.61", "v02.08.02.61",
-         "BambuStudio_ubuntu24.04-v02.08.02.61-20260820225108.AppImage",
-         "d501b103fac5424513ec0e8d6bc145fb30719de2c7d94d7320d723740c81a7fd", 230025720),
         ("bambustudio", "02.09.02.62", "v02.09.02.62",
          "BambuStudio_ubu24-v02.09.02.62-20261124164959.AppImage",
          "01a9d25179df6495ecb3d402628232b31a10cff1f8991f052988383adf680eea", 188738040),
@@ -520,6 +524,8 @@ def _reviewed_rate_limit_fallback():
         ("orcaslicer", "2.4.2", "v2.4.2",
          "OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.4.2.AppImage",
          APPROVED_ORCA["2.4.2"], 137759224),
+        ("orcaslicer", ORCA_255_VERSION, "v" + ORCA_255_VERSION,
+         ORCA_255_ASSET, ORCA_255_SHA256, ORCA_255_SIZE),
         ("orcaslicer", REVIEWED_ORCA_253_VERSION, REVIEWED_ORCA_253_TAG,
          REVIEWED_ORCA_253_ASSET, REVIEWED_ORCA_253_SHA256, 215177720),
         ("snapmakerorca", "2.4.0", "v2.4.0",
@@ -872,10 +878,12 @@ def _refresh_release_catalogue():
                 except (OSError, ValueError, urllib.error.URLError):
                     failed_engines.add(engine)
                     continue
-                if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+                if (not isinstance(release, dict) or release.get("tag_name") != tag
+                        or release.get("draft") is not False or release.get("prerelease") is not False
+                        or not isinstance(release.get("assets"), list)):
                     continue
                 expected_url = f"https://github.com/{repo}/releases/download/{tag}/{asset_name}"
-                matches = [item for item in release.get("assets", []) if isinstance(item, dict)
+                matches = [item for item in release["assets"] if isinstance(item, dict)
                            and item.get("name") == asset_name]
                 if len(matches) != 1:
                     continue
@@ -883,7 +891,8 @@ def _refresh_release_catalogue():
                 if (item.get("digest") != "sha256:" + approved_digest
                         or item.get("browser_download_url") != expected_url
                         or type(item.get("size")) is not int
-                        or not 10_000_000 <= item["size"] <= MAX_BYTES):
+                        or not 10_000_000 <= item["size"] <= MAX_BYTES
+                        or (version == ORCA_255_VERSION and item["size"] != ORCA_255_SIZE)):
                     continue
                 releases.append({
                     "engine": engine, "version": version,
@@ -1024,6 +1033,15 @@ def _install(op_id, release):
                     or release.get("binary_sha256") != release_sha
                     or release.get("bundle_url") != expected_url):
                 raise ValueError(f"Reviewed Orca {version} release identity is not approved.")
+        if engine == "orcaslicer" and version == ORCA_255_VERSION:
+            expected_url = (
+                "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v"
+                + ORCA_255_VERSION + "/" + ORCA_255_ASSET)
+            if (release.get("bundle_sha256") != ORCA_255_SHA256
+                    or release.get("binary_sha256") != ORCA_255_SHA256
+                    or release.get("asset_size") != ORCA_255_SIZE
+                    or release.get("bundle_url") != expected_url):
+                raise ValueError("Official Orca 2.5.5 release identity is not approved.")
         _write_operation(op_id, status="verifying" if bundled_orca else "downloading",
                          progress=2, message=("Checking bundled MakerVault-reviewed Orca"
                                               if bundled_orca else "Downloading official release"))
