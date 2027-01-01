@@ -1791,6 +1791,10 @@ def _profile_summary(profile):
 @require_http_methods(["GET", "POST"])
 def official_profiles(request):
     """Search/import native candidates from pinned official engine catalogues."""
+    if (request.method == "GET" and request.GET.get("engine") == "prusaslicer"
+            and request.GET.get("version") == "3.0.0-beta1"):
+        from .slicer_prusa3_catalogue_api import installed_prusa3_profiles
+        return installed_prusa3_profiles(request)
     if request.method == "GET" and request.GET.get("engine") == "cura":
         from .slicer_cura_official_api import official_cura_profiles
         return official_cura_profiles(request)
@@ -1802,6 +1806,10 @@ def official_profiles(request):
             selection = json.loads(request.body.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             selection = None
+        if (isinstance(selection, dict) and selection.get("engine") == "prusaslicer"
+                and selection.get("engine_version") == "3.0.0-beta1"):
+            from .slicer_prusa3_catalogue_api import installed_prusa3_profiles
+            return installed_prusa3_profiles(request)
         if isinstance(selection, dict) and selection.get("engine") == "cura":
             from .slicer_cura_official_api import official_cura_profiles
             return official_cura_profiles(request)
@@ -2203,6 +2211,8 @@ def profiles(request):
             raise ValueError("Invalid native profile registration fields.")
         engine = get_engine(data.get("engine"))
         version = _preset(data, "engine_version", 80)
+        if engine.key == "prusaslicer" and version == "3.0.0-beta1":
+            raise ValueError("Prusa 3 beta accepts installed stock references only.")
         kind = data.get("kind")
         if kind not in dict(SlicerProfile.KINDS):
             raise ValueError("Select a printer, filament or process profile.")
