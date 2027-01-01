@@ -941,6 +941,13 @@ class Handler(BaseHTTPRequestHandler):
             if not current or request.get("engine_version") != current["version"]:
                 raise WorkerError("Requested engine/version is unavailable.")
             stage = "validating model and profile payloads"
+            if current["engine"] == "prusaslicer" and current["version"].startswith("3."):
+                from .prusa3_worker_contract import run_prusa3_job
+                if self.headers.get("X-MakerVault-Streamed-Orca"):
+                    raise WorkerError("Invalid Prusa 3 request envelope.")
+                with tempfile.TemporaryDirectory(prefix="makervault-prusa3-") as tmp:
+                    data = run_prusa3_job(current, Path(tmp), request)
+                return self._slice_result(data, len(data))
             files = _decode_payload(request)
             if ((self.headers.get("X-MakerVault-Streamed-Orca") == "v1")
                     != bool(files.get("orca_streamed_plate"))):

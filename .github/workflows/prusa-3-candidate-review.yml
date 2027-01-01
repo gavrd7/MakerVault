@@ -180,6 +180,17 @@ jobs:
             --volume "$RUNNER_TEMP/store:/opt/engine-store:ro" --volume "$RUNNER_TEMP/staged-work:/work:rw" \
             --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
             --entrypoint python3 prusa3-compact-ci /tmp/scripts/prusa_3_beta_candidate.py
+      - name: Exercise normal authenticated HTTP slice endpoint with installed beta
+        run: |
+          set -euo pipefail
+          python3 -m unittest slicer_worker.tests.test_prusa3_worker_contract slicer_worker.tests.test_service -v
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 256 --memory 4g --user 10001:10001 --env PYTHONPATH=/opt/makervault-slicer \
+            --env SLICER_WORKER_TOKEN=ci-test-token-only-not-secret-1234567890 \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$RUNNER_TEMP/store:/opt/engine-store:ro" \
+            --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
+            --entrypoint python3 prusa3-compact-ci /tmp/scripts/prusa_3_http_candidate.py
       - name: Return to old selection in disposable engine store
         run: |
           set -euo pipefail
