@@ -25,6 +25,7 @@ export function buildEngineVersionOptions(installedVersions, releases, fallbackI
     releaseIds.add(id);
     options.push({id,version:row.version,local:false,digest:row.bundle_sha256,
       source:row.source||"official",provider:row.provider,active:false,
+      build:Number.isSafeInteger(row.build) && row.build>0 ? row.build : undefined,
       prerelease:row.prerelease===true || isPrerelease(row.version)});
   }
   return options.sort((a,b)=>Number(a.prerelease)-Number(b.prerelease) || b.version.localeCompare(a.version,undefined,{numeric:true}) ||

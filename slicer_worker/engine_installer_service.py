@@ -995,7 +995,7 @@ def _refresh_release_catalogue():
                 "binary_sha256": digest, "architecture": "linux/amd64",
                 "notes": str(release.get("name", ""))[:160],
                 "prerelease": bool(release.get("prerelease")) or "-" in version,
-                "asset_size": size,
+                "build": best[0], "asset_size": size,
             })
     if time.time() < GITHUB_RETRY_AT:
         identities = {(row["engine"], row["version"]) for row in releases}

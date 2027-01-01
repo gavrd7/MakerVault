@@ -38,7 +38,7 @@ function EngineReleasePicker({engine, releases, installedVersions, installed, di
         style={{flex:"1 1 auto",minWidth:0,width:"100%"}}>
         {!chosen && <option value="" disabled>Select an experimental release</option>}
         {available.map(row=><option key={row.id} value={row.id}>
-          {row.version} ({sourceLabel(row)}{row.prerelease ? " · pre-release" : ""}){row.local && activeVersion===row.version ? " — active" : ""}
+          {row.version}{row.build ? "."+row.build : ""} ({sourceLabel(row)}{row.prerelease ? " · pre-release" : ""}){row.local && activeVersion===row.version ? " — active" : ""}
         </option>)}
       </select>
     </label>
@@ -243,7 +243,7 @@ export default function SlicerEngineManager({engines = [], onChanged, onOperatio
     <div className="slicerEngineManagerHeading">
       <div>
         <h4>Installed engines and versions</h4>
-        <p>Install, change versions or uninstall individual engines. An update installs alongside the active version; switch to it separately after its compatibility checks are reviewed.</p>
+        <p>Install, change versions or uninstall individual engines. An update installs alongside the active version; switch to it separately after its compatibility checks are reviewed. A verified download does not mean every native slicing feature has been qualified for that version.</p>
       </div>
       <button type="button" onClick={()=>{setError(""); refresh(true); setCatalogueRefresh(value=>value+1);}} disabled={busy}>Refresh</button>
     </div>

@@ -632,6 +632,7 @@ class PrereleaseDiscoveryRegressionTests(unittest.TestCase):
             rows=installer.release_catalogue()
         self.assertEqual([(r["version"],r["prerelease"]) for r in rows],[("8.0.0",False),("7.3.4",True)])
         self.assertTrue(rows[0]["bundle_url"].endswith("7764-x86_64-Release.AppImage"))
+        self.assertEqual(rows[0]["build"],7764)
 
     def test_force_refresh_is_bounded_and_respects_backoff(self):
         with patch.object(installer,"RELEASE_CACHE",{"time":99,"items":[]}), \

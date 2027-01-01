@@ -71,3 +71,9 @@ test("pre-releases are explicitly selectable but stable remains the default",()=
   const installed = buildEngineVersionOptions([{version:beta.version,active:true}],[stable],beta.version);
   assert.equal(chooseEngineVersionOption(installed,null,beta.version,true).prerelease,true);
 });
+
+test("exact Creality download build identity is preserved separately from profile version",()=>{
+  const options=buildEngineVersionOptions([], [{...release("8.0.0"),build:7764}]);
+  assert.equal(options[0].version,"8.0.0");
+  assert.equal(options[0].build,7764);
+});
