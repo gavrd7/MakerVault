@@ -271,7 +271,7 @@ class InstallerTests(unittest.TestCase):
             # Snapmaker fork remains gated after its real CLI crash.
             # Prusa uses official Flathub/OSTree, not the GitHub releases API.
             qualified = len(installer.SUPPORTED) - 2 - int(not installer.SNAPMAKER_NATIVE_VERIFIED)
-            self.assertEqual(request.call_count, qualified + len(installer.REVIEWED_ORCA_DOWNLOADS) + len(installer.APPROVED_ORCA) - 1)
+            self.assertEqual(request.call_count, qualified + len(installer.REVIEWED_ORCA_DOWNLOADS) + len(installer.APPROVED_ORCA))
 
     def test_bambu_is_listed_normally_with_verified_upstream_digest(self):
         from io import BytesIO
@@ -354,6 +354,52 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(set(installer.REVIEWED_ORCA_DOWNLOADS), {"2.5.3", "2.5.4"})
         self.assertEqual(installer.REVIEWED_ORCA_VERSION, "2.5.0")
         self.assertIn("2.4.2", installer.APPROVED_ORCA)
+
+    def test_new_official_orca_versions_discover_through_catalogue(self):
+        def row(version, prerelease=False):
+            tag = "v" + version
+            name = f"OrcaSlicer_Linux_AppImage_Ubuntu2404_V{version}.AppImage"
+            return {"tag_name": tag, "draft": False, "prerelease": prerelease,
+                    "assets": [{"name": name, "size": 200_000_000,
+                                "digest": "sha256:" + "a" * 64,
+                                "browser_download_url": f"https://github.com/OrcaSlicer/OrcaSlicer/releases/download/{tag}/{name}"}]}
+        stable, beta = row("2.5.6"), row("2.6.0-beta1", True)
+        wrong = row("2.6.1")
+        wrong["assets"][0]["browser_download_url"] = "https://example.invalid/file"
+        docs = [stable, beta, wrong, row("2.5.4"), row("2.5.5-beta", True),
+                row("2.6.2-beta1"), {**row("2.7.0"), "draft": True},
+                row("2.7.1"), row("2.7.1"), {"tag_name": "nightly-builds"}]
+        def upstream(path, **kwargs):
+            if path.endswith("/OrcaSlicer/OrcaSlicer/releases?per_page=100"):
+                return io.BytesIO(json.dumps(docs).encode())
+            return io.BytesIO(b"[]")
+        with (patch.object(installer.platform, "machine", return_value="x86_64"),
+              patch.object(installer, "_reviewed_orca_release", return_value=None),
+              patch.object(installer, "discover_official_prusa_versions", return_value=[]),
+              patch.object(installer, "_request", side_effect=upstream)):
+            choices = [row for row in installer.release_catalogue() if row["engine"] == "orcaslicer"]
+        self.assertEqual({row["version"]: row["prerelease"] for row in choices},
+                         {"2.5.6": False, "2.6.0-beta1": True})
+        self.assertTrue(all(row["bundle_sha256"] == "a" * 64 for row in choices))
+
+    def test_future_orca_requires_exact_profile_source_before_download(self):
+        version = "2.6.0-beta1"
+        name = f"OrcaSlicer_Linux_AppImage_Ubuntu2404_V{version}.AppImage"
+        release = {"engine": "orcaslicer", "version": version,
+                   "bundle_url": f"https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v{version}/{name}",
+                   "bundle_sha256": "a" * 64, "binary_sha256": "a" * 64,
+                   "asset_size": 200_000_000, "prerelease": True}
+        with (TemporaryDirectory() as tmp,
+              patch.object(installer, "STORE", Path(tmp)),
+              patch.object(installer, "_write_operation") as operation,
+              patch.object(installer, "_download") as download,
+              patch.object(installer, "_request", side_effect=[
+                  io.BytesIO(json.dumps({"object": {"type": "commit", "sha": "b" * 40}}).encode()),
+                  io.BytesIO(b'{"machine_list": []}')])):
+            installer._install("id", release)
+            download.assert_not_called()
+            self.assertEqual(operation.call_args.kwargs["status"], "failed")
+            self.assertIn("profile source is incomplete", operation.call_args.kwargs["message"])
 
     def test_official_orca_255_install_rejects_wrong_identity_before_download(self):
         for rejected in ({"bundle_sha256": "0" * 64},

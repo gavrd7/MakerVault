@@ -86,7 +86,7 @@ class OfficialOrcaProfileTests(SimpleTestCase):
                                                  version="2.5.0", brand="../wrong")
             with self.assertRaises(OfficialProfileError):
                 official.search_official_profiles("PLA", "filament", "OrcaFilamentLibrary",
-                                                 version="2.6.0")
+                                                 version="2.5.2")
 
     def test_orca_253_catalogue_and_import_use_immutable_upstream_commit(self):
         self._assert_versioned_orca_profile_source("2.5.3", "40c05129f566f3aef354ef4f9a6b3761fc678365")
@@ -115,7 +115,7 @@ class OfficialOrcaProfileTests(SimpleTestCase):
                 *expected, vendor="Creality", version=version), raw)
             self.assertIn("/" + pinned + "/", fetch.call_args.args[0])
         with self.assertRaises(OfficialProfileError):
-            official.available_official_vendors("2.5.6")
+            official.available_official_vendors("2.5.2")
 
     def test_version_specific_source_is_never_silently_relabelled(self):
         import core.slicer_official_profiles as official

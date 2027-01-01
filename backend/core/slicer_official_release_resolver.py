@@ -128,11 +128,46 @@ def _discover_prusa_release(version):
     raise OfficialProfileError("Prusa source tag nesting exceeds limit.")
 
 
+@lru_cache(maxsize=128)
+def _discover_orca_release(version):
+    match = re.fullmatch(r"([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})(-(?:alpha|beta|rc)[0-9]{0,3})?", version)
+    if not match or tuple(map(int, match.groups()[:3])) <= (2, 5, 5):
+        raise OfficialProfileError("No approved official Orca profile catalogue matches this version.")
+    source = "OrcaSlicer/OrcaSlicer"
+    tag = "v" + version
+    release, _ = _get_json(f"https://api.github.com/repos/{source}/releases/tags/{tag}", 2 * 1024 * 1024)
+    if (release.get("tag_name") != tag or release.get("draft") is not False
+            or release.get("prerelease") is not ("-" in version)):
+        raise OfficialProfileError("No matching official Orca release.")
+    head, _ = _get_json(f"https://api.github.com/repos/{source}/git/ref/tags/{tag}", 128 * 1024)
+    obj = head.get("object", {})
+    for _ in range(4):
+        sha = obj.get("sha")
+        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise OfficialProfileError("Invalid Orca source commit.")
+        if obj.get("type") == "commit":
+            break
+        if obj.get("type") != "tag":
+            raise OfficialProfileError("Invalid Orca release source.")
+        nested, _ = _get_json(f"https://api.github.com/repos/{source}/git/tags/{sha}", 128 * 1024)
+        obj = nested.get("object", {})
+    else:
+        raise OfficialProfileError("Orca source tag nesting exceeds limit.")
+    index, _ = _get_json(
+        f"https://raw.githubusercontent.com/{source}/{sha}/resources/profiles/Creality.json", 512 * 1024)
+    if any(not isinstance(index.get(key), list) or not index[key] or len(index[key]) > 5000
+           for key in ("machine_list", "process_list", "filament_list")):
+        raise OfficialProfileError("Matching upstream Orca profile catalogue is incomplete.")
+    return source, sha
+
+
 def resolve_official_release(engine, version):
     """Resolve only an exact approved engine/version pair, never a fallback."""
     if not isinstance(engine, str) or not isinstance(version, str):
         raise OfficialProfileError("Select an exact slicer engine and release.")
     source_ref = _RELEASES.get(engine, {}).get(version)
+    if source_ref is None and engine == "orcaslicer":
+        source_ref = _discover_orca_release(version)
     if source_ref is None and engine in _DYNAMIC:
         source_ref = _discover_release(engine, version)
     if source_ref is None and engine == "prusaslicer":

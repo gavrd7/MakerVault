@@ -557,6 +557,88 @@ def _reviewed_rate_limit_fallback():
     return rows
 
 
+ORCA_FUTURE_VERSION = re.compile(r"([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})(-(?:alpha|beta|rc)[0-9]{0,3})?")
+
+
+def _future_orca_version(version):
+    match = ORCA_FUTURE_VERSION.fullmatch(version) if isinstance(version, str) else None
+    # Do not replace the reviewed pre-2.5.5 builds or admit a prerelease
+    # predating the release containing the K2 retraction fix.
+    return bool(match and tuple(map(int, match.groups()[:3])) > (2, 5, 5))
+
+
+def _discover_future_orca(documents):
+    """Only exact publisher AMD64 Ubuntu 24.04 identities, never nightly."""
+    if not isinstance(documents, list):
+        raise ValueError("Invalid official Orca release catalogue.")
+    rows = []
+    for release in documents:
+        if not isinstance(release, dict) or release.get("draft") is not False:
+            continue
+        tag = release.get("tag_name")
+        if not isinstance(tag, str) or not tag.startswith("v"):
+            continue
+        version = tag[1:]
+        if not _future_orca_version(version):
+            continue
+        prerelease = "-" in version
+        if release.get("prerelease") is not prerelease:
+            continue
+        filename = f"OrcaSlicer_Linux_AppImage_Ubuntu2404_V{version}.AppImage"
+        expected = f"https://github.com/OrcaSlicer/OrcaSlicer/releases/download/{tag}/{filename}"
+        assets = release.get("assets")
+        if not isinstance(assets, list):
+            continue
+        matches = [item for item in assets if isinstance(item, dict) and item.get("name") == filename]
+        if len(matches) != 1:
+            continue
+        asset = matches[0]
+        digest, size = asset.get("digest"), asset.get("size")
+        if (not isinstance(digest, str) or not digest.startswith("sha256:")
+                or not HEX.fullmatch(digest[7:]) or asset.get("browser_download_url") != expected
+                or type(size) is not int or not 10_000_000 <= size <= MAX_BYTES):
+            continue
+        rows.append({"engine": "orcaslicer", "version": version,
+                     "bundle_sha256": digest[7:], "bundle_url": expected,
+                     "binary_sha256": digest[7:], "architecture": "linux/amd64",
+                     "notes": "Official OrcaSlicer " + version + " (native feature qualification pending)",
+                     "asset_size": size, "prerelease": prerelease})
+    # An ambiguous repeated identity is not selectable.
+    return [row for row in rows if sum(other["version"] == row["version"] for other in rows) == 1]
+
+
+def _future_orca_profile_commit(version):
+    """Require an immutable, version-specific native profile manifest before staging."""
+    repo = "OrcaSlicer/OrcaSlicer"
+    def fetch(url, maximum):
+        with _request(url) as response:
+            raw = response.read(maximum + 1)
+        if len(raw) > maximum:
+            raise ValueError("Oversized official Orca profile source metadata.")
+        value = json.loads(raw)
+        if not isinstance(value, dict):
+            raise ValueError("Invalid official Orca profile source metadata.")
+        return value
+    tag = "v" + version
+    obj = fetch(f"https://api.github.com/repos/{repo}/git/ref/tags/{tag}", 128 * 1024).get("object", {})
+    for _ in range(4):
+        sha = obj.get("sha")
+        if not isinstance(sha, str) or not re.fullmatch(r"[a-f0-9]{40}", sha):
+            raise ValueError("Invalid official Orca profile source commit.")
+        if obj.get("type") == "commit":
+            break
+        if obj.get("type") != "tag":
+            raise ValueError("Invalid official Orca profile source tag.")
+        obj = fetch(f"https://api.github.com/repos/{repo}/git/tags/{sha}", 128 * 1024).get("object", {})
+    else:
+        raise ValueError("Official Orca profile source tag chain is too deep.")
+    index = fetch(f"https://raw.githubusercontent.com/{repo}/{sha}/resources/profiles/Creality.json", 512 * 1024)
+    if any(not isinstance(index.get(key), list) or not index[key] or len(index[key]) > 5000
+           for key in ("machine_list", "process_list", "filament_list")):
+        raise ValueError("Matching official Orca profile source is incomplete.")
+    return sha
+
+
 def _refresh_release_catalogue():
     """Return verified official native Linux releases from all providers."""
     if platform.machine() not in {"x86_64", "AMD64"}:
@@ -900,6 +982,16 @@ def _refresh_release_catalogue():
                     "binary_sha256": approved_digest, "architecture": "linux/amd64",
                     "notes": "OrcaSlicer " + version, "asset_size": item["size"],
                 })
+            # Once the upstream 2.5.5 fix has been established, discover
+            # newer exact publisher releases without a MakerVault code update.
+            try:
+                with _request(f"https://api.github.com/repos/{repo}/releases?per_page=100") as response:
+                    raw = response.read(8 * 1024 * 1024 + 1)
+                if len(raw) > 8 * 1024 * 1024:
+                    raise ValueError("Oversized Orca release catalogue.")
+                releases.extend(_discover_future_orca(json.loads(raw)))
+            except (OSError, ValueError, urllib.error.URLError):
+                failed_engines.add(engine)
             continue
         url = "https://api.github.com/repos/" + repo + "/releases?per_page=10"
         try:
@@ -1042,6 +1134,18 @@ def _install(op_id, release):
                     or release.get("asset_size") != ORCA_255_SIZE
                     or release.get("bundle_url") != expected_url):
                 raise ValueError("Official Orca 2.5.5 release identity is not approved.")
+        if engine == "orcaslicer" and _future_orca_version(version):
+            name = f"OrcaSlicer_Linux_AppImage_Ubuntu2404_V{version}.AppImage"
+            expected_url = f"https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v{version}/{name}"
+            if (release.get("bundle_url") != expected_url
+                    or release.get("prerelease") is not ("-" in version)
+                    or not isinstance(release.get("bundle_sha256"), str)
+                    or not HEX.fullmatch(release["bundle_sha256"])
+                    or release.get("bundle_sha256") != release.get("binary_sha256")
+                    or type(release.get("asset_size")) is not int
+                    or not 10_000_000 <= release["asset_size"] <= MAX_BYTES):
+                raise ValueError("Future official Orca release identity is invalid.")
+            _future_orca_profile_commit(version)
         _write_operation(op_id, status="verifying" if bundled_orca else "downloading",
                          progress=2, message=("Checking bundled MakerVault-reviewed Orca"
                                               if bundled_orca else "Downloading official release"))
@@ -1662,7 +1766,8 @@ def start_install(engine, version, digest):
     version_ok = (isinstance(version, str) and bool(ELEGOO_RELEASE_VERSION.fullmatch(version)) if engine in {"elegooslicer", "anycubicslicernext"}
                   else isinstance(version, str) and bool(BAMBU_RELEASE_VERSION.fullmatch(version)) if engine == "bambustudio"
                   else isinstance(version, str) and bool(VERSION.fullmatch(version)) if engine == "prusaslicer"
-                  else isinstance(version, str) and bool(VERSION.fullmatch(version)))
+                  else isinstance(version, str) and (bool(VERSION.fullmatch(version))
+                  or (engine == "orcaslicer" and _future_orca_version(version))))
     if engine not in SUPPORTED or not version_ok or not isinstance(digest, str) or not HEX.fullmatch(digest):
         raise ValueError("Unknown engine release.")
     with LOCK:
@@ -1759,7 +1864,8 @@ def _lifecycle_operation(op_id, engine, version, action):
 def start_lifecycle(engine, version, action):
     if action not in {"activate", "uninstall"} or engine not in INSTALLED_ENGINE_TYPES:
         raise ValueError("Unsupported engine operation.")
-    if not isinstance(version, str) or (action == "activate" and not (VERSION.fullmatch(version) or (engine == "bambustudio" and BAMBU_RELEASE_VERSION.fullmatch(version))
+    if not isinstance(version, str) or (action == "activate" and not (VERSION.fullmatch(version)
+                                                                          or (engine == "orcaslicer" and _future_orca_version(version)) or (engine == "bambustudio" and BAMBU_RELEASE_VERSION.fullmatch(version))
                                                                           or (engine in {"elegooslicer", "anycubicslicernext"} and ELEGOO_RELEASE_VERSION.fullmatch(version)))):
         raise ValueError("Invalid installed engine version.")
     if action == "uninstall" and version != "all":

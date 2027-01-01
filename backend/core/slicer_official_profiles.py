@@ -33,9 +33,10 @@ BASE = f"https://raw.githubusercontent.com/{SOURCE}/{REF}/resources/profiles"
 FILAMENT_LIBRARY = "OrcaFilamentLibrary"
 
 def _ref(version):
-    if version not in APPROVED_VERSIONS:
-        raise OfficialProfileError("No reviewed OrcaSlicer profile source matches this release.")
-    return APPROVED_REFS[version]
+    if version in APPROVED_VERSIONS:
+        return APPROVED_REFS[version]
+    from .slicer_official_release_resolver import resolve_official_release
+    return resolve_official_release(ENGINE, version).ref
 
 def _base(version):
     return f"https://raw.githubusercontent.com/{SOURCE}/{_ref(version)}/resources/profiles"
