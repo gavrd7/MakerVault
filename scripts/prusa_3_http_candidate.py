@@ -19,8 +19,8 @@ def main():
     url = f"http://127.0.0.1:{server.server_port}"
     auth = {"Authorization": "Bearer " + os.environ["SLICER_WORKER_TOKEN"],
             "Content-Type": "application/json"}
-    def post(job, headers=auth):
-        request = urllib.request.Request(url + "/v1/slice",
+    def post(job, headers=auth, path="/v1/slice"):
+        request = urllib.request.Request(url + path,
             data=json.dumps(job).encode(), headers=headers, method="POST")
         try:
             with urllib.request.urlopen(request, timeout=180) as response:
@@ -32,6 +32,19 @@ def main():
             health = json.load(response)
         assert health["engines"]["prusaslicer"]["version"] == "3.0.0-beta1"
         job = fixture()
+        query = {"engine": "prusaslicer", "engine_version": "3.0.0-beta1"}
+        assert post(query, headers={}, path="/v1/prusa3/profiles")[0] == 403
+        status, catalogue = post(query, path="/v1/prusa3/profiles")
+        assert status == 200, (status, catalogue)
+        printer = job["prusa3_stock"]["printer"]
+        assert printer in catalogue["printers"]
+        status, options = post({**query, "printer": printer}, path="/v1/prusa3/profiles")
+        assert status == 200, (status, options)
+        row = next(row for row in options["processes"] if row["name"] == job["prusa3_stock"]["process"])
+        assert job["prusa3_stock"]["tool"] in row["tools"]
+        assert job["prusa3_stock"]["material"] in row["materials"]
+        assert post({**query, "printer": "--help"}, path="/v1/prusa3/profiles")[0] == 422
+        print("Authenticated native catalogue query passed:", len(catalogue["printers"]), "stock printers,", len(options["processes"]), "compatible processes")
         assert post(job, headers={})[0] == 403
         assert post({**job, "printer_profile": "raw INI"})[0] == 422
         assert post({**job, "engine_version": "2.9.8"})[0] == 422

@@ -42,3 +42,16 @@ class Prusa3WorkerContractTests(unittest.TestCase):
             bad["prusa3_stock"][key] = value
             with self.subTest(key=key), self.assertRaises(WorkerError):
                 decode_prusa3_job(bad)
+
+    def test_native_stock_catalogue_filters_unsupported_printers_and_rejects_duplicates(self):
+        from slicer_worker.prusa3_worker_contract import stock_printer_names, stock_process_options
+        models = {"printer_models":[{"technology":"FFF","variants":[{"printer_profiles":[
+            {"name":"One nozzle","extruders_cnt":1},{"name":"Two nozzles","extruders_cnt":2},
+            {"name":"--danger","extruders_cnt":1}]}]},
+            {"technology":"SLA","variants":[{"printer_profiles":[{"name":"Resin","extruders_cnt":1}]}]}]}
+        self.assertEqual(stock_printer_names(models), ["One nozzle"])
+        row = {"name":"0.20mm", "tool_print_profiles":["no tool"], "filament_profiles":["PLA","PETG"]}
+        self.assertEqual(stock_process_options({"print_profiles":[row]}),
+                         [{"name":"0.20mm","tools":["no tool"],"materials":["PETG","PLA"]}])
+        with self.assertRaises(WorkerError):
+            stock_process_options({"print_profiles":[row,row]})

@@ -6,7 +6,6 @@ permission to admit a new version. The active installer-owned store must
 already select this exact version. The browser never supplies receipt data.
 """
 import base64
-import json
 import os
 from pathlib import Path
 import signal
@@ -16,7 +15,7 @@ import uuid
 
 from .prusa3_candidate_identity import CandidateReceipt
 from .prusa3_candidate_staging import reviewed_prusa3_exec_prefix
-from .prusa3_stock_profiles import parse_stock_slice_request, read_native_json, run_stock_slice
+from .prusa3_stock_profiles import parse_stock_slice_request, read_native_json, run_stock_slice, _name
 from .prusa_gcode_audit import audit_prusa_positive_e
 from .resource_budget import model_input_budget, gcode_output_budget
 from .runner import DEFAULT_TIMEOUT_SECONDS, MAX_NATIVE_SLICE_TIMEOUT_SECONDS, WorkerError
@@ -116,3 +115,71 @@ def run_prusa3_job(current, workdir, payload):
         raise WorkerError("Generated G-code exceeded the output size limit.")
     audit_prusa_positive_e(raw)
     return raw
+
+
+def _compatible_names(values):
+    if not isinstance(values, list) or len(values) > 10000:
+        raise WorkerError("Invalid Prusa 3 profile catalogue.")
+    result = set()
+    for value in values:
+        try:
+            result.add(_name(value))
+        except ValueError:
+            # A name outside the supported stock contract is not selectable.
+            continue
+    return sorted(result, key=lambda value: (value.casefold(), value))
+
+
+def stock_printer_names(document):
+    try:
+        names = [profile["name"] for model in document["printer_models"]
+                 if model["technology"] == "FFF"
+                 for variant in model["variants"] for profile in variant["printer_profiles"]
+                 if type(profile["extruders_cnt"]) is int and profile["extruders_cnt"] == 1]
+    except (KeyError, TypeError):
+        raise WorkerError("Invalid Prusa 3 printer catalogue.") from None
+    return _compatible_names(names)
+
+
+def stock_process_options(document):
+    try:
+        rows = document["print_profiles"]
+        if not isinstance(rows, list) or len(rows) > 10000:
+            raise ValueError
+        options = {}
+        for row in rows:
+            name = _name(row["name"])
+            if name in options:
+                raise ValueError
+            tools = _compatible_names(row["tool_print_profiles"])
+            materials = _compatible_names(row["filament_profiles"])
+            if tools and materials:
+                options[name] = {"name": name, "tools": tools, "materials": materials}
+        return [options[key] for key in sorted(options, key=lambda value: (value.casefold(), value))]
+    except (KeyError, TypeError, ValueError):
+        raise WorkerError("Invalid Prusa 3 process catalogue.") from None
+
+
+def query_prusa3_profiles(current, workdir, payload):
+    """Read only selectable stock names using the active, exact runtime."""
+    if (not isinstance(payload, dict)
+            or set(payload) not in ({"engine", "engine_version"}, {"engine", "engine_version", "printer"})
+            or payload["engine"] != "prusaslicer" or payload["engine_version"] != REVIEWED.version):
+        raise WorkerError("Invalid Prusa 3 profile query.")
+    printer = _name(payload["printer"]) if "printer" in payload else None
+    workdir = Path(workdir)
+    run = _native_runner(current, workdir, 60)
+    data = workdir / "profile-data"
+    data.mkdir()
+    models = workdir / "printers.json"
+    run("--datadir", data, "--query-printer-models", "--output", models)
+    names = stock_printer_names(read_native_json(models))
+    result = {"version": REVIEWED.version, "printers": names}
+    if printer is not None:
+        if printer not in names:
+            raise WorkerError("Unknown Prusa 3 printer profile.")
+        options = workdir / "profiles.json"
+        run("--datadir", data, "--query-print-tool-filament-profiles",
+            "--printer-profile", printer, "--output", options)
+        result.update({"printer": printer, "processes": stock_process_options(read_native_json(options))})
+    return result
