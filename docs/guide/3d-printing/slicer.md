@@ -22,6 +22,8 @@ Native ARM64 slicer support may be added in a later release only after verified 
 
 The engine manager discovers upstream releases in the background and coalesces concurrent refreshes. Verified catalogue metadata is cached persistently and refreshed after provider-specific backoff. An optional GitHub token is configurable in Settings or the engine manager; the environment variable `MAKERVAULT_GITHUB_TOKEN` takes precedence. Anonymous operation remains supported. Previously verified release entries remain available during temporary provider outages; installed engine inventory is reported separately. An unavailable catalogue or worker does not mean engines have been uninstalled.
 
+Use **Refresh** to request a new upstream check (subject to rate limits and a short refresh cooldown). Only releases with an approved Linux AMD64 asset and verified source identity appear as installable; a GitHub release without a compatible download may not appear. Where supported by the publisher distribution, pre-releases appear separately labelled and require explicit selection and confirmation; stable releases remain the default. Pre-releases require an explicit activation even on first installation. Installing a new version never replaces an existing active version automatically.
+
 ## Native engine and profile management
 
 Engine installation, activation and removal refresh active versions, capabilities and saved profiles. Official profile search suggests a matching native machine, hides internal parent presets while resolving their inheritance, and prefills the editable printer model filter for filament searches. Generic searches genuine upstream presets.

@@ -149,7 +149,8 @@ def _reviewed_orca_release():
     }
 
 MAX_BYTES = 650 * 1024 * 1024
-VERSION = re.compile(r"^v?(\d+\.\d+\.\d+)$")
+PRERELEASE_SUFFIX = r"(?:-(?:alpha|beta|rc)(?:[.-]?[0-9]{1,4})?)?"
+VERSION = re.compile(r"^v?([0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}" + PRERELEASE_SUFFIX + r")$")
 BAMBU_RELEASE_VERSION = re.compile(r"[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.[0-9]{2}")
 ELEGOO_RELEASE_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+")
 HEX = re.compile(r"^[a-f0-9]{64}$")
@@ -157,7 +158,10 @@ OPERATIONS = {}
 LOCK = Lock()
 MAX_OPERATIONS = 50
 RELEASE_CACHE = {"time": 0.0, "items": []}
-RELEASE_CACHE_SECONDS = 6 * 60 * 60
+RELEASE_CACHE_SECONDS = 60 * 60
+# Explicit refresh is bounded globally and still respects upstream backoff.
+LAST_FORCED_REFRESH = 0.0
+FORCED_METADATA_AFTER = 0.0
 RELEASE_FAILURE_CACHE_SECONDS = 15 * 60
 # A missing asset can outlive cached publisher metadata or be re-uploaded.
 # Temporarily suppress only its exact approved identity, never its installed
@@ -370,7 +374,8 @@ def _cached_request(url, *, timeout=12):
                 json.loads(cached)
             except ValueError:
                 cached = None
-            if cached is not None and time.time() - path.stat().st_mtime < RELEASE_CACHE_SECONDS:
+            if (cached is not None and path.stat().st_mtime >= FORCED_METADATA_AFTER
+                    and time.time() - path.stat().st_mtime < RELEASE_CACHE_SECONDS):
                 return io.BytesIO(cached)
     except OSError:
         cached = None
@@ -412,7 +417,7 @@ def _profile_metadata(source, resource):
     if not isinstance(source, str) or source not in SUPPORTED.values() or not isinstance(resource, str) or len(resource) > 100:
         raise ValueError("Unsupported profile metadata source.")
     if not re.fullmatch(
-            r"(?:releases/tags/|git/ref/tags/)(?:v|version_)[0-9]+(?:\.[0-9]+){2,3}|git/tags/[a-f0-9]{40}",
+            r"(?:releases/tags/|git/ref/tags/)(?:[vV]|version_)(?:[0-9]{1,4}\.){2,3}[0-9]{1,4}(?:-(?:[aA][lL][pP][hH][aA]|[bB][eE][tT][aA]|[rR][cC])(?:[.-]?[0-9]{1,4})?)?|git/tags/[a-f0-9]{40}",
             resource):
         raise ValueError("Unsupported profile metadata resource.")
     with _request(f"https://api.github.com/repos/{source}/{resource}") as response:
@@ -502,11 +507,15 @@ def _mark_download_missing(release):
         RELEASE_CACHE["retry_at"] = 0
 
 
-def catalogue_response():
+def catalogue_response(*, force=False):
     """Serve verified results immediately while upstream discovery runs."""
-    global CATALOGUE_REFRESHING, CATALOGUE_REFRESH_FAILED
+    global CATALOGUE_REFRESHING, CATALOGUE_REFRESH_FAILED, LAST_FORCED_REFRESH, FORCED_METADATA_AFTER
     with CATALOGUE_HTTP_LOCK:
         with LOCK:
+            now = time.time()
+            if force and not CATALOGUE_REFRESHING and now >= GITHUB_RETRY_AT and now - LAST_FORCED_REFRESH >= 60:
+                LAST_FORCED_REFRESH = FORCED_METADATA_AFTER = now
+                RELEASE_CACHE["time"] = 0
             fresh = _catalogue_is_fresh()
             rows = _available_downloads(RELEASE_CACHE["items"])
             failed = RELEASE_CACHE.get("failed", False)
@@ -553,6 +562,9 @@ def _reviewed_rate_limit_fallback():
         ("bambustudio", "02.09.02.62", "v02.09.02.62",
          "BambuStudio_ubu24-v02.09.02.62-20261124164959.AppImage",
          "01a9d25179df6495ecb3d402628232b31a10cff1f8991f052988383adf680eea", 188738040),
+        ("bambustudio", "02.09.02.65", "v02.09.02.65",
+         "BambuStudio_ubuntu24.04-v02.09.02.65-20261208142859.AppImage",
+         "7a94fed5e851157dd6ec18877a7657dd6d6407284c592736d3144555ed5bc04c", 188738040),
         ("bambustudio", BAMBU_VERSION, "v" + BAMBU_VERSION,
          BAMBU_ASSET, BAMBU_APPIMAGE_SHA256, 255822328),
         ("orcaslicer", "2.4.2", "v2.4.2",
@@ -583,6 +595,8 @@ def _reviewed_rate_limit_fallback():
             "architecture": "linux/amd64", "asset_size": size,
             "notes": "Reviewed release metadata (GitHub rate-limit fallback)",
         }
+        if engine == "bambustudio" and version == BAMBU_VERSION:
+            row["prerelease"] = True
         if reviewed:
             row["source"] = "makervault-reviewed-release"
         rows.append(row)
@@ -690,7 +704,7 @@ def _refresh_release_catalogue():
         if engine == "bambustudio":
             # Retain the reviewed release and discover newer official AMD64
             # Ubuntu 24 AppImages. No arbitrary hosts, filenames or digests.
-            url = f"https://api.github.com/repos/{repo}/releases?per_page=30"
+            url = f"https://api.github.com/repos/{repo}/releases?per_page=100"
             try:
                 with _request(url) as response:
                     raw = response.read(8 * 1024 * 1024 + 1)
@@ -706,8 +720,8 @@ def _refresh_release_catalogue():
             if not isinstance(documents, list):
                 failed_engines.add(engine)
                 continue
-            for release in documents[:30]:
-                if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+            for release in documents[:100]:
+                if not isinstance(release, dict) or release.get("draft"):
                     continue
                 tag = release.get("tag_name", "")
                 if not isinstance(tag, str) or not tag.startswith("v") or not BAMBU_RELEASE_VERSION.fullmatch(tag[1:]):
@@ -741,6 +755,7 @@ def _refresh_release_catalogue():
                     "binary_sha256": BAMBU_RUNTIME_SHA256 if version == BAMBU_VERSION else None,
                     "architecture": "linux/amd64",
                     "notes": "Bambu Studio " + version,
+                    "prerelease": bool(release.get("prerelease")),
                     "asset_size": item["size"],
                 })
             continue
@@ -930,7 +945,7 @@ def _refresh_release_catalogue():
                     "notes": "OrcaSlicer " + version, "asset_size": item["size"],
                 })
             continue
-        url = "https://api.github.com/repos/" + repo + "/releases?per_page=10"
+        url = "https://api.github.com/repos/" + repo + "/releases?per_page=100"
         try:
             with _request(url) as response:
                 data = json.load(response)
@@ -1202,9 +1217,9 @@ def _install(op_id, release):
         }
         # Install but do not silently replace any already active slicer.
         # This is shared across AppImage, Prusa Flatpak and Anycubic DEB.
-        if not automatically_activate_installed_engine(existing, engine):
+        if not automatically_activate_installed_engine(existing, engine, prerelease=release.get("prerelease") is True or "-" in version):
             _write_operation(op_id, status="completed", progress=100,
-                             message="New version installed; existing engine version remains active",
+                             message=("Experimental version installed; select explicitly to activate" if release.get("prerelease") is True or "-" in version else "New version installed; existing engine version remains active"),
                              binary_sha256=binary_hash)
             return
         new_manifest = {"schema_version": 1,
@@ -1626,9 +1641,9 @@ def _install_official_prusa(op_id, release):
         _write_operation(op_id, status="activating", progress=94,
                          message="Checking official PrusaSlicer version activation")
         current = _manifest(STORE)
-        if not automatically_activate_installed_engine(current["engines"], engine):
+        if not automatically_activate_installed_engine(current["engines"], engine, prerelease=release.get("prerelease") is True or "-" in version):
             _write_operation(op_id, status="completed", progress=100,
-                             message="New version installed; existing engine version remains active",
+                             message=("Experimental version installed; select explicitly to activate" if release.get("prerelease") is True or "-" in version else "New version installed; existing engine version remains active"),
                              binary_sha256=metadata["binary_sha256"])
             return
         if current["engines"]:
@@ -1712,7 +1727,7 @@ def start_install(engine, version, digest):
                   else isinstance(version, str) and bool(BAMBU_RELEASE_VERSION.fullmatch(version)) if engine == "bambustudio"
                   else isinstance(version, str) and bool(VERSION.fullmatch(version)) if engine == "prusaslicer"
                   else isinstance(version, str) and bool(VERSION.fullmatch(version)))
-    if engine not in SUPPORTED or not version_ok or not isinstance(digest, str) or not HEX.fullmatch(digest):
+    if engine not in SUPPORTED or not version_ok or version.startswith("v") or not isinstance(digest, str) or not HEX.fullmatch(digest):
         raise ValueError("Unknown engine release.")
     with LOCK:
         if any(op["status"] not in {"completed", "failed"} for op in OPERATIONS.values()):
@@ -1860,9 +1875,10 @@ class Handler(BaseHTTPRequestHandler):
         from backend.core.slicer_cura_preview_contract import cura_removal_enabled
         if not self.authenticated():
             return self.respond(403, {"error": "Unauthorized"})
-        if self.path == "/catalog":
+        if self.path in {"/catalog", "/catalog?refresh=1"}:
             try:
-                return self.respond(200, catalogue_response())
+                return self.respond(200, catalogue_response(force=True) if self.path.endswith("?refresh=1")
+                                    else catalogue_response())
             except Exception:
                 return self.respond(503, {"error": "Official engine releases are unavailable."})
         if self.path == "/cura-preview-releases":

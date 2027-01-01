@@ -124,6 +124,17 @@ class EngineManagementAPITests(TestCase):
         self.assertNotIn("operations", result)
 
     @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
+    def test_release_view_explicit_refresh_preserves_prerelease_metadata(self):
+        self.client.force_login(self.user)
+        beta = {"engine": "crealityprint", "version": "7.3.4", "prerelease": True}
+        with (patch("core.slicer_engine_management_api.installer_request",
+                    return_value={"status": "available", "releases": [beta]}) as installer,
+              patch("core.slicer_engine_management_api._release_has_profile_source", return_value=True)):
+            result = self.client.get(self.endpoint + "?view=releases&refresh=1").json()
+        installer.assert_called_once_with("GET", "/catalog?refresh=1")
+        self.assertEqual(result["approved_releases"], [beta])
+
+    @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
     def test_signed_in_user_can_queue_official_install_and_competing_blocked(self):
         import uuid
         operation_id = str(uuid.uuid4())

@@ -55,7 +55,7 @@ def _get_json(url, maximum):
     # release/tag metadata, never the credential itself.
     parsed = urlsplit(url)
     match = re.fullmatch(
-        r"/repos/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/((?:releases/tags/|git/ref/tags/)(?:v|version_)[0-9]+(?:\.[0-9]+){2,3}|git/tags/[a-f0-9]{40})",
+        r"/repos/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/((?:releases/tags/|git/ref/tags/)(?:[vV]|version_)(?:[0-9]{1,4}\.){2,3}[0-9]{1,4}(?:-(?:[aA][lL][pP][hH][aA]|[bB][eE][tT][aA]|[rR][cC])(?:[.-]?[0-9]{1,4})?)?|git/tags/[a-f0-9]{40})",
         parsed.path)
     if parsed.scheme == "https" and parsed.netloc == "api.github.com" and match and not parsed.query and not parsed.fragment:
         from .slicer_engine_installer_client import _connection, installer_request, EngineInstallerUnavailable

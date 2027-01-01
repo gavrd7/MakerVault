@@ -28,6 +28,8 @@ class ProfileMetadataTests(unittest.TestCase):
     @patch.object(installer, "_request")
     def test_exact_official_release_and_tag_paths(self, request):
         for repo, ref in (("prusa3d/PrusaSlicer", "version_2.9.8"),
+                          ("prusa3d/PrusaSlicer", "version_3.0.0-beta1"),
+                          ("Snapmaker/OrcaSlicer", "V2.5.0-beta"),
                           ("CrealityOfficial/CrealityPrint", "v7.3.2"),
                           ("bambulab/BambuStudio", "v02.09.02.62"),
                           ("Snapmaker/OrcaSlicer", "v2.4.1"),
@@ -44,6 +46,8 @@ class ProfileMetadataTests(unittest.TestCase):
         for repo, resource in (("prusa3d/PrusaSlicer", "releases/tags/version_2x9x8"),
                                ("prusa3d/PrusaSlicer", "releases/tags/version_2.9.8?x=1"),
                                ("prusa3d/PrusaSlicer", "releases/tags/../latest"),
+                               ("prusa3d/PrusaSlicer", "releases/tags/version_3.0.0-beta1/../latest"),
+                               ("prusa3d/PrusaSlicer", "releases/tags/version_3.0.0-nightly"),
                                ("someone/PrusaSlicer", "releases/tags/version_2.9.8")):
             with self.subTest(resource=resource):
                 with self.assertRaises(ValueError):
@@ -590,6 +594,48 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(next(r for r in actual if r["version"] == installer.BAMBU_VERSION)["binary_sha256"],
                          installer.BAMBU_RUNTIME_SHA256)
 
+
+class PrereleaseDiscoveryRegressionTests(unittest.TestCase):
+    def test_bambu_publisher_beta_and_stable_ubuntu_asset_are_distinct(self):
+        stable = "02.09.02.65"
+        beta = "02.10.00.01"
+        def row(version, prerelease):
+            name = f"BambuStudio_ubuntu24.04-v{version}-20261208142859.AppImage"
+            return {"tag_name":"v"+version,"draft":False,"prerelease":prerelease,
+                "assets":[{"name":name,"size":188738040,"digest":"sha256:"+("a" if prerelease else "b")*64,
+                    "browser_download_url":f"https://github.com/bambulab/BambuStudio/releases/download/v{version}/{name}"}]}
+        def request(url, **kwargs):
+            return io.BytesIO(json.dumps([row(stable,False),row(beta,True)] if "bambulab/BambuStudio" in url else []).encode())
+        with patch.object(installer, "RELEASE_CACHE", {"time":0,"items":[]}), \
+             patch.object(installer.platform,"machine",return_value="x86_64"), \
+             patch.object(installer,"_request",side_effect=request), \
+             patch.object(installer,"discover_official_prusa_versions",return_value=[]), \
+             patch.object(installer,"discover_official_anycubic_versions",return_value=[]), \
+             patch.object(installer,"discover_community_anycubic_candidates",return_value=[]):
+            found = {r["version"]:r["prerelease"] for r in installer.release_catalogue() if r["engine"]=="bambustudio"}
+        self.assertEqual(found,{stable:False,beta:True})
+
+    def test_force_refresh_is_bounded_and_respects_backoff(self):
+        with patch.object(installer,"RELEASE_CACHE",{"time":99,"items":[]}), \
+             patch.object(installer,"CATALOGUE_REFRESHING",False), \
+             patch.object(installer,"CATALOGUE_PARTIAL",[]), \
+             patch.object(installer,"LAST_FORCED_REFRESH",0), \
+             patch.object(installer,"FORCED_METADATA_AFTER",0), \
+             patch.object(installer,"GITHUB_RETRY_AT",0), \
+             patch.object(installer.time,"time",return_value=1000), \
+             patch.object(installer.time,"monotonic",return_value=100), \
+             patch.object(installer,"Thread") as thread:
+            installer.catalogue_response(force=True)
+            self.assertEqual(installer.FORCED_METADATA_AFTER,1000)
+            thread.assert_called_once()
+            installer.CATALOGUE_REFRESHING=False
+            installer.RELEASE_CACHE["time"]=100
+            installer.catalogue_response(force=True)
+            thread.assert_called_once()
+            installer.LAST_FORCED_REFRESH=0
+            installer.GITHUB_RETRY_AT=1100
+            installer.catalogue_response(force=True)
+            thread.assert_called_once()
 
 if __name__ == "__main__":
     unittest.main()

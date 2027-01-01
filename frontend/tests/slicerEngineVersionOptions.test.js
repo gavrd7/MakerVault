@@ -58,3 +58,16 @@ test("withdrawn download does not hide an installed Bambu version or silently sw
   assert.deepEqual(after.map(row=>row.id),["local:02.09.01.70","local:02.08.02.61"]);
   assert.equal(chooseEngineVersionOption(after,pending,"02.08.02.61",true).id,"local:02.08.02.61");
 });
+
+test("pre-releases are explicitly selectable but stable remains the default",()=>{
+  const beta = {...release("3.0.0-beta1"),prerelease:true};
+  const numericBeta = {...release("02.10.00.01"),prerelease:true};
+  const stable = release("2.9.8");
+  const options = buildEngineVersionOptions([], [beta,numericBeta,stable]);
+  assert.equal(chooseEngineVersionOption(options,null,null,false).version,stable.version);
+  const selected = options.find(row=>row.version===beta.version);
+  assert.equal(chooseEngineVersionOption(options,selected,null,false).id, selected.id);
+  assert.equal(chooseEngineVersionOption(buildEngineVersionOptions([], [beta]),null,null,false),undefined);
+  const installed = buildEngineVersionOptions([{version:beta.version,active:true}],[stable],beta.version);
+  assert.equal(chooseEngineVersionOption(installed,null,beta.version,true).prerelease,true);
+});
