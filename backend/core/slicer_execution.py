@@ -1884,9 +1884,9 @@ def process_queued_job(job_id):
             width, depth = trusted_plate_dimensions(job.printer_profile)
             native_machine = json.loads(profiles[0])
             if native_machine.get("gcode_flavor") == "klipper":
-                from .slicer_creality_qualification import is_expanded_creality_version
+                from .slicer_creality_qualification import reviewed_plain_creality_machine
 
-                if not is_expanded_creality_version(job.engine_version):
+                if not reviewed_plain_creality_machine(job.engine_version, native_machine):
                     raise SlicerExecutionError(
                         "Placed Creality Klipper plates need a reviewed Creality Print version. "
                         "Other versions have not passed placement verification.")

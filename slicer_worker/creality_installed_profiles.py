@@ -21,7 +21,7 @@ KEYS = {"printer": ("machine_list", "machine"), "process": ("process_list", "pro
 
 def _file(root, relative, limit):
     p = PurePosixPath(relative)
-    if p.is_absolute() or any(x in {".", ".."} for x in p.parts) or "\\" in relative:
+    if p.is_absolute() or str(p) != relative or any(x in {".", ".."} for x in p.parts) or "\\" in relative:
         raise ValueError("Invalid bundled profile path.")
     target = root.joinpath(*p.parts)
     if (root.is_symlink() or any(x.is_symlink() for x in [target, *target.parents] if x == root or x.is_relative_to(root))
@@ -76,7 +76,7 @@ def _catalogue_paths(vendor, manifest):
                 continue
             parts = PurePosixPath(path)
             if (len(parts.parts) != 2 or parts.parts[0] != folder or parts.suffix != ".json"
-                    or any(c in path for c in "\\?%#") or ".." in parts.parts):
+                    or str(parts) != path or any(c in path for c in "\\?%#") or ".." in parts.parts):
                 continue
             result.add(vendor + "/" + path)
     return result

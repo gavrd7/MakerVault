@@ -2,12 +2,10 @@
 import argparse
 import hashlib
 import json
-import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from check_creality_plain_plate import box, load_profiles, LAYOUT, verify_gcode
 from core.slicer_creality_plate import build_creality_plain_native_project
-from slicer_worker.headless_env import slicing_environment
 from core.slicer_creality_qualification import is_expanded_creality_version
 from slicer_worker.creality_runner import run_creality
 
@@ -28,21 +26,24 @@ def check_candidate_project(binary, model, size, resources):
         process=json.dumps(process).encode(), version="8.0.0", bed_width=size, bed_depth=size)
     with TemporaryDirectory(prefix="creality-candidate-project-") as directory:
         root = Path(directory)
-        model_path = root / "input.3mf"
-        model_path.write_bytes(project)
-        out = root / "output"
-        completed = subprocess.run(
-            [str(binary), "--cli", "--slice", "0", "--outputdir", str(out),
-             "--need-gcode-file", str(model_path)], cwd=root, env=slicing_environment(root),
-            capture_output=True, timeout=120)
-        if completed.returncode:
-            raise RuntimeError(f"Candidate direct project CLI exited {completed.returncode}.")
-        results = list(out.rglob("*.gcode"))
-        if len(results) != 1:
-            raise RuntimeError("Expected one candidate G-code output.")
-        raw = results[0].read_bytes()
+        import base64
+        import uuid
+        from slicer_worker.service import _decode_payload
+        payload = {"engine":"crealityprint","engine_version":"8.0.0","job_id":str(uuid.uuid4()),
+                   "model_format":"3mf","creality_native_project":"plain-v1"}
+        for key, raw in (("model", project), ("printer_profile", json.dumps(machine).encode()),
+                         ("process_profile", json.dumps(process).encode()), ("filament_profile", json.dumps(filament).encode())):
+            payload[key] = base64.b64encode(raw).decode()
+        files = _decode_payload(payload)
+        assert files["creality_native_project"] == "plain-v1:8.0.0"
+        (root / "input.3mf").write_bytes(files["model"])
+        for key, filename in (("printer_profile","printer.json"),("process_profile","process.json"),("filament_profile","filament.json")):
+            (root / filename).write_bytes(files[key])
+        (root / "creality-native-project.marker").write_text(files["creality_native_project"])
+        result = run_creality(binary, root)
+        raw = Path(result["gcode_path"]).read_bytes()
         verify_gcode(raw, size)
-        print(f"Creality 8.0.0.7764 {model}: direct CLI seven positioned models {len(raw)} bytes")
+        print(f"Creality 8.0.0.7764 {model}: normal worker seven positioned models {len(raw)} bytes")
 
 
 def main(binary):
