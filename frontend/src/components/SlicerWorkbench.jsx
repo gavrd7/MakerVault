@@ -30,6 +30,7 @@ import {ORCA_PLATE_TYPES, bedSliceBlock, hasNativePlateOptions, plateOptions, wo
 import { engineCompatibilityIssues } from "./slicerEngineCompatibility";
 import { slicerSpoolHex, recolorUnmodifiedPlate } from "./slicerSpoolColour";
 import SlicerSpoolPicker from "./SlicerSpoolPicker";
+import { isPrusa3Stock, stockSearchNeedsPrinter, stockSearchParams } from "./slicerPrusa3StockSearch.js";
 import { spoolMaterial, chooseSuggestedProfile, defaultOfficialSearch, suggestOfficialVendor, suggestOfficialModel, defaultOfficialModelFilter } from "./slicerProfileSuggestions";
 import { availableSlicerPrintConnections, preferredSlicerPrintConnection } from "./slicerPrintRouting";
 import { profilesForEngineVersion, isInternalNativeProfile, readableNativeProfile } from "./slicerSavedProfileFilter";
@@ -2428,10 +2429,13 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     }
   }
 
+  const prusa3StockSearch = isPrusa3Stock(form.engine, officialProfileVersion);
+  const prusa3StockSelected = isPrusa3Stock(form.engine, form.engine_version);
+
   // Catalogue models come from the pinned upstream index, never a guessed
   // printer list. Changing manufacturer or engine invalidates old results.
   useEffect(() => {
-    if (profileModal !== "search" || !officialProfileVersion || !officialVendor || importKind === "filament")
+    if (profileModal !== "search" || !officialProfileVersion || !officialVendor || (importKind === "filament" && !prusa3StockSearch))
       return undefined;
     let active = true;
     setOfficialModelsBusy(true);
@@ -2446,7 +2450,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       // The known physical printer is a suggestion only. Match against
       // actual upstream catalogue entries rather than constructing a name.
       // Operators can still choose All models or any other real model.
-      const nativeModel = form.engine === "cura" ? profiles.find(p => p.id === form.printer_profile_id)?.name : "";
+      const nativeModel = form.engine === "cura" || prusa3StockSearch ? profiles.find(p => p.id === form.printer_profile_id && (!prusa3StockSearch || (p.engine === form.engine && p.engine_version === officialProfileVersion)))?.name : "";
       setOfficialModel(models.includes(nativeModel) ? nativeModel : suggestOfficialModel(selectedPrinter, models));
     }).catch(err => {
       if (active) {
@@ -2457,9 +2461,9 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     }).finally(() => { if (active) setOfficialModelsBusy(false); });
     return () => { active = false; };
   }, [profileModal, officialVendor, officialProfileVersion, form.engine, importKind,
-      selectedPrinter?.id, selectedPrinter?.model, selectedPrinter?.name, form.printer_profile_id]);
+      selectedPrinter?.id, selectedPrinter?.model, selectedPrinter?.name, form.printer_profile_id, prusa3StockSearch]);
   useEffect(() => {
-    if (profileModal !== "search" || !officialProfileVersion || importKind !== "filament") {
+    if (profileModal !== "search" || !officialProfileVersion || importKind !== "filament" || prusa3StockSearch) {
       setOfficialBrands([]);setOfficialBrand("");return undefined;
     }
     let active = true;
@@ -2468,7 +2472,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     })).then(result=>{if(active)setOfficialBrands(result.brands||[]);})
       .catch(err=>{if(active)setOfficialError(err.message||"Could not load filament manufacturers.");});
     return ()=>{active=false;};
-  },[profileModal,form.engine,officialVendor,officialProfileVersion,importKind]);
+  },[profileModal,form.engine,officialVendor,officialProfileVersion,importKind,prusa3StockSearch]);
 
   const officialSearchRequest = useRef(null);
   useEffect(() => () => {
@@ -2487,16 +2491,22 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       // matches tokens anywhere in native preset names, in any order.
       if (!form.engine_version || officialProfileVersion !== form.engine_version)
         throw new Error("Selected slicer engine release changed; reopen official search to load its matching catalogue.");
-      const q = [officialManualModel.trim(), officialQuery.trim()].filter(Boolean).join(" ").trim();
-      if (q.length > 80) throw new Error("Search terms must not exceed 80 characters.");
-      const params = new URLSearchParams({q, kind:importKind,vendor:officialVendor,
-        engine:form.engine,version:officialProfileVersion});
-      if (importKind==="filament") {
-        params.set("unified_filaments","1");
-        if (officialBrand) params.set("brand",officialBrand);
+      let params;
+      if (prusa3StockSearch) {
+        params = stockSearchParams({kind:importKind,vendor:officialVendor,version:officialProfileVersion,
+          model:officialModel,query:officialQuery});
+      } else {
+        const q = [officialManualModel.trim(), officialQuery.trim()].filter(Boolean).join(" ").trim();
+        if (q.length > 80) throw new Error("Search terms must not exceed 80 characters.");
+        params = new URLSearchParams({q, kind:importKind,vendor:officialVendor,
+          engine:form.engine,version:officialProfileVersion});
+        if (importKind==="filament") {
+          params.set("unified_filaments","1");
+          if (officialBrand) params.set("brand",officialBrand);
+        }
+        if (importKind!=="filament" && !officialManualModel.trim() && officialModel)
+          params.set("model", officialModel);
       }
-      if (importKind!=="filament" && !officialManualModel.trim() && officialModel)
-        params.set("model", officialModel);
       const result = await apiFetch("/api/printing/slicer/official-profiles/?" + params.toString(), {signal: controller.signal});
       if (controller.signal.aborted) return;
       if (!Array.isArray(result?.profiles)) throw new Error("The official profile catalogue returned an unreadable response. Try the search again.");
@@ -2574,15 +2584,17 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       // catalogue rather than hiding those newly imported parent presets.
       const loaded = await apiFetch("/api/printing/slicer/profiles/");
       setProfiles(loaded.profiles || []);
-      if (imported.engine !== "cura") void cacheImportedPrinterArtwork(imported);
+      if (imported.engine !== "cura" && !prusa3StockSearch) void cacheImportedPrinterArtwork(imported);
       setForm(current => ({
         ...current, engine: imported.engine, engine_version: result.engine_version,
         ...(imported.kind === "printer" && imported.id !== current.printer_profile_id ? {plate: "default"} : {}),
         [imported.kind + "_profile_id"]: imported.id,
         [imported.kind + "_preset"]: imported.name,
       }));
-      setOfficialImportNotice(imported.name + " imported as a " + imported.kind + " profile for " + imported.engine_version + ". You can select another profile type or return to your selected profiles.");
-      setNotice("Official " + ({ crealityprint: "Creality Print", bambustudio: "Bambu Studio", prusaslicer: "PrusaSlicer", snapmakerorca: "Snapmaker Orca", elegooslicer: "Elegoo Slicer", anycubicslicernext: "Anycubic Slicer Next", orcaslicer: "OrcaSlicer" }[imported.engine] || imported.engine) +
+      if (prusa3StockSearch && result.execution_available === false)
+        setOfficialImportNotice(imported.name + " imported as a stock candidate. Execution is not yet qualified.");
+      else setOfficialImportNotice(imported.name + " imported as a " + imported.kind + " profile for " + imported.engine_version + ". You can select another profile type or return to your selected profiles.");
+      setNotice(prusa3StockSearch && result.execution_available === false ? "Stock profile imported. Slicing qualification is pending." : "Official " + ({ crealityprint: "Creality Print", bambustudio: "Bambu Studio", prusaslicer: "PrusaSlicer", snapmakerorca: "Snapmaker Orca", elegooslicer: "Elegoo Slicer", anycubicslicernext: "Anycubic Slicer Next", orcaslicer: "OrcaSlicer" }[imported.engine] || imported.engine) +
         " profile imported" + (imported.is_default ? " and saved as your default" : "") +
         ". " + Math.max(0, (result.parent_chain_length || 1) - 1) +
         " required parent preset(s) were included. The isolated worker will validate the profiles when slicing.");
@@ -2752,7 +2764,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       if (request !== officialRequestRef.current) return;
       setOfficialVendors([]);
       setOfficialSourceInfo(null);
-      setOfficialError(err.message || "Could not load official catalogues. Manual import remains available.");
+      setOfficialError(err.message || (isPrusa3Stock(form.engine, version) ? "Could not load the installed stock catalogue." : "Could not load official catalogues. Manual import remains available."));
     }
   }
 
@@ -3251,7 +3263,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       <p>Choose engine-native profiles. Manage imported profiles through Saved profiles.</p>
       <div className="slicerProfileActions">
         <button type="button" onClick={() => openOfficialSearch()}><ProfileActionIcon name="search" />Search official profiles</button>
-        {form.engine !== "cura" && <button type="button" onClick={() => setProfileModal("import")}><ProfileActionIcon name="upload" />Import profile</button>}
+        {form.engine !== "cura" && !prusa3StockSelected && <button type="button" onClick={() => setProfileModal("import")}><ProfileActionIcon name="upload" />Import profile</button>}
         <button type="button" onClick={() => { setManagingSavedProfiles(false); setProfileModal("saved"); }}><ProfileActionIcon name="bookmark" />Saved profiles ({profiles.filter(item => item.engine === form.engine && !isInternalNativeProfile(item)).length})</button>
       </div>
       {materialHint && <div className="slicerMaterialMatch">
@@ -3536,11 +3548,11 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       <div className="printingActionGroup" aria-labelledby="slicer-official-profiles-heading">
         <h4 id="slicer-official-profiles-heading">Search official slicer profiles</h4>
         {!officialProfileVersion && !officialError && <p role="status">Checking the active slicer version and its matching profile catalogue…</p>}
-        <p>Browse all profiles in the selected engine's pinned official manufacturer catalogues, or optionally filter by manufacturer, printer model and search terms. Results are not restricted to your currently selected printer. Imported profiles remain engine-native and must be reviewed for printer compatibility before slicing.</p>
+        {prusa3StockSearch ? <p>Browse the installed Prusa 3 stock profiles. Choose an exact printer profile to find compatible process and filament presets. Imported stock references are candidates until slicing is qualified.</p> : <p>Browse all profiles in the selected engine's pinned official manufacturer catalogues, or optionally filter by manufacturer, printer model and search terms. Results are not restricted to your currently selected printer. Imported profiles remain engine-native and must be reviewed for printer compatibility before slicing.</p>}
         {officialSourceInfo?.source_engine_version &&
           officialSourceInfo.source_engine_version !== form.engine_version &&
           <p role="alert">Official profile release {officialSourceInfo.source_engine_version} does not match selected engine {form.engine_version}. Matching native release is required before importing; choose the supported engine version.</p>}
-        {officialSourceInfo && !officialSourceInfo.official_search_available && <p role="status">This engine does not yet have a verified upstream catalogue browser in MakerVault. You can still import native {officialSourceInfo.native_profile_format} profiles for this engine; the installed slicing engine must be available to run.</p>}
+        {officialSourceInfo && !officialSourceInfo.official_search_available && <p role="status">{prusa3StockSearch ? "No compatible stock presets are available from this installed beta." : "This engine does not yet have a verified upstream catalogue browser in MakerVault. You can still import native " + officialSourceInfo.native_profile_format + " profiles for this engine; the installed slicing engine must be available to run."}</p>}
         <form className="formGrid" onSubmit={searchOfficialProfiles}>
           <label className="slicerOfficialSourceField">Official source
             <select value={form.engine} disabled>
@@ -3567,7 +3579,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
               <option value="process">Process</option>
             </select>
           </label>
-          {importKind === "filament" ? (
+          {!prusa3StockSearch && importKind === "filament" ? (
             <label>Filament manufacturer
               <select aria-label="Filament manufacturer" value={officialBrand}
                 disabled={officialBusy || !officialVendors.length}
@@ -3591,15 +3603,15 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
                 </select>
               </label>
               <label>Printer model
-                <select value={officialModel} disabled={officialModelsBusy || !officialVendor}
+                <select value={officialModel} disabled={officialModelsBusy || officialBusy || !officialVendor}
                   onChange={e => { setOfficialModel(e.target.value); setOfficialResults(null); }}>
-                  <option value="">All models / generic profiles</option>
+                  <option value="">{prusa3StockSearch && stockSearchNeedsPrinter(importKind) ? "Choose a printer profile" : "All models / generic profiles"}</option>
                   {officialModels.map(model => <option key={model} value={model}>{model}</option>)}
                 </select>
               </label>
             </>
           )}
-          <label className="full">{importKind==="filament"
+          {!prusa3StockSearch && <label className="full">{importKind==="filament"
             ? "Filter filament profiles by printer/model name (optional)"
             : "Manual printer/model search (optional)"}
             <input value={officialManualModel} maxLength="80"
@@ -3608,27 +3620,28 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
             <small>{importKind==="filament"
               ? "Defaults to your selected printer model. Edit or clear it to browse other printers or generic presets."
               : "Typing here overrides the printer-model dropdown. Search terms match anywhere in the official profile name."}</small>
-          </label>
+          </label>}
           <label className="full">Search official presets (optional)
             <input value={officialQuery} maxLength="80" onChange={e => setOfficialQuery(e.target.value)} placeholder="e.g. PLA or 0.20mm Standard" />
           </label>
           <div className="full settingsActions">
             <button type="submit" disabled={officialBusy || !officialVendors.length ||
-                (importKind==="filament" ? !officialSourceInfo : !officialVendor)}>
+                (importKind==="filament" ? !officialSourceInfo : !officialVendor) ||
+                (prusa3StockSearch && stockSearchNeedsPrinter(importKind) && !officialModel)}>
               {officialBusy ? "Searching…" : "Search official profiles"}
             </button>
           </div>
         </form>
-        {form.engine !== "cura" && <div className="full settingsActions slicerOfficialImportAlternative"><button type="button" onClick={() => { setProfileModal("import"); setOfficialError(""); }}>Import native profile file instead</button></div>}
+        {form.engine !== "cura" && !prusa3StockSelected && <div className="full settingsActions slicerOfficialImportAlternative"><button type="button" onClick={() => { setProfileModal("import"); setOfficialError(""); }}>Import native profile file instead</button></div>}
         {officialError && <p className="integrationError" role="alert">{officialError}</p>}
         {officialImportNotice && <p role="status" className="slicerProfileImportNotice">{officialImportNotice}</p>}
-        {importKind==="filament" &&
+        {importKind==="filament" && !prusa3StockSearch &&
           <p className="slicerPlateHint">Native filament presets from the available manufacturer catalogues are imported
             from the selected engine's native release. Preset dependencies are checked automatically.</p>}
         {officialResults && <div className="printingStack" role="region" aria-label="Official profile search results">
           {officialResults.partial_catalogues > 0 &&
             <p role="status">Some upstream manufacturer catalogues could not be retrieved. Results may be incomplete; retry the search later.</p>}
-          <p>{officialResults.total_matches} matching official presets in {officialResults.vendor} · showing {officialResults.profiles.length ? (officialResults.page - 1) * officialResults.page_size + 1 : 0}–{(officialResults.page - 1) * officialResults.page_size + officialResults.profiles.length} · original upstream release {officialResults.ref}{officialResults.printer_model_filter ? " · filtered for " + officialResults.printer_model_filter + " (name-based, not verified compatibility)" : ""}</p>
+          <p>{officialResults.total_matches} matching official presets in {officialResults.vendor} · showing {officialResults.profiles.length ? (officialResults.page - 1) * officialResults.page_size + 1 : 0}–{(officialResults.page - 1) * officialResults.page_size + officialResults.profiles.length} · original upstream release {officialResults.ref}{officialResults.printer_model_filter ? " · filtered for " + officialResults.printer_model_filter + (prusa3StockSearch ? " (native compatible presets)" : " (name-based, not verified compatibility)") : ""}</p>
           {officialResults.total_pages > 1 && <nav className="slicerProfileNavigation" aria-label="Official profile pages">
             <button type="button" onClick={() => navigateOfficialProfiles(1)}
               disabled={officialBusy || officialResults.page <= 1} aria-label="First page">« First</button>
@@ -3643,7 +3656,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
           {officialResults.profiles.map(candidate => <div className="cameraSourceRow slicerOfficialProfileRow" key={(candidate.vendor || officialVendor) + "::" + candidate.sub_path + "::" + candidate.name}>
             <div className="cameraSourceIdentity">
               <strong>{candidate.name}</strong>
-              <small>{candidate.vendor && candidate.vendor + " · "}{candidate.sub_path}</small>
+              <small>{prusa3StockSearch ? "Installed stock preset" : <>{candidate.vendor && candidate.vendor + " · "}{candidate.sub_path}</>}</small>
               {candidate.unavailable_reason && <small role="status">{candidate.unavailable_reason}</small>}
             </div>
             <div className="cameraSourceActions">
@@ -3720,7 +3733,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
         <button type="button" onClick={() => setManagingSavedProfiles(current => !current)}>
           <ProfileActionIcon name="settings" /><span>{managingSavedProfiles ? "Done managing" : "Manage"}</span>
         </button>
-        {managingSavedProfiles && form.engine !== "cura" && <button type="button" onClick={() => setProfileModal("import")}>
+        {managingSavedProfiles && form.engine !== "cura" && !prusa3StockSelected && <button type="button" onClick={() => setProfileModal("import")}>
           <ProfileActionIcon name="upload" /><span>Import profile</span>
         </button>}
         {managingSavedProfiles && <label className="checkRow slicerDependencyToggle">
