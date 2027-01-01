@@ -40,11 +40,17 @@ jobs:
           assert source.count("-DSLIC3R_FHS=ON")==1
           source=source.replace("tag: version_3.0.0-beta1","commit: e45e1e9d08781ef3aac1bfaed6af4be1e14b23fb")
           source=source.replace("-DSLIC3R_FHS=ON","-DSLIC3R_FHS=OFF")
+          # This is a relocatable headless tarball, not a desktop Flatpak export.
+          # Desktop AppStream catalogue composition failed after successful compilation.
+          # Keep the actual publisher build/test steps and all native qualification.
+          assert source.count("separate-locales: false")==1
+          assert "appstream-compose:" not in source
+          source=source.replace("separate-locales: false","separate-locales: false\nappstream-compose: false")
           # Bound compiler and test concurrency explicitly in the publisher recipe.
           assert source.count("/app/cmake/bin/cmake --build .")==3
           assert source.count("ctest --verbose -j")==1
           source=source.replace("/app/cmake/bin/cmake --build .","/app/cmake/bin/cmake --build . --parallel 4")
-          source=source.replace("ctest --verbose -j","ctest --verbose -j4")
+          source=source.replace("ctest --verbose -j","ctest --verbose -j4 && echo MAKERVAULT_UPSTREAM_CTEST_PASSED")
           source=source.replace("/app/share/PrusaSlicer/localization","/app/resources/localization")
           # Candidate is headless, offline; no crash-reporting endpoint.
           source="\n".join(line for line in source.splitlines() if "-DSLIC3R_SENTRY_DSN=" not in line)+"\n"
@@ -64,7 +70,7 @@ jobs:
           flatpak info --user org.gnome.Platform/x86_64/51 > "$RUNNER_TEMP/prusa-build-provenance.txt"
           flatpak info --user org.gnome.Sdk/x86_64/51 >> "$RUNNER_TEMP/prusa-build-provenance.txt"
           flatpak info --user --show-commit org.gnome.Sdk/x86_64/51 > "$RUNNER_TEMP/prusa-sdk-commit"
-          printf '%s\n' 'Source e45e1e9d08781ef3aac1bfaed6af4be1e14b23fb' 'Recipe 5bc156ff320708c09ec622edd8c48527050b9aa6 (modified FHS OFF, pinned source, no sentry DSN)' >> "$RUNNER_TEMP/prusa-build-provenance.txt"
+          printf '%s\n' 'Source e45e1e9d08781ef3aac1bfaed6af4be1e14b23fb' 'Recipe 5bc156ff320708c09ec622edd8c48527050b9aa6 (modified FHS OFF, pinned source, no sentry DSN, headless no AppStream compose)' >> "$RUNNER_TEMP/prusa-build-provenance.txt"
       - name: Build candidate from pinned publisher recipe
         timeout-minutes: 280
         run: |
@@ -86,7 +92,9 @@ jobs:
           status=0
           flatpak-builder --user --force-clean --disable-rofiles-fuse --jobs=4 "$RUNNER_TEMP/prusa-built" com.prusa3d.PrusaSlicer.yml >"$log" 2>&1 || status=$?
           tail -n 140 "$log"
-          exit "$status"
+          test "$status" -eq 0
+          grep -Fxq MAKERVAULT_UPSTREAM_CTEST_PASSED "$log"
+          grep -E "100% tests passed, 0 tests failed" "$log" | tee -a "$RUNNER_TEMP/prusa-build-provenance.txt"
       - name: Retain bounded source-build diagnostics
         if: always()
         run: |
