@@ -39,7 +39,7 @@
 - **Prepare and manage prints.** Arrange models, slice them, review G-code and submit prints using supported printer connections.
 - **Make it yours.** [Choose a colour palette and Light, Dark or Follow device](docs/guide/using/appearance.md) for your account.
 - **Stay informed.** [Choose alerts](docs/guide/using/notifications.md) for printer faults, low stock and project deadlines. Check the bell or send updates to your preferred service.
-- **Track filament and finished parts.** Manage material products, physical spools, print records and the parts you produce.
+- **Track filament and finished parts.** Manage material products, physical spools, print records and the parts you produce, with optional [Spoolman or authenticated Spoolman-NG synchronisation](docs/guide/integrations/spoolman.md).
 - **Connect the physical workshop.** Use QR/RFID/NFC MakerTags to identify records, with optional printer monitoring, cameras and MakerVault hardware.
 
 <p align="center">
