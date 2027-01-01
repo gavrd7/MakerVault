@@ -117,12 +117,13 @@ jobs:
         continue-on-error: true
         run: |
           set -euo pipefail
-          cat > "$RUNNER_TEMP/Dockerfile.proot" <<'DOCKER'
+          mkdir "$RUNNER_TEMP/proot-build"
+          cat > "$RUNNER_TEMP/proot-build/Dockerfile" <<'DOCKER'
           FROM prusa3-candidate
           USER root
           RUN apt-get -o Acquire::Retries=3 update && apt-get install -y --no-install-recommends proot && rm -rf /var/lib/apt/lists/*
           DOCKER
-          docker build --file "$RUNNER_TEMP/Dockerfile.proot" --tag prusa3-proot-candidate "$RUNNER_TEMP"
+          docker build --file "$RUNNER_TEMP/proot-build/Dockerfile" --tag prusa3-proot-candidate "$RUNNER_TEMP/proot-build"
           mkdir "$RUNNER_TEMP/prusa-output-proot"
           sudo chown 10001:10001 "$RUNNER_TEMP/prusa-output-proot"
           docker run --rm --network none --read-only --cap-drop ALL \
