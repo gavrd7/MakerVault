@@ -1,6 +1,6 @@
 import unittest
 from slicer_worker.prusa3_stock_profiles import (
-    Prusa3ProfileError, StockSelection, stock_selection, controlled_cli_options
+    Prusa3ProfileError, StockSelection, stock_selection, controlled_cli_options, parse_stock_slice_request
 )
 
 class TestPrusa3StockProfiles(unittest.TestCase):
@@ -25,3 +25,11 @@ class TestPrusa3StockProfiles(unittest.TestCase):
                        {"layer_height":"--output"},{"layer_height":float("nan")}):
             with self.assertRaises(Prusa3ProfileError):
                 controlled_cli_options(**params)
+
+    def test_version_specific_request_rejects_legacy_and_raw_config(self):
+        request={"version":"3.0.0-beta1","printer":"MK4S 0.4","process":"0.20 STRUCTURAL",
+                 "tool":"No tool","material":"PLA","controls":{"layer_height":.24}}
+        self.assertEqual(parse_stock_slice_request(request),(self.selection,{"layer_height":.24}))
+        for change in ({"version":"2.9.8"},{"config":"raw ini"},{"controls":{"post_process":"x"}}):
+            with self.assertRaises(Prusa3ProfileError):
+                parse_stock_slice_request({**request,**change})

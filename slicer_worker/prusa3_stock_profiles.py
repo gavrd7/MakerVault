@@ -136,3 +136,46 @@ def make_stock_json(run, data, incoming, saved, models, options, selection, **co
     except (TypeError, KeyError) as exc:
         raise Prusa3ProfileError("Incomplete Prusa 3 native JSON.") from exc
     return document
+
+def parse_stock_slice_request(value):
+    """Parse the version-specific request; legacy INI route is separate.
+
+    The caller must select the exact admitted runtime independently. This
+    parser never enables an engine version or accepts raw config/scripts.
+    """
+    if (not isinstance(value, dict) or set(value) != {
+            "version", "printer", "process", "tool", "material", "controls"}
+            or value["version"] != "3.0.0-beta1"):
+        raise Prusa3ProfileError("Invalid Prusa 3 stock slice request.")
+    controls=value["controls"]
+    if not isinstance(controls,dict) or set(controls)-{"layer_height","perimeters","fill_density"}:
+        raise Prusa3ProfileError("Unsupported Prusa 3 stock controls.")
+    controlled_cli_options(**controls)
+    selection=StockSelection(*(_name(value[key]) for key in ("printer","process","tool","material")))
+    return selection,dict(controls)
+
+
+def run_stock_slice(run, workdir, model_document, option_document, request):
+    """Version-specific reusable worker entrypoint for one stock STL job.
+
+    Requires a previously allocated private working directory, validated input
+    STL and exact pinned runtime. The trusted caller queries the native profile
+    catalogue for the selected printer in the same private data directory.
+    No legacy INI or user-supplied JSON ever reaches the native executable.
+    """
+    workdir=Path(workdir)
+    selection,controls=parse_stock_slice_request(request)
+    incoming=workdir/"input.stl"
+    data=workdir/"profile-data"
+    saved=workdir/"stock.json"
+    output=workdir/"output.gcode"
+    if (workdir.is_symlink() or not workdir.is_dir()
+            or incoming.is_symlink() or not incoming.is_file()
+            or data.is_symlink() or not data.is_dir()
+            or output.exists() or output.is_symlink()):
+        raise Prusa3ProfileError("Invalid private Prusa 3 slice workspace.")
+    make_stock_json(run,data,incoming,saved,model_document,option_document,selection,**controls)
+    run("--datadir",data,"--load",saved,"--no-binary-gcode","--export-gcode","--output",output,incoming)
+    if output.is_symlink() or not output.is_file() or not 0<output.stat().st_size<64*1024*1024:
+        raise Prusa3ProfileError("Invalid native Prusa 3 G-code output.")
+    return output

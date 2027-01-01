@@ -53,6 +53,7 @@ jobs:
           test "$(flatpak info --user --show-commit org.gnome.Platform/x86_64/51)" = 18d6cb3c63a9e3578f1ae8607f67c8889bce00df7d7b57b60b282a9947a3bc1a
           flatpak info --user org.gnome.Platform/x86_64/51 > "$RUNNER_TEMP/prusa-build-provenance.txt"
           flatpak info --user org.gnome.Sdk/x86_64/51 >> "$RUNNER_TEMP/prusa-build-provenance.txt"
+          flatpak info --user --show-commit org.gnome.Sdk/x86_64/51 > "$RUNNER_TEMP/prusa-sdk-commit"
           printf '%s\n' 'Source e45e1e9d08781ef3aac1bfaed6af4be1e14b23fb' 'Recipe 5bc156ff320708c09ec622edd8c48527050b9aa6 (modified FHS OFF, pinned source, no sentry DSN)' >> "$RUNNER_TEMP/prusa-build-provenance.txt"
       - name: Build candidate from pinned publisher recipe
         run: |
@@ -91,6 +92,22 @@ jobs:
         run: |
           tar -C "$RUNNER_TEMP/relocatable" -czf "$RUNNER_TEMP/prusa3-relocatable-candidate.tar.gz" app runtime
           sha256sum "$RUNNER_TEMP/prusa3-relocatable-candidate.tar.gz" >> "$RUNNER_TEMP/prusa-build-provenance.txt"
+          python3 - <<'PY'
+          from pathlib import Path
+          import json,os
+          from dataclasses import asdict
+          from slicer_worker.prusa3_candidate_identity import CandidateReceipt,sha256_file,VERSION,SOURCE,RECIPE,RUNTIME
+          root=Path(os.environ["RUNNER_TEMP"])
+          archive,size=sha256_file(root/"prusa3-relocatable-candidate.tar.gz")
+          receipt=CandidateReceipt.parse(dict(version=VERSION,source_commit=SOURCE,recipe_commit=RECIPE,
+              runtime_commit=RUNTIME,sdk_commit=(root/"prusa-sdk-commit").read_text().strip(),
+              recipe_patch_sha256=sha256_file(root/"prusa-recipe.patch")[0],
+              binary_sha256=sha256_file(root/"relocatable/app/bin/slic3r-app-launcher")[0],
+              loader_sha256=sha256_file(root/"relocatable/app/bin/ld-linux-x86-64.so.2")[0],
+              archive_sha256=archive,archive_size=size))
+          receipt.verify_extracted_runtime(root/"relocatable")
+          (root/"prusa3-candidate-receipt.json").write_text(json.dumps(asdict(receipt),indent=2)+"\n")
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -99,6 +116,7 @@ jobs:
             ${{ runner.temp }}/prusa-recipe.patch
             ${{ runner.temp }}/prusa-build-provenance.txt
             ${{ runner.temp }}/prusa3-relocatable-candidate.tar.gz
+            ${{ runner.temp }}/prusa3-candidate-receipt.json
             ${{ runner.temp }}/relocatable-work/*.json
             ${{ runner.temp }}/relocatable-work/*.gcode
           if-no-files-found: ignore

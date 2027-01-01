@@ -8,7 +8,7 @@ import subprocess
 
 from slicer_worker.prusa_flatpak_native_acceptance import _cube
 from slicer_worker.prusa_gcode_audit import audit_prusa_positive_e
-from slicer_worker.prusa3_stock_profiles import StockSelection, make_stock_json
+from slicer_worker.prusa3_stock_profiles import run_stock_slice
 
 ROOT = Path("/candidate")
 WORK = Path("/work")
@@ -89,11 +89,12 @@ def main():
     assert selected,"No eligible stock 0.20mm process/tool/Prusament PLA combination"
     process,tool,material=selected
     print("Stock profile selection",printer,process,tool,material,flush=True)
-    incoming=WORK/"cube.stl"; incoming.write_bytes(_cube())
+    incoming=WORK/"input.stl"; incoming.write_bytes(_cube())
     saved=WORK/"stock.json"
-    config=make_stock_json(run, DATA, incoming, saved, read_json(model_file),
-                           read_json(profiles), StockSelection(printer,process,tool,material),
-                           layer_height=0.24, perimeters=3, fill_density=20)
+    request={"version":"3.0.0-beta1","printer":printer,"process":process,"tool":tool,"material":material,
+             "controls":{"layer_height":0.24,"perimeters":3,"fill_density":20}}
+    result=run_stock_slice(run,WORK,read_json(model_file),read_json(profiles),request)
+    config=read_json(saved)
     assert isinstance(config,dict) and set(config)=={"configuration","preset"}
     def describe(value, path=(), depth=0):
         if isinstance(value,dict):
@@ -110,8 +111,6 @@ def main():
     describe(config)
     print("Native JSON top-level keys",sorted(config),flush=True)
     print("Native JSON SHA256",hashlib.sha256(saved.read_bytes()).hexdigest(),flush=True)
-    result=WORK/"output.gcode"
-    run("--datadir",DATA,"--load",saved,"--no-binary-gcode","--export-gcode","--output",result,incoming)
     assert result.is_file() and 0<result.stat().st_size<64*1024*1024
     raw=result.read_bytes()
     counts=audit_prusa_positive_e(raw)
