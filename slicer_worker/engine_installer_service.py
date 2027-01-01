@@ -1766,8 +1766,7 @@ def start_install(engine, version, digest):
     version_ok = (isinstance(version, str) and bool(ELEGOO_RELEASE_VERSION.fullmatch(version)) if engine in {"elegooslicer", "anycubicslicernext"}
                   else isinstance(version, str) and bool(BAMBU_RELEASE_VERSION.fullmatch(version)) if engine == "bambustudio"
                   else isinstance(version, str) and bool(VERSION.fullmatch(version)) if engine == "prusaslicer"
-                  else isinstance(version, str) and (bool(VERSION.fullmatch(version))
-                  or (engine == "orcaslicer" and _future_orca_version(version))))
+                  else isinstance(version, str) and bool(VERSION.fullmatch(version)))
     if engine not in SUPPORTED or not version_ok or not isinstance(digest, str) or not HEX.fullmatch(digest):
         raise ValueError("Unknown engine release.")
     with LOCK:
@@ -1864,8 +1863,7 @@ def _lifecycle_operation(op_id, engine, version, action):
 def start_lifecycle(engine, version, action):
     if action not in {"activate", "uninstall"} or engine not in INSTALLED_ENGINE_TYPES:
         raise ValueError("Unsupported engine operation.")
-    if not isinstance(version, str) or (action == "activate" and not (VERSION.fullmatch(version)
-                                                                          or (engine == "orcaslicer" and _future_orca_version(version)) or (engine == "bambustudio" and BAMBU_RELEASE_VERSION.fullmatch(version))
+    if not isinstance(version, str) or (action == "activate" and not (VERSION.fullmatch(version) or (engine == "bambustudio" and BAMBU_RELEASE_VERSION.fullmatch(version))
                                                                           or (engine in {"elegooslicer", "anycubicslicernext"} and ELEGOO_RELEASE_VERSION.fullmatch(version)))):
         raise ValueError("Invalid installed engine version.")
     if action == "uninstall" and version != "all":
