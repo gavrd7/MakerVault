@@ -954,33 +954,49 @@ def _refresh_release_catalogue():
             LOGGER.warning("Release discovery failed for %s (%s); continuing with other engines.",
                            engine, type(exc).__name__)
             continue
-        for release in data:
-            if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+        for release in data[:100]:
+            if not isinstance(release, dict) or release.get("draft"):
                 continue
             tag = release.get("tag_name", "")
-            version_match = VERSION.fullmatch(tag)
+            version_match = VERSION.fullmatch(tag) if isinstance(tag, str) else None
             if not version_match:
                 continue
+            version = version_match.group(1)
+            candidates = []
             for asset in release.get("assets", []):
-                name = asset.get("name", "")
-                digest = asset.get("digest", "")
-                download = asset.get("browser_download_url", "")
-                if (not name.startswith("CrealityPrint-") or not name.endswith("-x86_64-Release.AppImage")
-                        or not isinstance(digest, str) or not digest.startswith("sha256:")
-                        or not HEX.fullmatch(digest[7:])
-                        or not isinstance(asset.get("size"), int)
-                        or not 10_000_000 <= asset["size"] <= MAX_BYTES
-                        or not isinstance(download, str)
-                        or not download.startswith("https://github.com/" + repo + "/releases/download/")):
+                if not isinstance(asset, dict):
                     continue
-                releases.append({
-                    "engine": engine, "version": version_match.group(1),
-                    "bundle_sha256": digest[7:], "bundle_url": download,
-                    "binary_sha256": digest[7:], "architecture": "linux/amd64",
-                    "notes": str(release.get("name", ""))[:160],
-                    "asset_size": asset["size"],
-                })
-                break
+                name = asset.get("name", "")
+                match = re.fullmatch(
+                    r"CrealityPrint(?:[-_](ubuntu(?:2004|2204|2404)))?-V"
+                    + re.escape(version) + r"\.([0-9]{1,8})-x86_64-Release\.AppImage",
+                    name, flags=re.IGNORECASE) if isinstance(name, str) else None
+                digest, size = asset.get("digest"), asset.get("size")
+                download = f"https://github.com/{repo}/releases/download/{tag}/{name}"
+                if (not match or not isinstance(digest, str)
+                        or not digest.startswith("sha256:") or not HEX.fullmatch(digest[7:])
+                        or type(size) is not int or not 10_000_000 <= size <= MAX_BYTES
+                        or asset.get("browser_download_url") != download):
+                    continue
+                distro = (match.group(1) or "").lower()
+                rank = (int(match.group(2)), {"ubuntu2404": 3, "": 2,
+                                               "ubuntu2204": 1, "ubuntu2004": 0}[distro])
+                candidates.append((rank, digest[7:], download, size))
+            if not candidates:
+                continue
+            best = max(item[0] for item in candidates)
+            selected = set(item for item in candidates if item[0] == best)
+            if len(selected) != 1:
+                continue
+            _, digest, download, size = selected.pop()
+            releases.append({
+                "engine": engine, "version": version,
+                "bundle_sha256": digest, "bundle_url": download,
+                "binary_sha256": digest, "architecture": "linux/amd64",
+                "notes": str(release.get("name", ""))[:160],
+                "prerelease": bool(release.get("prerelease")) or "-" in version,
+                "asset_size": size,
+            })
     if time.time() < GITHUB_RETRY_AT:
         identities = {(row["engine"], row["version"]) for row in releases}
         releases.extend(row for row in _reviewed_rate_limit_fallback()

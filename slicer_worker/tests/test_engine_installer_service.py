@@ -615,6 +615,24 @@ class PrereleaseDiscoveryRegressionTests(unittest.TestCase):
             found = {r["version"]:r["prerelease"] for r in installer.release_catalogue() if r["engine"]=="bambustudio"}
         self.assertEqual(found,{stable:False,beta:True})
 
+    def test_creality_latest_build_and_beta_are_deterministic(self):
+        def asset(version, build, url_version=None):
+            name = f"CrealityPrint-V{version}.{build}-x86_64-Release.AppImage"
+            return {"name":name,"size":220000000,"digest":"sha256:"+str(build)[-1]*64,
+                    "browser_download_url":f"https://github.com/CrealityOfficial/CrealityPrint/releases/download/v{url_version or version}/{name}"}
+        releases = [
+            {"tag_name":"v8.0.0","draft":False,"prerelease":False,"assets":[
+                asset("8.0.0",7721),asset("8.0.0",7764),asset("8.0.0",7738),asset("8.0.0",9999,"9.0.0"),asset("9.0.0",9999)]},
+            {"tag_name":"v7.3.4","draft":False,"prerelease":True,"assets":[asset("7.3.4",6469)]},
+        ]
+        with patch.object(installer, "RELEASE_CACHE", {"time":0,"items":[]}), \
+             patch.object(installer.platform,"machine",return_value="x86_64"), \
+             patch.object(installer,"SUPPORTED",{"crealityprint":"CrealityOfficial/CrealityPrint"}), \
+             patch.object(installer,"_request",side_effect=lambda _:io.BytesIO(json.dumps(releases).encode())):
+            rows=installer.release_catalogue()
+        self.assertEqual([(r["version"],r["prerelease"]) for r in rows],[("8.0.0",False),("7.3.4",True)])
+        self.assertTrue(rows[0]["bundle_url"].endswith("7764-x86_64-Release.AppImage"))
+
     def test_force_refresh_is_bounded_and_respects_backoff(self):
         with patch.object(installer,"RELEASE_CACHE",{"time":99,"items":[]}), \
              patch.object(installer,"CATALOGUE_REFRESHING",False), \
