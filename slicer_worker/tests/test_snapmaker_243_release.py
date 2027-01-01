@@ -65,3 +65,19 @@ class Snapmaker243ReleaseTests(TestCase):
         self.assertFalse(rows['2.4.2']['prerelease'])
         self.assertTrue(rows['2.5.0-beta']['prerelease'])
         self.assertEqual(rows['2.5.0-beta']['bundle_sha256'], installer.SNAPMAKER_BETA_SHA256)
+
+    def test_beta_job_version_is_accepted_and_path_like_version_rejected(self):
+        import base64
+        import uuid
+        from slicer_worker.service import _decode_payload
+        from slicer_worker.runner import WorkerError
+        payload = {
+            "engine": "snapmakerorca", "engine_version": "2.5.0-beta",
+            "job_id": str(uuid.uuid4()), "model": base64.b64encode(b"stl").decode(),
+            "printer_profile": base64.b64encode(b'{"type":"machine"}').decode(),
+            "filament_profile": base64.b64encode(b'{"type":"filament"}').decode(),
+            "process_profile": base64.b64encode(b'{"type":"process"}').decode(),
+        }
+        self.assertEqual(_decode_payload(payload)["model"], b"stl")
+        with self.assertRaises(WorkerError):
+            _decode_payload({**payload, "engine_version": "2.5.0-../../beta"})
