@@ -1,0 +1,105 @@
+name: Prusa 3.0 exact-source relocatable build candidate (not admitted)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/prusa-3-relocatable-build.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install official build tools
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends flatpak flatpak-builder dbus-x11
+      - name: Verify exact upstream source and publisher build recipe
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch version_3.0.0-beta1 https://github.com/prusa3d/PrusaSlicer.git "$RUNNER_TEMP/prusa-source"
+          test "$(git -C "$RUNNER_TEMP/prusa-source" rev-parse HEAD)" = e45e1e9d08781ef3aac1bfaed6af4be1e14b23fb
+          git init "$RUNNER_TEMP/prusa-recipe"
+          git -C "$RUNNER_TEMP/prusa-recipe" remote add origin https://github.com/flathub/com.prusa3d.PrusaSlicer.git
+          git -C "$RUNNER_TEMP/prusa-recipe" fetch --depth 1 origin 5bc156ff320708c09ec622edd8c48527050b9aa6
+          git -C "$RUNNER_TEMP/prusa-recipe" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/prusa-recipe" rev-parse HEAD)" = 5bc156ff320708c09ec622edd8c48527050b9aa6
+          cd "$RUNNER_TEMP/prusa-recipe"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("com.prusa3d.PrusaSlicer.yml")
+          source=p.read_text()
+          assert source.count("tag: version_3.0.0-beta1")==2
+          assert source.count("-DSLIC3R_FHS=ON")==1
+          source=source.replace("tag: version_3.0.0-beta1","commit: e45e1e9d08781ef3aac1bfaed6af4be1e14b23fb")
+          source=source.replace("-DSLIC3R_FHS=ON","-DSLIC3R_FHS=OFF")
+          source=source.replace("/app/share/PrusaSlicer/localization","/app/resources/localization")
+          # Candidate is headless, offline; no crash-reporting endpoint.
+          source="\n".join(line for line in source.splitlines() if "-DSLIC3R_SENTRY_DSN=" not in line)+"\n"
+          p.write_text(source)
+          PY
+          git diff --check
+          git diff > "$RUNNER_TEMP/prusa-recipe.patch"
+      - name: Install signed build SDK and exact qualified runtime
+        run: |
+          set -euo pipefail
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive -y flathub org.gnome.Sdk/x86_64/51 org.gnome.Platform/x86_64/51
+          flatpak update --user --noninteractive -y --commit=18d6cb3c63a9e3578f1ae8607f67c8889bce00df7d7b57b60b282a9947a3bc1a org.gnome.Platform/x86_64/51
+          test "$(flatpak info --user --show-commit org.gnome.Platform/x86_64/51)" = 18d6cb3c63a9e3578f1ae8607f67c8889bce00df7d7b57b60b282a9947a3bc1a
+          flatpak info --user org.gnome.Platform/x86_64/51 > "$RUNNER_TEMP/prusa-build-provenance.txt"
+          flatpak info --user org.gnome.Sdk/x86_64/51 >> "$RUNNER_TEMP/prusa-build-provenance.txt"
+          printf '%s\n' 'Source e45e1e9d08781ef3aac1bfaed6af4be1e14b23fb' 'Recipe 5bc156ff320708c09ec622edd8c48527050b9aa6 (modified FHS OFF, pinned source, no sentry DSN)' >> "$RUNNER_TEMP/prusa-build-provenance.txt"
+      - name: Build candidate from pinned publisher recipe
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/prusa-recipe"
+          flatpak-builder --user --force-clean --disable-rofiles-fuse --jobs=4 "$RUNNER_TEMP/prusa-built" com.prusa3d.PrusaSlicer.yml
+      - name: Stage exact source build and signed runtime for isolated worker
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/relocatable" "$RUNNER_TEMP/relocatable-work"
+          cp -a "$RUNNER_TEMP/prusa-built/files" "$RUNNER_TEMP/relocatable/app"
+          cp -a "$(flatpak info --user --show-location org.gnome.Platform/x86_64/51)/files" "$RUNNER_TEMP/relocatable/runtime"
+          test -d "$RUNNER_TEMP/relocatable/app/resources/presets"
+          test -x "$RUNNER_TEMP/relocatable/app/bin/slic3r-app-launcher"
+          # Direct dynamic loader is placed alongside the binary, ensuring
+          # boost program_location's ../resources lookup remains relocatable.
+          loader="$(find "$RUNNER_TEMP/relocatable/runtime" -type f -name ld-linux-x86-64.so.2 | sort | head -n1)"
+          test -n "$loader"
+          install -m0755 "$loader" "$RUNNER_TEMP/relocatable/app/bin/ld-linux-x86-64.so.2"
+          chmod -R a+rX "$RUNNER_TEMP/relocatable"
+          sudo chown 10001:10001 "$RUNNER_TEMP/relocatable-work"
+          sha256sum "$RUNNER_TEMP/relocatable/app/bin/slic3r-app-launcher" "$RUNNER_TEMP/relocatable/app/bin/ld-linux-x86-64.so.2" >> "$RUNNER_TEMP/prusa-build-provenance.txt"
+      - name: Exercise real relocated source build in existing restricted worker with no /app mount
+        run: |
+          set -euo pipefail
+          docker build --file slicer_worker/Dockerfile.generic --tag prusa3-relocatable-ci .
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 4g \
+            --user 10001:10001 --env PYTHONPATH=/opt/makervault-slicer \
+            --env PRUSA3_RELOCATABLE_BUILD=1 --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$RUNNER_TEMP/relocatable:/candidate:ro" \
+            --volume "$RUNNER_TEMP/relocatable-work:/work:rw" \
+            --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
+            --entrypoint python3 prusa3-relocatable-ci /tmp/scripts/prusa_3_beta_candidate.py
+      - name: Retain review-only candidate artifact (no release or admission)
+        run: |
+          tar -C "$RUNNER_TEMP/relocatable" -czf "$RUNNER_TEMP/prusa3-relocatable-candidate.tar.gz" app runtime
+          sha256sum "$RUNNER_TEMP/prusa3-relocatable-candidate.tar.gz" >> "$RUNNER_TEMP/prusa-build-provenance.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prusa3-unsigned-relocatable-source-review
+          path: |
+            ${{ runner.temp }}/prusa-recipe.patch
+            ${{ runner.temp }}/prusa-build-provenance.txt
+            ${{ runner.temp }}/prusa3-relocatable-candidate.tar.gz
+            ${{ runner.temp }}/relocatable-work/*.json
+            ${{ runner.temp }}/relocatable-work/*.gcode
+          if-no-files-found: ignore
+          retention-days: 7

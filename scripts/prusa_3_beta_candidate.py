@@ -22,6 +22,11 @@ def run(*args):
                      if p.is_file() and not p.is_symlink())
     assert loaders
     loader = loaders[0]
+    if os.environ.get("PRUSA3_RELOCATABLE_BUILD") == "1":
+        copied = APP / "bin/ld-linux-x86-64.so.2"
+        assert copied.is_file() and not copied.is_symlink()
+        assert hashlib.sha256(copied.read_bytes()).digest() == hashlib.sha256(loader.read_bytes()).digest()
+        loader = copied
     paths = [RUNTIME / "lib", RUNTIME / "lib/x86_64-linux-gnu",
              RUNTIME / "lib64", APP / "lib", APP / "lib64"]
     cmd = [str(loader), "--library-path", ":".join(map(str, paths)), str(BINARY),
@@ -30,9 +35,15 @@ def run(*args):
         # Candidate only: path mapping is not a security boundary; the
         # container remains networkless, read-only and cap-drop ALL.
         cmd = ['/usr/bin/proot', '-b', '/candidate/app:/app', *cmd]
-    result = subprocess.run(cmd, cwd=WORK, env={"HOME": "/work", "TMPDIR": "/tmp",
+    env={"HOME": "/work", "TMPDIR": "/tmp",
         "XDG_RUNTIME_DIR":str(WORK / ".runtime"), "LANG":"C.UTF-8", "LC_ALL":"C.UTF-8",
-        "PATH":"/usr/bin:/bin"}, capture_output=True, text=True, timeout=180)
+        "PATH":"/usr/bin:/bin"}
+    if os.environ.get("PRUSA3_DIAGNOSTIC_PROOT") == "1":
+        scratch = WORK / ".proot"
+        scratch.mkdir(mode=0o700, exist_ok=True)
+        env["PROOT_TMP_DIR"] = str(scratch)
+        env["TMPDIR"] = str(scratch)
+    result = subprocess.run(cmd, cwd=WORK, env=env, capture_output=True, text=True, timeout=180)
     print("CLI", args, "exit", result.returncode, result.stdout[-1200:], result.stderr[-3000:], flush=True)
     result.check_returncode()
     return result.stdout + result.stderr
