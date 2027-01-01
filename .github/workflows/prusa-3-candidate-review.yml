@@ -86,9 +86,68 @@ jobs:
           print("Absolute or escaping links:",len(links),links[:30])
           print("Verified candidate identity; no installer admission or release.")
           PY
+      - name: Build compact root-contained candidate and safely extract for review
+        run: |
+          set -euo pipefail
+          python3 -m unittest slicer_worker.tests.test_prusa3_candidate_repackage -v
+          python3 - <<'PY' | tee "$RUNNER_TEMP/prusa-compact-review.txt"
+          import json,os,tarfile,zipfile
+          from dataclasses import asdict,replace
+          from pathlib import Path
+          from slicer_worker.prusa3_candidate_identity import CandidateReceipt,sha256_file
+          from slicer_worker.prusa3_candidate_repackage import repack
+          root=Path(os.environ["RUNNER_TEMP"])
+          original=root/"prusa3-relocatable-candidate.tar.gz"
+          with zipfile.ZipFile(root/"prusa-review.zip") as z:
+              receipt=CandidateReceipt.parse(json.loads(z.read("prusa3-candidate-receipt.json")))
+              for name in ("prusa-build-provenance.txt","prusa-recipe.patch","prusa-upstream-ctest.xml"):
+                  assert z.getinfo(name).file_size < 20*1024*1024
+                  (root/name).write_bytes(z.read(name))
+          expected="313959c9bffd1dadecd67b7377f0b2da460779f64f03546de3356d081d66750d"
+          assert sha256_file(original) == (expected,receipt.archive_size)
+          assert receipt.archive_sha256 == expected
+          compact=root/"prusa3-compact-candidate.tar.gz"
+          report=repack(original,compact)
+          digest,size=sha256_file(compact)
+          assert size < receipt.archive_size
+          candidate=replace(receipt,archive_sha256=digest,archive_size=size)
+          stage=root/"compact-stage"
+          stage.mkdir()
+          with tarfile.open(compact) as package:
+              package.extractall(stage,filter="data")
+          candidate.verify_extracted_runtime(stage)
+          print("Normalized exact-source review receipt:",json.dumps(asdict(candidate),sort_keys=True))
+          print("Repack report:",json.dumps(report,sort_keys=True))
+          (root/"prusa3-compact-receipt.json").write_text(json.dumps(asdict(candidate),indent=2)+"\n")
+          (root/"prusa3-compact-packaging-report.json").write_text(json.dumps(report,indent=2)+"\n")
+          PY
+          mkdir "$RUNNER_TEMP/compact-work"
+          sudo chown 10001:10001 "$RUNNER_TEMP/compact-work"
+      - name: Qualify compact candidate through unchanged restricted worker
+        run: |
+          set -euo pipefail
+          docker build --file slicer_worker/Dockerfile.generic --tag prusa3-compact-ci .
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 4g \
+            --user 10001:10001 --env PYTHONPATH=/opt/makervault-slicer \
+            --env PRUSA3_RELOCATABLE_BUILD=1 --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$RUNNER_TEMP/compact-stage:/candidate:ro" \
+            --volume "$RUNNER_TEMP/compact-work:/work:rw" \
+            --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
+            --entrypoint python3 prusa3-compact-ci /tmp/scripts/prusa_3_beta_candidate.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: prusa3-independent-review
-          path: ${{ runner.temp }}/prusa-independent-review.txt
+          name: prusa3-compact-review-only
+          path: |
+            ${{ runner.temp }}/prusa-independent-review.txt
+            ${{ runner.temp }}/prusa-compact-review.txt
+            ${{ runner.temp }}/prusa3-compact-candidate.tar.gz
+            ${{ runner.temp }}/prusa3-compact-receipt.json
+            ${{ runner.temp }}/prusa3-compact-packaging-report.json
+            ${{ runner.temp }}/prusa-build-provenance.txt
+            ${{ runner.temp }}/prusa-recipe.patch
+            ${{ runner.temp }}/prusa-upstream-ctest.xml
+            ${{ runner.temp }}/compact-work/*.json
+            ${{ runner.temp }}/compact-work/*.gcode
           retention-days: 7
