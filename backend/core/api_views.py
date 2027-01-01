@@ -4319,6 +4319,9 @@ def _serialise_printing_integration(item):
                              ("username", "issuer_url", "client_id", "scopes", "audience")},
             "auth_secret_configured": bool(item.auth_secret),
             "auth_configured": auth_configured(item),
+            "auth_status": ("None configured" if item.auth_method == "none" else
+                            "Inventory access verified" if item.status == "connected" else
+                            "Not verified" if auth_configured(item) else "Credential required"),
         }
     elif item.provider == "simplyprint":
         extra = {

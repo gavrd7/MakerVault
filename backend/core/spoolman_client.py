@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import ipaddress
 import json
 import re
@@ -179,8 +180,13 @@ class SpoolmanClient:
         self.root = self.base if self.base.endswith("/api/v1") else self.base + "/api/v1"
         self.options = options or {}
         self.secret = decrypt_secret(encrypted_secret) if method != "none" else ""
-        identity = json.dumps([cache_identity, self.base, method, self.options, encrypted_secret], sort_keys=True)
-        self.key = "spoolman-auth:" + hashlib.sha256(identity.encode()).hexdigest()
+        # A fresh Fernet ciphertext for the same credential must not reset login
+        # backoff. Key the cache by a domain-separated, keyed digest instead.
+        identity = json.dumps([cache_identity, self.base, method, self.options, self.secret], sort_keys=True)
+        self.key = "spoolman-auth:" + hmac.new(
+            ("makervault-spoolman-cache-v1:" + settings.SECRET_KEY).encode(),
+            identity.encode(), hashlib.sha256,
+        ).hexdigest()
 
     @classmethod
     def from_setting(cls, item):
@@ -295,4 +301,15 @@ class SpoolmanClient:
         info = _json(response, dict)
         # Only retain the documented version field; arbitrary response bodies may contain secrets.
         version = info.get("version")
-        return {"endpoint_url": self.base, "info": {"version": version} if isinstance(version, str) and re.fullmatch(r"[A-Za-z0-9.+_-]{1,80}", version) else {}}
+        result = {"version": version} if isinstance(version, str) and re.fullmatch(r"[A-Za-z0-9.+_-]{1,80}", version) else {}
+        if self.method == "password":
+            # NG's native /auth/me confirms that the session really identifies
+            # the configured built-in user and reports its current role.
+            principal = self.request("GET", "/auth/me")
+            if principal.status_code != 200:
+                raise SpoolmanError("Could not verify the native Spoolman account session.")
+            account = _json(principal, dict)
+            if account.get("built_in") is not True or account.get("username") != self.options["username"] or account.get("role") not in {"admin", "readonly"}:
+                raise SpoolmanError("Spoolman did not confirm the configured native account session.")
+            result["role"] = account["role"]
+        return {"endpoint_url": self.base, "info": result}

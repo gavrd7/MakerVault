@@ -570,6 +570,7 @@ export default function SettingsPage({ appearance, config, onBackupStarted, onOp
                 </div>
                 <small>{item.clear_auth_secret ? "Credential will be cleared when you save." : "Saved credentials are encrypted and never returned. Use HTTPS for remote services."}</small>
               </>}
+              {item.auth_status && <small>Authentication: {item.auth_status}{item.config?.server_info?.role === "readonly" ? " (read-only account; import only)" : item.config?.server_info?.role === "admin" ? " (administrator account)" : ""}</small>}
               {item.config?.server_info?.version && <small>Server version: {item.config.server_info.version}</small>}
               <small>Save changes before testing the connection or synchronising.</small>
               <label><span>Sync direction</span><select value={item.sync_direction} onChange={e => updateIntegrationLocal(item.provider, "sync_direction", e.target.value)}><option value="import">External → MakerVault</option><option value="export">MakerVault → external</option><option value="bidirectional">Bidirectional</option></select></label>

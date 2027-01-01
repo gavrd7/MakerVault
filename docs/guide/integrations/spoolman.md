@@ -124,8 +124,3 @@ Check Spoolman's availability, its URL/port and network access from the MakerVau
 | TLS validation failure | Certificate name, validity and trust chain as seen from the MakerVault container. |
 
 Check the connection status, detected server version (when available) and last integration error before changing mappings or repeating imports. Do not share credentials or unredacted configuration exports when reporting a problem.
-
-<figure markdown>
-  ![Example 3D Printing integration settings showing Spoolman, SimplyPrint, Creality CFS and planned multi-material adapters.](../assets/screenshots/printing-integrations.png)
-  <figcaption>Example integration settings from an earlier release; authentication fields appear in the updated Spoolman card.</figcaption>
-</figure>

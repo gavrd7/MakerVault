@@ -3,7 +3,9 @@ from unittest.mock import Mock, patch
 import requests
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+from django.test import SimpleTestCase, TestCase, TransactionTestCase, override_settings
 
 from core.models import ExternalSpoolLink, FilamentProduct, PrintingIntegrationSetting, Spool
 from core.spoolman_client import SpoolmanClient, SpoolmanError, encrypt_secret, validate_url
@@ -75,7 +77,20 @@ class SpoolmanClientTests(SimpleTestCase):
             with self.assertRaises(SpoolmanError) as error:
                 client.request("GET", "/spool")
             self.assertNotIn(SECRET, str(error.exception))
+        # Re-saving an identical password creates new ciphertext but must
+        # not circumvent the shared credential failure backoff.
+        with self.assertRaisesRegex(SpoolmanError, "Recent authentication failed"):
+            self.client_for("password", {"username": "worker"}).request("GET", "/spool")
         self.assertEqual(post.call_count, 1)
+
+    @patch("core.spoolman_client.requests.get")
+    @patch("core.spoolman_client.requests.post")
+    def test_probe_requires_native_account_identity_and_reports_readonly(self, post, get):
+        post.return_value = response(200, {"access_token": "account-token", "token_type": "bearer"})
+        get.side_effect = [response(200, []), response(200, {"version": "2026.12.1"}),
+                           response(200, {"built_in": True, "username": "worker", "role": "readonly"})]
+        result = self.client_for("password", {"username": "worker"}).probe()
+        self.assertEqual(result["info"]["role"], "readonly")
 
     @patch("core.spoolman_client.requests.patch")
     def test_readonly_write_rejected_without_retry(self, request):
@@ -214,16 +229,13 @@ class SpoolmanAuthSettingsTests(TestCase):
         self.assertFalse(PrintingIntegrationSetting.objects.filter(owner=user, provider="spoolman").exists())
 
 
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
-from django.test import TransactionTestCase
-
 
 class SpoolmanAuthMigrationTests(TransactionTestCase):
     def test_existing_connection_survives_upgrade_and_rollback(self):
         old = [("core", "0102_appearance_mode")]
         new = [("core", "0103_spoolman_authentication")]
         executor = MigrationExecutor(connection)
+        targets = executor.loader.graph.leaf_nodes()
         executor.migrate(old)
         try:
             apps = executor.loader.project_state(old).apps
@@ -250,4 +262,4 @@ class SpoolmanAuthMigrationTests(TransactionTestCase):
             Setting = executor.loader.project_state(old).apps.get_model("core", "PrintingIntegrationSetting")
             self.assertEqual(Setting.objects.get(pk=row.pk).config, row.config)
         finally:
-            MigrationExecutor(connection).migrate(new)
+            MigrationExecutor(connection).migrate(targets)
