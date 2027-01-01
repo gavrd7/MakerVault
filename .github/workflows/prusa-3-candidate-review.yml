@@ -1,0 +1,94 @@
+name: Prusa 3 candidate independent archive review (not admitted)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/prusa-3-candidate-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Obtain exact successful build artifact and verify GitHub archive identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = gavrd7/MakerVault
+          gh api repos/gavrd7/MakerVault/actions/runs/53142872520 --jq '.head_sha + " " + .conclusion' | grep -Fx 'ba2ecc197aa43ac185916c5261e38644359bda42 success'
+          gh api repos/gavrd7/MakerVault/actions/artifacts/18408932138 --jq '.digest + " " + (.expired|tostring)' | grep -Fx 'sha256:e11359ae90c4ae9d2f74635aae7ebef80c295d97e05c629b3c9acd2275e1afcb false'
+          curl --fail --silent --show-error --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H 'Accept: application/vnd.github+json' \
+            https://api.github.com/repos/gavrd7/MakerVault/actions/artifacts/18408932138/zip \
+            -o "$RUNNER_TEMP/prusa-review.zip"
+          echo "e11359ae90c4ae9d2f74635aae7ebef80c295d97e05c629b3c9acd2275e1afcb  $RUNNER_TEMP/prusa-review.zip" | sha256sum -c
+      - name: Rehash candidate independently and inventory archive without executing it
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | tee "$RUNNER_TEMP/prusa-independent-review.txt"
+          import collections, hashlib, json, os, posixpath, shutil, tarfile, zipfile
+          from pathlib import Path, PurePosixPath
+          from xml.etree import ElementTree as ET
+          from slicer_worker.prusa3_candidate_identity import CandidateReceipt, sha256_file
+          temp = Path(os.environ["RUNNER_TEMP"])
+          archive = temp / "prusa3-relocatable-candidate.tar.gz"
+          with zipfile.ZipFile(temp / "prusa-review.zip") as z:
+              names = z.namelist()
+              assert len(names) == len(set(names))
+              receipt = CandidateReceipt.parse(json.loads(z.read("prusa3-candidate-receipt.json")))
+              xml = ET.fromstring(z.read("prusa-upstream-ctest.xml"))
+              assert xml.tag == "testsuite" and int(xml.attrib["tests"]) == 18 and int(xml.attrib["failures"]) == 0
+              assert int(xml.attrib.get("errors","0")) == 0 and int(xml.attrib.get("skipped","0")) == 0
+              assert hashlib.sha256(z.read("prusa-recipe.patch")).hexdigest() == receipt.recipe_patch_sha256
+              assert z.getinfo(archive.name).file_size == receipt.archive_size
+              with z.open(archive.name) as src, archive.open("wb") as dst:
+                  shutil.copyfileobj(src, dst, length=1024*1024)
+          assert receipt.sdk_commit == "a85a0c893626c65b93e03268a8e869fc179315687d179f8d6807660f1cadc23f"
+          assert sha256_file(archive) == (receipt.archive_sha256, receipt.archive_size)
+          print("Exact rehashed receipt:",json.dumps(receipt.__dict__, sort_keys=True),flush=True)
+          wanted = {"app/bin/slic3r-app-launcher": receipt.binary_sha256,
+                    "app/bin/ld-linux-x86-64.so.2": receipt.loader_sha256}
+          seen=set()
+          sizes=collections.Counter()
+          counts=collections.Counter()
+          links=[]
+          with tarfile.open(archive,"r|gz") as tar:
+              for member in tar:
+                  path=PurePosixPath(member.name)
+                  assert path.parts and not path.is_absolute() and ".." not in path.parts and path.parts[0] in {"app","runtime"}
+                  counts["members"]+=1
+                  if member.isfile():
+                      sizes["/".join(path.parts[:3])]+=member.size
+                      counts["regular"]+=1
+                  if member.issym() or member.islnk():
+                      counts["symlinks" if member.issym() else "hardlinks"]+=1
+                      target=member.linkname
+                      normalized=posixpath.normpath(posixpath.join(str(path.parent),target) if member.issym() else target)
+                      if target.startswith("/") or normalized == ".." or normalized.startswith("../"):
+                          links.append((member.name,target))
+                  if member.name in wanted:
+                      assert member.isfile() and member.name not in seen
+                      h=hashlib.sha256()
+                      with tar.extractfile(member) as f:
+                          for data in iter(lambda:f.read(1024*1024),b""): h.update(data)
+                      assert h.hexdigest()==wanted[member.name]
+                      seen.add(member.name)
+          assert seen == wanted.keys()
+          print("Member counts:", json.dumps(counts,sort_keys=True))
+          print("Largest archive directories (uncompressed bytes):",sizes.most_common(20))
+          print("Absolute or escaping links:",len(links),links[:30])
+          print("Verified candidate identity; no installer admission or release.")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prusa3-independent-review
+          path: ${{ runner.temp }}/prusa-independent-review.txt
+          retention-days: 7
