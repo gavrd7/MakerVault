@@ -105,6 +105,18 @@ jobs:
                       binary.parent / "bin/CrealityPrint": "3676f37102798ccce0e3799909691dea8961f91b7db95e41271a2fdbe1810b1d"}
           for path, digest in expected.items():
               assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
+          from slicer_worker.creality_installed_profiles import read_installed_creality_catalogue
+          header = {"engine":"crealityprint","version":"8.0.0"}
+          vendors = read_installed_creality_catalogue(installer.STORE, {**header,"action":"vendors"})
+          assert "Creality" in vendors["vendors"]
+          import base64
+          reply = read_installed_creality_catalogue(installer.STORE,{**header,"action":"manifest","vendor":"Creality"})
+          index = json.loads(base64.b64decode(reply["base64"]))
+          for kind, key in (("printer","machine_list"),("filament","filament_list"),("process","process_list")):
+              row = next(r for r in index[key] if "K2" in r["name"])
+              result = read_installed_creality_catalogue(installer.STORE,{**header,"action":"preset","vendor":"Creality","kind":kind,"name":row["name"],"sub_path":row["sub_path"]})
+              assert json.loads(base64.b64decode(result["base64"]))
+          print("PASS: exact installed bundle profile catalogue and native preset retrieval")
           print("PASS: exact candidate installed and activated under restricted UID 10002")
           '
           docker run --rm --network none --read-only --cap-drop ALL \

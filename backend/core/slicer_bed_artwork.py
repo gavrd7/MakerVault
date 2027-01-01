@@ -129,6 +129,9 @@ def official_asset_source(profile, kind="texture"):
         return None
     if profile.engine == "anycubicslicernext":
         return _installed_anycubic_source(profile, kind)
+    if profile.engine == "crealityprint" and profile.engine_version == "8.0.0":
+        # No remote tagged artwork may be attached to installed-bundle provenance.
+        return None
     provider = SOURCES.get(profile.engine)
     if provider is None:
         return None

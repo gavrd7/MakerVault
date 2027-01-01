@@ -131,15 +131,12 @@ def resolve_official_release(engine, version):
     """Resolve only an exact approved engine/version pair, never a fallback."""
     if not isinstance(engine, str) or not isinstance(version, str):
         raise OfficialProfileError("Select an exact slicer engine and release.")
-    # The published Linux 8.0.0.7764 AppImage has a different bundled
-    # Creality profile index from the v8.0.0 source tag. Do not describe
-    # that known mismatch as the exact installed version's catalogue.
-    # A verified installed-profile provider can lift this block later.
+    # The tagged source is not the Linux package. Only the authenticated
+    # installed provider may resolve this version; never substitute the tag.
     if engine == "crealityprint" and version == "8.0.0":
-        raise OfficialProfileError(
-            "Creality Print 8.0.0 source profiles do not match the verified Linux build. "
-            "Use a compatible locally imported native preset or select an older "
-            "supported catalogue until the bundled profile source is verified.")
+        from .slicer_creality_installed_profiles import installed_vendors, REF
+        installed_vendors()
+        return CatalogueRelease(engine, version, "CrealityOfficial/CrealityPrint", REF)
     source_ref = _RELEASES.get(engine, {}).get(version)
     if source_ref is None and engine in _DYNAMIC:
         source_ref = _discover_release(engine, version)

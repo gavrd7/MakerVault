@@ -1121,6 +1121,9 @@ def _install(op_id, release):
             raise ValueError("Bambu native runtime differs from the reviewed exact release.")
         if not HEX.fullmatch(binary_hash):
             raise ValueError("Engine runtime digest unavailable.")
+        if engine == "crealityprint" and version == "8.0.0":
+            from .creality_installed_profiles import publish_profile_receipt
+            publish_profile_receipt(stage, release)
         (stage / IDENTITY).write_text(json.dumps({
             "engine": engine, "version": version,
             "binary": str(target / "squashfs-root" / "AppRun"),
@@ -1894,7 +1897,11 @@ class Handler(BaseHTTPRequestHandler):
                 data = json.loads(self.rfile.read(length))
                 from .anycubic_profile_service import read_installed_anycubic_catalogue
                 from .anycubic_profile_bundle import AnycubicBundleError
-                result = read_installed_anycubic_catalogue(STORE, data)
+                if isinstance(data, dict) and data.get("engine") == "crealityprint":
+                    from .creality_installed_profiles import read_installed_creality_catalogue
+                    result = read_installed_creality_catalogue(STORE, data)
+                else:
+                    result = read_installed_anycubic_catalogue(STORE, data)
                 encoded = json.dumps(result, separators=(",", ":")).encode()
                 if len(encoded) > 6 * 1024 * 1024:
                     raise ValueError("Native catalogue response exceeds its size limit.")
