@@ -43,6 +43,11 @@ def run(*args):
         scratch.mkdir(mode=0o700, exist_ok=True)
         env["PROOT_TMP_DIR"] = str(scratch)
         env["TMPDIR"] = str(scratch)
+        if args == ("--version",):
+            for checked in (Path("/tmp"), scratch):
+                print("PRoot scratch", checked, "noexec", bool(os.statvfs(checked).f_flag & os.ST_NOEXEC), flush=True)
+            sanity = subprocess.run(["/usr/bin/proot", "-b", "/candidate/app:/app", "/usr/bin/true"], cwd=WORK, env=env, capture_output=True, text=True, timeout=30)
+            print("PRoot ordinary true", sanity.returncode, sanity.stderr[-1000:], flush=True)
     result = subprocess.run(cmd, cwd=WORK, env=env, capture_output=True, text=True, timeout=180)
     print("CLI", args, "exit", result.returncode, result.stdout[-1200:], result.stderr[-3000:], flush=True)
     result.check_returncode()
