@@ -50,7 +50,7 @@ jobs:
           assert source.count("/app/cmake/bin/cmake --build .")==3
           assert source.count("ctest --verbose -j")==1
           source=source.replace("/app/cmake/bin/cmake --build .","/app/cmake/bin/cmake --build . --parallel 4")
-          source=source.replace("ctest --verbose -j","ctest --verbose -j4 && echo MAKERVAULT_UPSTREAM_CTEST_PASSED")
+          source=source.replace("ctest --verbose -j","ctest --verbose -j4 --output-junit /app/makervault-upstream-ctest.xml")
           source=source.replace("/app/share/PrusaSlicer/localization","/app/resources/localization")
           # Candidate is headless, offline; no crash-reporting endpoint.
           source="\n".join(line for line in source.splitlines() if "-DSLIC3R_SENTRY_DSN=" not in line)+"\n"
@@ -92,9 +92,28 @@ jobs:
           status=0
           flatpak-builder --user --force-clean --disable-rofiles-fuse --jobs=4 "$RUNNER_TEMP/prusa-built" com.prusa3d.PrusaSlicer.yml >"$log" 2>&1 || status=$?
           tail -n 140 "$log"
+          echo "flatpak-builder exit status: $status"
           test "$status" -eq 0
-          grep -Fxq MAKERVAULT_UPSTREAM_CTEST_PASSED "$log"
-          grep -E "100% tests passed, 0 tests failed" "$log" | tee -a "$RUNNER_TEMP/prusa-build-provenance.txt"
+          # A machine-readable test receipt avoids relying on the formatting of
+          # nested Flatpak builder stdout. Every upstream suite must have run.
+          cp "$RUNNER_TEMP/prusa-built/files/makervault-upstream-ctest.xml" "$RUNNER_TEMP/prusa-upstream-ctest.xml"
+          python3 - <<'PY' | tee -a "$RUNNER_TEMP/prusa-build-provenance.txt"
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          root=ET.parse(Path(os.environ["RUNNER_TEMP"])/"prusa-upstream-ctest.xml").getroot()
+          assert root.tag == "testsuite"
+          assert int(root.attrib["tests"]) == 18
+          assert int(root.attrib["failures"]) == 0
+          assert int(root.attrib.get("errors","0")) == 0
+          assert int(root.attrib.get("disabled","0")) == 0
+          assert int(root.attrib.get("skipped","0")) == 0
+          cases=list(root.iter("testcase"))
+          assert len(cases) == 18 and len({case.attrib["name"] for case in cases}) == 18
+          assert all(not list(case.iter("failure")) and not list(case.iter("error")) and not list(case.iter("skipped")) for case in cases)
+          print("Upstream CTest: 18/18 suites passed, 0 unexpected failures")
+          PY
+          rm "$RUNNER_TEMP/prusa-built/files/makervault-upstream-ctest.xml"
       - name: Retain bounded source-build diagnostics
         if: always()
         run: |
@@ -104,6 +123,8 @@ jobs:
             {
               echo "=== Last matched build errors ==="
               grep -Ei 'fatal error|error:|FAILED|CMake Error|no space left|killed|failed to build|test.*failed' "$log" | tail -n 100 || true
+              echo "=== CTest summary ==="
+              grep -Ei "tests passed|tests failed|Test #[0-9]+:|flatpak-builder exit status" "$log" | tail -n 40 || true
               echo "=== Last 220 build lines ==="
               tail -n 220 "$log"
               echo "=== Disk and memory ==="
@@ -127,19 +148,7 @@ jobs:
           chmod -R a+rX "$RUNNER_TEMP/relocatable"
           sudo chown 10001:10001 "$RUNNER_TEMP/relocatable-work"
           sha256sum "$RUNNER_TEMP/relocatable/app/bin/slic3r-app-launcher" "$RUNNER_TEMP/relocatable/app/bin/ld-linux-x86-64.so.2" >> "$RUNNER_TEMP/prusa-build-provenance.txt"
-      - name: Exercise real relocated source build in existing restricted worker with no /app mount
-        run: |
-          set -euo pipefail
-          docker build --file slicer_worker/Dockerfile.generic --tag prusa3-relocatable-ci .
-          docker run --rm --network none --read-only --cap-drop ALL \
-            --security-opt no-new-privileges --pids-limit 256 --memory 4g \
-            --user 10001:10001 --env PYTHONPATH=/opt/makervault-slicer \
-            --env PRUSA3_RELOCATABLE_BUILD=1 --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
-            --volume "$RUNNER_TEMP/relocatable:/candidate:ro" \
-            --volume "$RUNNER_TEMP/relocatable-work:/work:rw" \
-            --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
-            --entrypoint python3 prusa3-relocatable-ci /tmp/scripts/prusa_3_beta_candidate.py
-      - name: Retain review-only candidate artifact (no release or admission)
+      - name: Prepare review-only candidate archive before worker qualification (no release or admission)
         run: |
           tar -C "$RUNNER_TEMP/relocatable" -czf "$RUNNER_TEMP/prusa3-relocatable-candidate.tar.gz" app runtime
           sha256sum "$RUNNER_TEMP/prusa3-relocatable-candidate.tar.gz" >> "$RUNNER_TEMP/prusa-build-provenance.txt"
@@ -159,12 +168,25 @@ jobs:
           receipt.verify_extracted_runtime(root/"relocatable")
           (root/"prusa3-candidate-receipt.json").write_text(json.dumps(asdict(receipt),indent=2)+"\n")
           PY
+      - name: Exercise real relocated source build in existing restricted worker with no /app mount
+        run: |
+          set -euo pipefail
+          docker build --file slicer_worker/Dockerfile.generic --tag prusa3-relocatable-ci .
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 4g \
+            --user 10001:10001 --env PYTHONPATH=/opt/makervault-slicer \
+            --env PRUSA3_RELOCATABLE_BUILD=1 --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$RUNNER_TEMP/relocatable:/candidate:ro" \
+            --volume "$RUNNER_TEMP/relocatable-work:/work:rw" \
+            --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
+            --entrypoint python3 prusa3-relocatable-ci /tmp/scripts/prusa_3_beta_candidate.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: prusa3-unsigned-relocatable-source-review
           path: |
             ${{ runner.temp }}/prusa-build-diagnostics.txt
+            ${{ runner.temp }}/prusa-upstream-ctest.xml
             ${{ runner.temp }}/prusa-recipe.patch
             ${{ runner.temp }}/prusa-build-provenance.txt
             ${{ runner.temp }}/prusa3-relocatable-candidate.tar.gz
