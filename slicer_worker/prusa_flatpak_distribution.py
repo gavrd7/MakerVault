@@ -13,7 +13,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from .prusa_flatpak_identity import APP_REF, APP_ID, COLLECTION
+from .prusa_flatpak_identity import APP_REF, APP_ID, COLLECTION, commit_release_version
 
 LOGGER = logging.getLogger(__name__)
 FLATHUB_REPO = "https://dl.flathub.org/repo/flathub.flatpakrepo"
@@ -33,10 +33,10 @@ def _field(source: str, key: str) -> str:
     return values[0]
 
 
-def parse_official_prusa_release(text: str) -> dict:
+def parse_official_prusa_release(text: str, *, historical: bool = False) -> dict:
     """Validate a signed remote-info result for the stable AMD64 ref."""
     ref = _field(text, "Ref")
-    version = _field(text, "Version")
+    version = commit_release_version(text, required=historical) or _field(text, "Version")
     commit = _field(text, "Commit")
     collection = _field(text, "Collection")
     if (ref != APP_REF or not VERSION.fullmatch(version)
@@ -171,7 +171,7 @@ def discover_official_prusa_versions(store: Path, *, max_versions: int = 8, on_r
             info = run_flatpak(store, [
                 "remote-info", "--commit=" + digest,
                 "flathub", APP_ID], timeout=60)
-            release = parse_official_prusa_release(info)
+            release = parse_official_prusa_release(info, historical=True)
         except ValueError:
             continue
         if (release["bundle_sha256"] != digest

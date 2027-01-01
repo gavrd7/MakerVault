@@ -16,6 +16,25 @@ COLLECTION = "org.flathub.Stable"
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\Z")
 COMMIT = re.compile(r"[0-9a-f]{64}\Z")
 FIELDS = frozenset({"Ref", "Version", "Origin", "Collection", "Commit"})
+SUBJECT_VERSION = re.compile(r"Release ([0-9]+\.[0-9]+\.[0-9]+) \([0-9a-f]{7,64}\)\Z")
+
+
+def commit_release_version(raw: str, *, required: bool = False) -> str | None:
+    """Extract version from the selected immutable OSTree commit subject.
+
+    AppStream Version describes the current ref and can be stale for a
+    historical commit. Only a recognised publisher release subject can
+    identify a historical version. Do not infer versions from arbitrary text.
+    """
+    subjects = [line.partition(":")[2].strip() for line in raw.splitlines()
+                if line.strip().startswith("Subject:")]
+    if len(subjects) == 1:
+        match = SUBJECT_VERSION.fullmatch(subjects[0])
+        if match:
+            return match[1]
+    if required or len(subjects) > 1:
+        raise ValueError("Official Prusa commit release subject is unavailable or ambiguous.")
+    return None
 
 
 class PrusaFlatpakIdentityError(ValueError):
@@ -52,4 +71,4 @@ def parse_official_prusa_info(raw: str) -> PrusaFlatpakIdentity:
             or VERSION.fullmatch(fields["Version"]) is None
             or COMMIT.fullmatch(fields["Commit"]) is None):
         raise PrusaFlatpakIdentityError("Unsupported upstream Prusa release identity.")
-    return PrusaFlatpakIdentity(fields["Version"], fields["Commit"])
+    return PrusaFlatpakIdentity(commit_release_version(raw) or fields["Version"], fields["Commit"])

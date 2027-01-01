@@ -56,3 +56,24 @@ binary to remain downloadable and does not assert hardware compatibility.
 Pending hosted results are not a pass. Retain the existing exact 2.9.7
 advanced feature qualification and do not promote new capabilities based on
 the source mapping or CLI probe alone.
+
+### Release discovery follow-up (1 January 2027)
+
+Prusa's official Linux channel is Flathub, not the Windows/macOS assets
+on GitHub. Earlier versions are offered only when the signed OSTree
+history can still resolve the exact commit and identify that commit's own
+release subject; the AppStream Version field can describe the current
+ref even for a historical commit. The signed origin, ref and commit checks,
+atomic installation and native test gate remain unchanged.
+
+PrusaSlicer 3.0.0-beta1 exists on the publisher's separate official
+Flathub beta channel, and upstream describes a redesigned profile system.
+The current MakerVault integration stages the 2.x `prusa-slicer` ELF
+and translates INI presets using the 2.x CLI; upstream beta reports
+identify `slic3r-app-launcher` instead. Merely allowing a prerelease
+tag would not establish compatibility. The separate signed discovery probe
+inspects the beta package without promoting it to the runtime catalogue.
+Beta must not replace stable or be admitted until the actual worker,
+profile resolver and native extrusion/placement gate pass. See
+https://github.com/prusa3d/PrusaSlicer/releases/tag/version_3.0.0-beta1
+and https://github.com/prusa3d/PrusaSlicer/issues/16547.
