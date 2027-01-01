@@ -595,8 +595,6 @@ def _reviewed_rate_limit_fallback():
             "architecture": "linux/amd64", "asset_size": size,
             "notes": "Reviewed release metadata (GitHub rate-limit fallback)",
         }
-        if engine == "bambustudio" and version == BAMBU_VERSION:
-            row["prerelease"] = True
         if reviewed:
             row["source"] = "makervault-reviewed-release"
         rows.append(row)
@@ -1193,6 +1191,11 @@ def _install(op_id, release):
             "binary": str(target / "squashfs-root" / "AppRun"),
             "binary_sha256": binary_hash,
         }, separators=(",", ":")), encoding="utf-8")
+        if release.get("prerelease") is True or re.search(r"-(?:alpha|beta|rc)(?:[.-]?[0-9]{1,4})?$", version):
+            (stage / "release-channel.json").write_text(json.dumps({
+                "engine": engine, "version": version,
+                "binary_sha256": binary_hash, "prerelease": True,
+            }, separators=(",", ":")), encoding="utf-8")
         write_qualification(stage, qualification_record(
             engine, version, binary_hash, cli_passed=True))
         # mkdtemp creates a 0700 staging root. The installer (UID 10002)
