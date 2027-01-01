@@ -23,39 +23,13 @@ def normalise_service_url(raw_url: str) -> str:
     return value
 
 
-def probe_spoolman(raw_url: str) -> dict:
-    base = normalise_service_url(raw_url)
-    if base.endswith("/api/v1"):
-        info_url = base + "/info"
-    else:
-        info_url = base + "/api/v1/info"
+def probe_spoolman(setting) -> dict:
+    from .spoolman_client import SpoolmanClient, SpoolmanError
 
     try:
-        response = requests.get(
-            info_url,
-            headers={"User-Agent": "MakerVault/0.6 (+Spoolman integration probe)"},
-            timeout=(3, 7),
-            allow_redirects=False,
-        )
-    except requests.RequestException as exc:
-        raise PrintingIntegrationError("MakerVault could not reach the Spoolman server.") from exc
-
-    if response.status_code != 200:
-        raise PrintingIntegrationError(
-            f"Spoolman probe returned HTTP {response.status_code}."
-        )
-    try:
-        payload = response.json()
-    except ValueError as exc:
-        raise PrintingIntegrationError("Spoolman returned an invalid response.") from exc
-
-    if not isinstance(payload, dict):
-        raise PrintingIntegrationError("Spoolman returned an unexpected response.")
-
-    return {
-        "endpoint_url": base,
-        "info": payload,
-    }
+        return SpoolmanClient.from_setting(setting).probe()
+    except SpoolmanError as exc:
+        raise PrintingIntegrationError(str(exc)) from None
 
 
 def simplyprint_api_root(raw_url: str, company_id) -> str:
