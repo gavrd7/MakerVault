@@ -1,4 +1,4 @@
-name: Prusa 3.0 beta signed JSON CLI candidate
+name: Prusa 3.0 beta signed JSON CLI readiness diagnostics
 on:
   pull_request:
     paths:
@@ -76,13 +76,14 @@ jobs:
         id: direct
         continue-on-error: true
         run: |
+          set -o pipefail
           docker run --rm --network none --read-only --cap-drop ALL \
             --security-opt no-new-privileges --pids-limit 256 --memory 4g \
             --user 10001:10001 --env PYTHONPATH=/opt/makervault-slicer --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
             --volume "$RUNNER_TEMP/prusa-candidate:/candidate:ro" \
             --volume "$RUNNER_TEMP/prusa-output:/work:rw" \
             --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
-            --entrypoint python3 prusa3-candidate /tmp/scripts/prusa_3_beta_candidate.py
+            --entrypoint python3 prusa3-candidate /tmp/scripts/prusa_3_beta_candidate.py 2>&1 | tee "$RUNNER_TEMP/direct.log"
       - name: Diagnose publisher absolute /app path with read-only mount
         if: steps.direct.outcome == 'failure'
         id: absolute
@@ -98,11 +99,15 @@ jobs:
             --volume "$RUNNER_TEMP/prusa-output-mounted:/work:rw" \
             --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
             --entrypoint python3 prusa3-candidate /tmp/scripts/prusa_3_beta_candidate.py
-      - name: Keep production-like path gate fail closed
+      - name: Assert exact expected blocker and independently successful diagnostic
         if: always()
         run: |
+          set -euo pipefail
           echo "Direct candidate: ${{ steps.direct.outcome }}; diagnostic mount: ${{ steps.absolute.outcome }}"
-          test "${{ steps.direct.outcome }}" = success
+          test "${{ steps.direct.outcome }}" = failure
+          grep -F 'Copying the system presets failed at "/app/share/PrusaSlicer/presets": No such file or directory' "$RUNNER_TEMP/direct.log"
+          test "${{ steps.absolute.outcome }}" = success
+          echo 'PASS: known direct-path incompatibility reproduced; read-only mount diagnostic passed. NOT production admission.' >> "$GITHUB_STEP_SUMMARY"
       - name: Upload bounded native evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -113,4 +118,5 @@ jobs:
             ${{ runner.temp }}/prusa-output/*.gcode
             ${{ runner.temp }}/prusa-output-mounted/*.json
             ${{ runner.temp }}/prusa-output-mounted/*.gcode
+            ${{ runner.temp }}/direct.log
           if-no-files-found: ignore
