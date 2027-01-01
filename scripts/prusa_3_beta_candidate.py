@@ -2,6 +2,7 @@
 from __future__ import annotations
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 
@@ -25,6 +26,10 @@ def run(*args):
              RUNTIME / "lib64", APP / "lib", APP / "lib64"]
     cmd = [str(loader), "--library-path", ":".join(map(str, paths)), str(BINARY),
            *map(str,args)]
+    if os.environ.get('PRUSA3_DIAGNOSTIC_PROOT') == '1':
+        # Candidate only: path mapping is not a security boundary; the
+        # container remains networkless, read-only and cap-drop ALL.
+        cmd = ['/usr/bin/proot', '-b', '/candidate/app:/app', *cmd]
     result = subprocess.run(cmd, cwd=WORK, env={"HOME": "/work", "TMPDIR": "/tmp",
         "XDG_RUNTIME_DIR":str(WORK / ".runtime"), "LANG":"C.UTF-8", "LC_ALL":"C.UTF-8",
         "PATH":"/usr/bin:/bin"}, capture_output=True, text=True, timeout=180)
