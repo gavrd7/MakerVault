@@ -10,7 +10,8 @@ from slicer_worker.prusa_flatpak_native_acceptance import _cube
 from slicer_worker.prusa_gcode_audit import audit_prusa_positive_e
 from slicer_worker.prusa3_stock_profiles import run_stock_slice
 
-ROOT = Path("/candidate")
+STAGED_REVIEW = os.environ.get("PRUSA3_STAGE_REVIEW") == "1"
+ROOT = Path("/opt/engine-store/versions/prusaslicer/3.0.0-beta1" if STAGED_REVIEW else "/candidate")
 WORK = Path("/work")
 APP = ROOT / "app"
 RUNTIME = ROOT / "runtime"
@@ -31,6 +32,14 @@ def run(*args):
              RUNTIME / "lib64", APP / "lib", APP / "lib64"]
     cmd = [str(loader), "--library-path", ":".join(map(str, paths)), str(BINARY),
            *map(str,args)]
+    if STAGED_REVIEW:
+        from slicer_worker.engine_registry import configured_engines
+        from slicer_worker.prusa3_candidate_identity import CandidateReceipt
+        from slicer_worker.prusa3_candidate_staging import reviewed_prusa3_exec_prefix
+        selected = configured_engines()["prusaslicer"]
+        assert selected["binary"] == BINARY and selected["version"] == "3.0.0-beta1"
+        receipt = CandidateReceipt.parse({"archive_sha256":"6213d07863a19821557e734b7a17a1fed7d82037f191258782ca30d48f8aa82a","archive_size":551512942,"binary_sha256":"c5fbf870c5f3d2af5d395681ad0344eacc2b366b521a646474852104e460205e","loader_sha256":"87019dc07e5a5de97f4a39872e5168698605b5c6c38dff8210983ca910a259c4","recipe_commit":"5bc156ff320708c09ec622edd8c48527050b9aa6","recipe_patch_sha256":"63f8687422653e865db84b55bc5a8ea029e6dca7a21a17f2b37e6fca266f3578","runtime_commit":"18d6cb3c63a9e3578f1ae8607f67c8889bce00df7d7b57b60b282a9947a3bc1a","sdk_commit":"a85a0c893626c65b93e03268a8e869fc179315687d179f8d6807660f1cadc23f","source_commit":"e45e1e9d08781ef3aac1bfaed6af4be1e14b23fb","version":"3.0.0-beta1"})
+        cmd = [*reviewed_prusa3_exec_prefix(BINARY, receipt, approved_digest="6213d07863a19821557e734b7a17a1fed7d82037f191258782ca30d48f8aa82a"), *map(str,args)]
     if os.environ.get('PRUSA3_DIAGNOSTIC_PROOT') == '1':
         # Candidate only: path mapping is not a security boundary; the
         # container remains networkless, read-only and cap-drop ALL.
