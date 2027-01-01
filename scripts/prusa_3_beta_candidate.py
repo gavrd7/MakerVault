@@ -73,7 +73,20 @@ def main():
         "--tool-print-profile",tool,"--material-profile",material,
         "--no-binary-gcode","--save",saved,incoming)
     config=read_json(saved)
-    assert isinstance(config,dict) and len(config)>=2
+    assert isinstance(config,dict) and set(config)=={"configuration","preset"}
+    def describe(value, path=(), depth=0):
+        if isinstance(value,dict):
+            if depth<3:
+                print("JSON keys", ".".join(path), sorted(value), flush=True)
+            for key,item in value.items():
+                if key in {"layer_height","nozzle_diameter","filament_diameter","filament_type","temperature","perimeters","fill_density","binary_gcode","printer_model"}:
+                    print("JSON selected option", ".".join((*path,key)), type(item).__name__, str(item)[:300], flush=True)
+                if depth<12:
+                    describe(item,(*path,key),depth+1)
+        elif isinstance(value,list) and depth<12:
+            for idx,item in enumerate(value[:10]):
+                describe(item,(*path,str(idx)),depth+1)
+    describe(config)
     print("Native JSON top-level keys",sorted(config),flush=True)
     print("Native JSON SHA256",hashlib.sha256(saved.read_bytes()).hexdigest(),flush=True)
     result=WORK/"output.gcode"
