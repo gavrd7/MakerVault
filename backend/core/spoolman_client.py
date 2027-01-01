@@ -131,7 +131,11 @@ def auth_configured(item):
     return bool(item.endpoint_url and item.auth_secret and all((item.auth_options or {}).get(k) for k in required))
 
 
-def _http(method, url, **kwargs):
+def _http(method, url, *, authenticated=False, **kwargs):
+    # A generic environment proxy must not receive credentials intended for a
+    # private LAN service. Explicit reverse proxies remain ordinary endpoints.
+    if authenticated:
+        kwargs["proxies"] = {"http": "", "https": "", "all": ""}
     try:
         return getattr(requests, method.lower())(url, timeout=(4, 20), allow_redirects=False, **kwargs)
     except requests.exceptions.SSLError:
@@ -187,14 +191,14 @@ class SpoolmanClient:
 
     def _login(self):
         if self.method == "password":
-            response = _http("POST", self.root + "/auth/login", json={"username": self.options["username"], "password": self.secret})
+            response = _http("POST", self.root + "/auth/login", authenticated=True, json={"username": self.options["username"], "password": self.secret})
             _status(response, authenticating=True)
             data = _json(response, dict)
             # Verified NG 2026.12.1 sessions last seven days; renew earlier, or once on 401.
             ttl = 6 * 24 * 60 * 60
         else:
             issuer = validate_url(self.options["issuer_url"], authenticated=True, issuer=True)
-            discovery = _http("GET", issuer.rstrip("/") + "/.well-known/openid-configuration")
+            discovery = _http("GET", issuer.rstrip("/") + "/.well-known/openid-configuration", authenticated=True)
             _status(discovery, authenticating=True)
             metadata = _json(discovery, dict)
             if metadata.get("issuer") != issuer:
@@ -221,7 +225,7 @@ class SpoolmanClient:
                 form.update(client_id=self.options["client_id"], client_secret=self.secret)
             else:
                 raise SpoolmanError("Unsupported OAuth client authentication method.")
-            response = _http("POST", token_url, data=form, headers=headers)
+            response = _http("POST", token_url, authenticated=True, data=form, headers=headers)
             _status(response, authenticating=True)
             data = _json(response, dict)
             expires = data.get("expires_in", 300)
@@ -268,10 +272,10 @@ class SpoolmanClient:
         token = self._token() if self.method != "none" else None
         if token:
             headers["Authorization"] = "Bearer " + token
-        response = _http(method, self.root + path, headers=headers, **kwargs)
+        response = _http(method, self.root + path, authenticated=self.method != "none", headers=headers, **kwargs)
         if response.status_code == 401 and self.method in {"password", "oauth"}:
             headers["Authorization"] = "Bearer " + self._token(rejected=token)
-            response = _http(method, self.root + path, headers=headers, **kwargs)
+            response = _http(method, self.root + path, authenticated=self.method != "none", headers=headers, **kwargs)
             if response.status_code == 401:
                 try:
                     cache.set(self.key + ":failed", True, timeout=300)

@@ -212,3 +212,42 @@ class SpoolmanAuthSettingsTests(TestCase):
         result = self.client.patch(self.endpoint, data={"auth_method": "bearer", "auth_secret": SECRET}, content_type="application/json")
         self.assertEqual(result.status_code, 403)
         self.assertFalse(PrintingIntegrationSetting.objects.filter(owner=user, provider="spoolman").exists())
+
+
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+from django.test import TransactionTestCase
+
+
+class SpoolmanAuthMigrationTests(TransactionTestCase):
+    def test_existing_connection_survives_upgrade_and_rollback(self):
+        old = [("core", "0102_appearance_mode")]
+        new = [("core", "0103_spoolman_authentication")]
+        executor = MigrationExecutor(connection)
+        executor.migrate(old)
+        try:
+            apps = executor.loader.project_state(old).apps
+            User = apps.get_model("auth", "User")
+            Setting = apps.get_model("core", "PrintingIntegrationSetting")
+            owner = User.objects.create(username="legacy-spoolman")
+            row = Setting.objects.create(owner=owner, provider="spoolman", enabled=True,
+                                         endpoint_url="http://spoolman.local:7912",
+                                         sync_direction="bidirectional", auto_sync=True,
+                                         config={"ignored_external_ids": ["45"]})
+            executor = MigrationExecutor(connection)
+            executor.migrate(new)
+            Setting = executor.loader.project_state(new).apps.get_model("core", "PrintingIntegrationSetting")
+            upgraded = Setting.objects.get(pk=row.pk)
+            self.assertEqual(upgraded.auth_method, "none")
+            self.assertEqual(upgraded.auth_options, {})
+            self.assertEqual(upgraded.auth_secret, "")
+            self.assertEqual(upgraded.endpoint_url, row.endpoint_url)
+            self.assertEqual(upgraded.config, row.config)
+            self.assertEqual(upgraded.sync_direction, "bidirectional")
+            self.assertTrue(upgraded.auto_sync)
+            executor = MigrationExecutor(connection)
+            executor.migrate(old)
+            Setting = executor.loader.project_state(old).apps.get_model("core", "PrintingIntegrationSetting")
+            self.assertEqual(Setting.objects.get(pk=row.pk).config, row.config)
+        finally:
+            MigrationExecutor(connection).migrate(new)
