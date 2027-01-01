@@ -1,0 +1,94 @@
+"""Isolated qualification of signed Prusa 3.0 beta; never installs or activates an engine."""
+from __future__ import annotations
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+
+from slicer_worker.prusa_flatpak_native_acceptance import _cube
+from slicer_worker.prusa_gcode_audit import audit_prusa_positive_e
+
+ROOT = Path("/candidate")
+WORK = Path("/work")
+APP = ROOT / "app"
+RUNTIME = ROOT / "runtime"
+BINARY = APP / "bin/slic3r-app-launcher"
+DATA = WORK / "profile-data"
+
+def run(*args):
+    loader, = sorted(p for p in RUNTIME.rglob("ld-linux-x86-64.so.2")
+                     if p.is_file() and not p.is_symlink())
+    paths = [RUNTIME / "lib", RUNTIME / "lib/x86_64-linux-gnu",
+             RUNTIME / "lib64", APP / "lib", APP / "lib64"]
+    cmd = [str(loader), "--library-path", ":".join(map(str, paths)), str(BINARY),
+           *map(str,args)]
+    result = subprocess.run(cmd, cwd=WORK, env={"HOME": "/work", "TMPDIR": "/tmp",
+        "XDG_RUNTIME_DIR":"/tmp", "LANG":"C.UTF-8", "LC_ALL":"C.UTF-8",
+        "PATH":"/usr/bin:/bin"}, capture_output=True, text=True, timeout=180)
+    print("CLI", args, "exit", result.returncode, result.stdout[-1200:], result.stderr[-3000:], flush=True)
+    result.check_returncode()
+    return result.stdout
+
+def names(rows):
+    return [x for x in rows if isinstance(x,str) and x and len(x)<300 and "," not in x]
+
+def read_json(path):
+    assert path.is_file() and 0 < path.stat().st_size < 20*1024*1024, path
+    return json.loads(path.read_text())
+
+def main():
+    assert BINARY.is_file() and not BINARY.is_symlink()
+    assert not (APP/"bin/prusa-slicer").exists()
+    assert "3.0.0-beta1" in run("--version")
+    print("Beta ELF SHA256:",hashlib.sha256(BINARY.read_bytes()).hexdigest(), flush=True)
+    DATA.mkdir()
+    model_file=WORK/"printers.json"
+    run("--datadir",DATA,"--query-printer-models","--output",model_file)
+    models=read_json(model_file)["printer_models"]
+    candidates=[p["name"] for m in models if m["technology"]=="FFF"
+                for v in m.get("variants",[]) for p in v.get("printer_profiles",[])
+                if p.get("extruders_cnt")==1 and "MK4S" in p["name"] and "0.4" in p["name"]]
+    print("MK4S candidates",candidates,flush=True)
+    assert candidates,"No eligible stock MK4S 0.4mm profiles"
+    printer=sorted(candidates,key=lambda x:("HF" in x or "HF" in x.upper(),len(x),x))[0]
+    profiles=WORK/"profiles.json"
+    run("--datadir",DATA,"--query-print-tool-filament-profiles","--printer-profile",printer,"--output",profiles)
+    options=read_json(profiles)["print_profiles"]
+    selected=None
+    for process in options:
+        tools=names(process["tool_print_profiles"])
+        materials=names(process["filament_profiles"])
+        if "0.20mm" in process["name"] and tools and "Prusament PLA" in materials:
+            selected=(process["name"],tools[0],"Prusament PLA")
+            break
+    assert selected,"No eligible stock 0.20mm process/tool/Prusament PLA combination"
+    process,tool,material=selected
+    print("Stock profile selection",printer,process,tool,material,flush=True)
+    incoming=WORK/"cube.stl"; incoming.write_bytes(_cube())
+    saved=WORK/"stock.json"
+    run("--datadir",DATA,"--printer-profile",printer,"--print-profile",process,
+        "--tool-print-profile",tool,"--material-profile",material,
+        "--save",saved,incoming)
+    config=read_json(saved)
+    assert isinstance(config,dict) and len(config)>=2
+    print("Native JSON top-level keys",sorted(config),flush=True)
+    print("Native JSON SHA256",hashlib.sha256(saved.read_bytes()).hexdigest(),flush=True)
+    result=WORK/"output.gcode"
+    run("--datadir",DATA,"--load",saved,"--export-gcode","--output",result,incoming)
+    assert result.is_file() and 0<result.stat().st_size<64*1024*1024
+    raw=result.read_bytes()
+    counts=audit_prusa_positive_e(raw)
+    assert counts["positive_e_moves"]>=20, counts
+    print("Qualified beta signed stock JSON extrusion", counts,flush=True)
+    # Deliberately prove INI isn't silently accepted: no output from bad input.
+    bad=WORK/"legacy.ini"; bad.write_text("layer_height = 0.2\n")
+    refused=WORK/"legacy.gcode"
+    try:
+        run("--datadir",DATA,"--load",bad,"--export-gcode","--output",refused,incoming)
+    except subprocess.CalledProcessError:
+        assert not refused.exists()
+    else:
+        raise AssertionError("Legacy INI unexpectedly returned success")
+if __name__=="__main__":
+    main()
