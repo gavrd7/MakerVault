@@ -78,3 +78,15 @@ class Prusa3StagingTests(unittest.TestCase):
                 stage_reviewed_prusa3(self.store, archive, receipt, approved_digest=receipt.archive_sha256)
             self.assertEqual(_manifest(self.store), self.active)
             self.assertEqual(list(self.old.parent.parent.iterdir()), [self.old.parent])
+
+    def test_failed_native_acceptance_never_publishes_candidate(self):
+        archive, receipt = self.package()
+        def fail(staging):
+            self.assertTrue(staging.name.startswith(".prusa3-stage-"))
+            self.assertFalse((staging.parent / VERSION).exists())
+            raise ValueError("native test failed")
+        with self.assertRaisesRegex(ValueError, "native test failed"):
+            stage_reviewed_prusa3(self.store, archive, receipt,
+                                  approved_digest=receipt.archive_sha256, qualify=fail)
+        self.assertEqual(_manifest(self.store), self.active)
+        self.assertEqual(list(self.old.parent.parent.iterdir()), [self.old.parent])

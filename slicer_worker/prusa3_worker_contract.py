@@ -11,10 +11,11 @@ from pathlib import Path
 import signal
 import subprocess
 import time
+import tempfile
 import uuid
 
 from .prusa3_candidate_identity import CandidateReceipt
-from .prusa3_candidate_staging import reviewed_prusa3_exec_prefix
+from .prusa3_candidate_staging import reviewed_prusa3_exec_prefix, BINARY, LOADER
 from .prusa3_stock_profiles import parse_stock_slice_request, read_native_json, run_stock_slice, _name
 from .prusa_gcode_audit import audit_prusa_positive_e
 from .resource_budget import model_input_budget, gcode_output_budget
@@ -68,6 +69,10 @@ def _native_runner(current, workdir, timeout):
     if (current["version"] != REVIEWED.version or current["binary_sha256"] != REVIEWED.binary_sha256):
         raise WorkerError("Prusa 3 runtime is not reviewed.")
     prefix = reviewed_prusa3_exec_prefix(current["binary"], REVIEWED, approved_digest=REVIEWED.archive_sha256)
+    return _timed_runner(prefix, workdir, timeout)
+
+
+def _timed_runner(prefix, workdir, timeout):
     workdir = Path(workdir).resolve(strict=True)
     runtime = workdir / ".runtime"
     runtime.mkdir(mode=0o700)
@@ -98,9 +103,13 @@ def _native_runner(current, workdir, timeout):
 def run_prusa3_job(current, workdir, payload):
     """Use existing private scratch and authenticated endpoint, never raw profiles."""
     model, request, timeout = decode_prusa3_job(payload)
+    run = _native_runner(current, workdir, timeout)
+    return _run_stock_job(run, workdir, model, request)
+
+
+def _run_stock_job(run, workdir, model, request):
     selection, _ = parse_stock_slice_request(request)
     workdir = Path(workdir)
-    run = _native_runner(current, workdir, timeout)
     data = workdir / "profile-data"
     data.mkdir()
     (workdir / "input.stl").write_bytes(model)
@@ -183,3 +192,33 @@ def query_prusa3_profiles(current, workdir, payload):
             "--printer-profile", printer, "--output", options)
         result.update({"printer": printer, "processes": stock_process_options(read_native_json(options))})
     return result
+
+
+def verify_staged_prusa3(staging):
+    """Exact source build native smoke before the installer makes it visible."""
+    from .prusa_flatpak_native_acceptance import _cube
+    staging = Path(staging)
+    if (not staging.name.startswith(".prusa3-stage-") or staging.parent.name != "prusaslicer"
+            or staging.parent.parent.name != "versions"):
+        raise WorkerError("Invalid private staged Prusa 3 runtime.")
+    REVIEWED.verify_extracted_runtime(staging)
+    runtime, app = staging / "runtime", staging / "app"
+    if runtime.is_symlink() or not runtime.is_dir():
+        raise WorkerError("Invalid staged Prusa 3 runtime.")
+    libs = [runtime / "lib", runtime / "lib/x86_64-linux-gnu", runtime / "lib64",
+            app / "lib", app / "lib64"]
+    prefix = [str(staging / LOADER), "--library-path", ":".join(map(str, libs)), str(staging / BINARY)]
+    with tempfile.TemporaryDirectory(prefix="prusa3-install-probe-") as tmp:
+        run = _timed_runner(prefix, Path(tmp), 180)
+        result = _run_stock_job(run, Path(tmp), _cube(), {
+            "version": REVIEWED.version, "printer": "Prusa MK4S MMU3 0.4",
+            "process": "0.20mm STRUCTURAL @MK4S 0.4", "tool": "no tool",
+            "material": "Prusament PLA @MK4S 0.4",
+            "controls": {"layer_height": 0.24, "perimeters": 3, "fill_density": 20},
+        })
+        if audit_prusa_positive_e(result)["positive_e_moves"] < 20:
+            raise WorkerError("Reviewed Prusa 3 native acceptance failed.")
+    from .engine_compatibility_qualification import qualification_record, write_qualification
+    write_qualification(staging, qualification_record(
+        "prusaslicer", REVIEWED.version, REVIEWED.binary_sha256,
+        cli_passed=True, single_material_gcode=True))

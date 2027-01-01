@@ -58,7 +58,7 @@ def _checked_members(package):
         raise ValueError("Prusa 3 native files are missing.")
 
 
-def stage_reviewed_prusa3(store, archive, receipt, *, approved_digest):
+def stage_reviewed_prusa3(store, archive, receipt, *, approved_digest, qualify=None):
     """Publish an inactive version atomically; leave active/previous untouched.
 
     The archive must be private to the installer; the receipt and digest must
@@ -92,6 +92,8 @@ def stage_reviewed_prusa3(store, archive, receipt, *, approved_digest):
             "binary": str(target / BINARY), "binary_sha256": receipt.binary_sha256,
         }, sort_keys=True), encoding="utf-8")
         make_runtime_worker_readable(staging, required_executables=(BINARY, LOADER))
+        if qualify is not None:
+            qualify(staging)
         if target.exists() or target.is_symlink():
             raise ValueError("Prusa 3 version already installed.")
         os.rename(staging, target)
