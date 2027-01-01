@@ -138,7 +138,7 @@ class EngineManagementAPITests(TestCase):
     def test_exact_beta_selection_can_queue_and_remains_installed_identity(self):
         import uuid
         self.client.force_login(self.user)
-        version = "2.5.0-beta"
+        version = "2.6.0-beta1"
         beta = {"engine": "snapmakerorca", "version": version, "prerelease": True,
                 "bundle_sha256": "b" * 64}
         inventory = {"snapmakerorca": [
