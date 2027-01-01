@@ -7,6 +7,7 @@ import subprocess
 
 from slicer_worker.prusa_flatpak_native_acceptance import _cube
 from slicer_worker.prusa_gcode_audit import audit_prusa_positive_e
+from slicer_worker.prusa3_stock_profiles import StockSelection, make_stock_json
 
 ROOT = Path("/candidate")
 WORK = Path("/work")
@@ -69,10 +70,9 @@ def main():
     print("Stock profile selection",printer,process,tool,material,flush=True)
     incoming=WORK/"cube.stl"; incoming.write_bytes(_cube())
     saved=WORK/"stock.json"
-    run("--datadir",DATA,"--printer-profile",printer,"--print-profile",process,
-        "--tool-print-profile",tool,"--material-profile",material,
-        "--no-binary-gcode","--save",saved,incoming)
-    config=read_json(saved)
+    config=make_stock_json(run, DATA, incoming, saved, read_json(model_file),
+                           read_json(profiles), StockSelection(printer,process,tool,material),
+                           layer_height=0.24, perimeters=3, fill_density=20)
     assert isinstance(config,dict) and set(config)=={"configuration","preset"}
     def describe(value, path=(), depth=0):
         if isinstance(value,dict):

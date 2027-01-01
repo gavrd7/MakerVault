@@ -4,6 +4,8 @@ on:
     paths:
       - '.github/workflows/prusa-3-beta-json-cli.yml'
       - 'scripts/prusa_3_beta_candidate.py'
+      - 'slicer_worker/prusa3_stock_profiles.py'
+      - 'slicer_worker/tests/test_prusa3_stock_profiles.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,6 +19,8 @@ jobs:
           persist-credentials: false
       - name: Build existing restricted installer and worker
         run: docker build --file slicer_worker/Dockerfile.generic --tag prusa3-candidate .
+      - name: Check bounded stock selection and typed controls
+        run: python3 -m unittest slicer_worker.tests.test_prusa3_stock_profiles
       - name: Authenticate exact official beta and stage publisher files outside engine store
         run: |
           set -euo pipefail
