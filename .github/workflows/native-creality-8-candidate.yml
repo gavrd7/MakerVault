@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/native-creality-8-candidate.yml"
       - "scripts/check_creality_8_candidate.py"
+      - "slicer_worker/Dockerfile.generic"
   workflow_dispatch:
 
 permissions:
@@ -13,7 +14,7 @@ permissions:
 jobs:
   candidate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Download and verify exact upstream candidate
@@ -61,3 +62,29 @@ jobs:
         run: |
           "$RUNNER_TEMP/creality-venv/bin/python" scripts/check_creality_8_candidate.py \
             --binary "$RUNNER_TEMP/squashfs-root/AppRun"
+
+      - name: Verify exact candidate against real combined image runtime
+        run: |
+          set -euo pipefail
+          docker build --file slicer_worker/Dockerfile.generic --tag creality8-candidate:ci .
+          root="$RUNNER_TEMP/squashfs-root"
+          # The installer and worker are separate UIDs in this same runtime.
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --user 10002:10002 \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 --env HOME=/tmp \
+            --volume "$root:/candidate:ro" --entrypoint /bin/bash creality8-candidate:ci -ec '
+              export LD_LIBRARY_PATH=/candidate/bin:/candidate/usr/lib
+              ldd /candidate/bin/CrealityPrint | tee /tmp/linker.txt
+              ! grep -Fq "not found" /tmp/linker.txt
+              timeout 30s /candidate/AppRun --cli --help >/dev/null
+            '
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 4g \
+            --user 10001:10001 --env HOME=/tmp --env TMPDIR=/tmp \
+            --env PYTHONDONTWRITEBYTECODE=1 \
+            --env PYTHONPATH=/candidate-src/backend:/opt/makervault-slicer:/candidate-src \
+            --tmpfs /tmp:rw,nosuid,nodev,size=1g,mode=1777 \
+            --volume "$root:/candidate:ro" \
+            --volume "$GITHUB_WORKSPACE:/candidate-src:ro" \
+            --entrypoint python3 creality8-candidate:ci \
+            /candidate-src/scripts/check_creality_8_candidate.py --binary /candidate/AppRun
