@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/native-creality-8-candidate.yml"
       - "scripts/check_creality_8_candidate.py"
+      - "scripts/check_creality_8_cfs_candidate.py"
       - "slicer_worker/Dockerfile.generic"
   workflow_dispatch:
 
@@ -63,14 +64,19 @@ jobs:
           "$RUNNER_TEMP/creality-venv/bin/python" scripts/check_creality_8_candidate.py \
             --binary "$RUNNER_TEMP/squashfs-root/AppRun"
 
+      - name: Direct candidate CFS 4 and 16 tool audit
+        env:
+          PYTHONPATH: backend:.
+        run: |
+          "$RUNNER_TEMP/creality-venv/bin/python" scripts/check_creality_8_cfs_candidate.py \
+            --binary "$RUNNER_TEMP/squashfs-root/AppRun"
+
       - name: Verify exact candidate against real combined image runtime
         run: |
           set -euo pipefail
           docker build --file slicer_worker/Dockerfile.generic --tag creality8-candidate:ci .
           store="$RUNNER_TEMP/creality8-installed"
-          mkdir -p "$store"
-          sudo chown 10002:10002 "$store"
-          chmod 0755 "$store"
+          sudo install -d -m 0755 -o 10002 -g 10002 "$store"
           # Use the actual installer publication path, with the exact already
           # verified catalogue identity. Discovery is qualified in #287.
           docker run --rm --network bridge --read-only --cap-drop ALL \
@@ -111,3 +117,13 @@ jobs:
             --volume "$GITHUB_WORKSPACE:/candidate-src:ro" \
             --entrypoint python3 creality8-candidate:ci \
             /candidate-src/scripts/check_creality_8_candidate.py --binary /opt/engine-store/versions/crealityprint/8.0.0/squashfs-root/AppRun
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 4g \
+            --user 10001:10001 --env HOME=/tmp --env TMPDIR=/tmp \
+            --env PYTHONDONTWRITEBYTECODE=1 \
+            --env PYTHONPATH=/candidate-src/backend:/opt/makervault-slicer:/candidate-src \
+            --tmpfs /tmp:rw,nosuid,nodev,size=1g,mode=1777 \
+            --volume "$store:/opt/engine-store:ro" \
+            --volume "$GITHUB_WORKSPACE:/candidate-src:ro" \
+            --entrypoint python3 creality8-candidate:ci \
+            /candidate-src/scripts/check_creality_8_cfs_candidate.py --binary /opt/engine-store/versions/crealityprint/8.0.0/squashfs-root/AppRun

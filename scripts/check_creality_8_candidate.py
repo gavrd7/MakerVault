@@ -7,15 +7,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from check_creality_plain_plate import box, load_profiles, LAYOUT, verify_gcode
 from core.slicer_creality_plate import build_creality_plain_native_project
-from core import slicer_creality_qualification as qualification
 from slicer_worker.headless_env import slicing_environment
 from core.slicer_creality_qualification import is_expanded_creality_version
 from slicer_worker.creality_runner import run_creality
 
 def check_candidate_project(binary, model, size, resources):
-    # Candidate-only process: enable fixture construction for an exact binary.
-    # This never changes the deployed registry or worker validator; the
-    # direct CLI invocation below deliberately measures native acceptance only.
+    # Candidate-only project construction. The direct CLI invocation below
+    # measures native acceptance without modifying any application gate.
     machine, process, filament = load_profiles(resources / "Creality", model)
     process.update(wall_loops="5", layer_height="0.24", exclude_object="0", gcode_label_objects="0")
     filament.update(name="MakerVault acceptance PLA - Custom", nozzle_temperature=["214"],
@@ -25,19 +23,9 @@ def check_candidate_project(binary, model, size, resources):
     rows = [({"asset_id": str(i), "x_mm": x, "y_mm": y, "rotation_deg": a,
               "scale_percent": 100}, box(w, d))
             for i, (x, y, a, w, d) in enumerate(LAYOUT, 1)]
-    before = dict(qualification._REVIEWED_RELEASES)
-    try:
-        qualification._REVIEWED_RELEASES["8.0.0"] = (
-            qualification._STOCK_73, (qualification.ReviewedCrealityAsset(
-                "7764", "d947e33e993612fef1957eb62c30df22ebff8a9bc48808b9c6901a203fb987a4",
-                "b5038d0cdf458dfb847f210cae8c8d957999c4454c50991da62bd4aad1ee29d4",
-                "3676f37102798ccce0e3799909691dea8961f91b7db95e41271a2fdbe1810b1d"),))
-        project = build_creality_plain_native_project(
-            rows, printer=json.dumps(machine).encode(), filament=json.dumps(filament).encode(),
-            process=json.dumps(process).encode(), version="8.0.0", bed_width=size, bed_depth=size)
-    finally:
-        qualification._REVIEWED_RELEASES.clear()
-        qualification._REVIEWED_RELEASES.update(before)
+    project = build_creality_plain_native_project(
+        rows, printer=json.dumps(machine).encode(), filament=json.dumps(filament).encode(),
+        process=json.dumps(process).encode(), version="8.0.0", bed_width=size, bed_depth=size)
     with TemporaryDirectory(prefix="creality-candidate-project-") as directory:
         root = Path(directory)
         model_path = root / "input.3mf"
