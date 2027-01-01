@@ -1,0 +1,47 @@
+name: Creality 8.0 upstream candidate (not reviewed)
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/native-creality-8-candidate.yml"
+      - "scripts/check_creality_8_candidate.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify exact upstream candidate
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 --max-time 240 \
+            "https://github.com/CrealityOfficial/CrealityPrint/releases/download/v8.0.0/CrealityPrint-V8.0.0.7764-x86_64-Release.AppImage" \
+            --output candidate.AppImage
+          echo "d947e33e993612fef1957eb62c30df22ebff8a9bc48808b9c6901a203fb987a4  candidate.AppImage" | sha256sum --check
+          chmod 755 candidate.AppImage
+          timeout 180s ./candidate.AppImage --appimage-extract >/dev/null
+          printf '%s  %s\n' "b5038d0cdf458dfb847f210cae8c8d957999c4454c50991da62bd4aad1ee29d4" squashfs-root/AppRun \
+            "3676f37102798ccce0e3799909691dea8961f91b7db95e41271a2fdbe1810b1d" squashfs-root/bin/CrealityPrint | sha256sum --check
+      - name: Install native runtime dependencies
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            libfuse2t64 libglib2.0-0t64 libgl1 libglu1-mesa libegl1 libopengl0 \
+            libdbus-1-3 libnss3 libfontconfig1 libfreetype6 libsm6 libice6 \
+            libx11-6 libxext6 libxrender1 libxi6 libxrandr2 libxkbcommon0 libxkbcommon-x11-0 \
+            libwayland-client0 libasound2t64 libgtk-3-0t64 libwebkit2gtk-4.1-0 \
+            libmspack0t64 libspeexdsp1 libxss1 libxtst6 libxcb-xinerama0 libxcb-cursor0
+          python3 -m venv "$RUNNER_TEMP/creality-venv"
+          "$RUNNER_TEMP/creality-venv/bin/pip" install 'defusedxml>=0.7.1,<0.8'
+      - name: Native baseline STL on K1 and K2
+        env:
+          PYTHONPATH: backend:.
+        run: |
+          "$RUNNER_TEMP/creality-venv/bin/python" scripts/check_creality_8_candidate.py \
+            --binary "$RUNNER_TEMP/squashfs-root/AppRun"
