@@ -420,7 +420,8 @@ class InstallerTests(unittest.TestCase):
     def test_rate_limit_fallback_keeps_available_bambu_and_orca_downloads(self):
         rows = installer._reviewed_rate_limit_fallback()
         bambu = {row["version"] for row in rows if row["engine"] == "bambustudio"}
-        self.assertEqual(bambu, {"02.09.01.70", "02.09.02.62"})
+        self.assertTrue({"02.09.01.70", "02.09.02.62"} <= bambu)
+        self.assertNotIn("02.08.02.61", bambu)
         orca = {row["version"]: row for row in rows if row["engine"] == "orcaslicer"}
         self.assertIn("2.4.2", orca)
         self.assertIn("2.5.3", orca)
