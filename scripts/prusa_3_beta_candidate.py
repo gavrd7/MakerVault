@@ -29,7 +29,7 @@ def run(*args):
         "PATH":"/usr/bin:/bin"}, capture_output=True, text=True, timeout=180)
     print("CLI", args, "exit", result.returncode, result.stdout[-1200:], result.stderr[-3000:], flush=True)
     result.check_returncode()
-    return result.stdout
+    return result.stdout + result.stderr
 
 def names(rows):
     return [x for x in rows if isinstance(x,str) and x and len(x)<300 and "," not in x]
