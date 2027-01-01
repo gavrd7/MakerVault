@@ -12,7 +12,7 @@ concurrency:
 jobs:
   candidate-build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,6 +40,11 @@ jobs:
           assert source.count("-DSLIC3R_FHS=ON")==1
           source=source.replace("tag: version_3.0.0-beta1","commit: e45e1e9d08781ef3aac1bfaed6af4be1e14b23fb")
           source=source.replace("-DSLIC3R_FHS=ON","-DSLIC3R_FHS=OFF")
+          # Bound compiler and test concurrency explicitly in the publisher recipe.
+          assert source.count("/app/cmake/bin/cmake --build .")==3
+          assert source.count("ctest --verbose -j")==1
+          source=source.replace("/app/cmake/bin/cmake --build .","/app/cmake/bin/cmake --build . --parallel 4")
+          source=source.replace("ctest --verbose -j","ctest --verbose -j4")
           source=source.replace("/app/share/PrusaSlicer/localization","/app/resources/localization")
           # Candidate is headless, offline; no crash-reporting endpoint.
           source="\n".join(line for line in source.splitlines() if "-DSLIC3R_SENTRY_DSN=" not in line)+"\n"
@@ -53,16 +58,51 @@ jobs:
           flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
           flatpak install --user --noninteractive -y flathub org.gnome.Sdk/x86_64/51 org.gnome.Platform/x86_64/51
           flatpak update --user --noninteractive -y --commit=18d6cb3c63a9e3578f1ae8607f67c8889bce00df7d7b57b60b282a9947a3bc1a org.gnome.Platform/x86_64/51
+          flatpak update --user --noninteractive -y --commit=a85a0c893626c65b93e03268a8e869fc179315687d179f8d6807660f1cadc23f org.gnome.Sdk/x86_64/51
+          test "$(flatpak info --user --show-commit org.gnome.Sdk/x86_64/51)" = a85a0c893626c65b93e03268a8e869fc179315687d179f8d6807660f1cadc23f
           test "$(flatpak info --user --show-commit org.gnome.Platform/x86_64/51)" = 18d6cb3c63a9e3578f1ae8607f67c8889bce00df7d7b57b60b282a9947a3bc1a
           flatpak info --user org.gnome.Platform/x86_64/51 > "$RUNNER_TEMP/prusa-build-provenance.txt"
           flatpak info --user org.gnome.Sdk/x86_64/51 >> "$RUNNER_TEMP/prusa-build-provenance.txt"
           flatpak info --user --show-commit org.gnome.Sdk/x86_64/51 > "$RUNNER_TEMP/prusa-sdk-commit"
           printf '%s\n' 'Source e45e1e9d08781ef3aac1bfaed6af4be1e14b23fb' 'Recipe 5bc156ff320708c09ec622edd8c48527050b9aa6 (modified FHS OFF, pinned source, no sentry DSN)' >> "$RUNNER_TEMP/prusa-build-provenance.txt"
       - name: Build candidate from pinned publisher recipe
+        timeout-minutes: 280
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/prusa-recipe"
-          flatpak-builder --user --force-clean --disable-rofiles-fuse --jobs=4 "$RUNNER_TEMP/prusa-built" com.prusa3d.PrusaSlicer.yml
+          log="$RUNNER_TEMP/prusa-build-full.log"
+          touch "$log"
+          # Keep the Actions job log bounded; retain the relevant failure tail even
+          # when the connector cannot read very large compiler logs.
+          (
+            while sleep 180; do
+              date -u
+              df -h "$RUNNER_TEMP"
+              tail -n 10 "$log" || true
+            done
+          ) &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true' EXIT
+          status=0
+          flatpak-builder --user --force-clean --disable-rofiles-fuse --jobs=4 "$RUNNER_TEMP/prusa-built" com.prusa3d.PrusaSlicer.yml >"$log" 2>&1 || status=$?
+          tail -n 140 "$log"
+          exit "$status"
+      - name: Retain bounded source-build diagnostics
+        if: always()
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/prusa-build-full.log"
+          if test -f "$log"; then
+            {
+              echo "=== Last matched build errors ==="
+              grep -Ei 'fatal error|error:|FAILED|CMake Error|no space left|killed|failed to build|test.*failed' "$log" | tail -n 100 || true
+              echo "=== Last 220 build lines ==="
+              tail -n 220 "$log"
+              echo "=== Disk and memory ==="
+              df -h "$RUNNER_TEMP"
+              free -h
+            } > "$RUNNER_TEMP/prusa-build-diagnostics.txt"
+          fi
       - name: Stage exact source build and signed runtime for isolated worker
         run: |
           set -euo pipefail
@@ -116,6 +156,7 @@ jobs:
         with:
           name: prusa3-unsigned-relocatable-source-review
           path: |
+            ${{ runner.temp }}/prusa-build-diagnostics.txt
             ${{ runner.temp }}/prusa-recipe.patch
             ${{ runner.temp }}/prusa-build-provenance.txt
             ${{ runner.temp }}/prusa3-relocatable-candidate.tar.gz
