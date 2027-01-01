@@ -77,3 +77,5 @@ Beta must not replace stable or be admitted until the actual worker,
 profile resolver and native extrusion/placement gate pass. See
 https://github.com/prusa3d/PrusaSlicer/releases/tag/version_3.0.0-beta1
 and https://github.com/prusa3d/PrusaSlicer/issues/16547.
+
+The publisher package manifest at commit 5bc156ff320708c09ec622edd8c48527050b9aa6 sets the command to `slic3r-app-launcher` and GNOME runtime 51. Exact upstream beta source e45e1e9d08781ef3aac1bfaed6af4be1e14b23fb replaces resources/profiles with resources/presets and its ReadCLI.cpp explicitly defines --load as a single JSON configuration rather than INI. This requires a new native adapter and profile translation, not only a version admission change. Legacy signed 2.9.7 qualification is pinned to its previously verified OSTree commit instead of assuming the current stable ref never changes.
