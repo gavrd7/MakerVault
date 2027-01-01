@@ -73,14 +73,36 @@ jobs:
           assert not (store/"manifest.json").exists()
           PY
       - name: Query stock profiles and slice via canonical JSON under networkless worker UID
+        id: direct
+        continue-on-error: true
         run: |
           docker run --rm --network none --read-only --cap-drop ALL \
             --security-opt no-new-privileges --pids-limit 256 --memory 4g \
-            --user 10001:10001 --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --user 10001:10001 --env PYTHONPATH=/opt/makervault-slicer --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
             --volume "$RUNNER_TEMP/prusa-candidate:/candidate:ro" \
             --volume "$RUNNER_TEMP/prusa-output:/work:rw" \
             --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
             --entrypoint python3 prusa3-candidate /tmp/scripts/prusa_3_beta_candidate.py
+      - name: Diagnose publisher absolute /app path with read-only mount
+        if: steps.direct.outcome == 'failure'
+        id: absolute
+        continue-on-error: true
+        run: |
+          mkdir "$RUNNER_TEMP/prusa-output-mounted"
+          sudo chown 10001:10001 "$RUNNER_TEMP/prusa-output-mounted"
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 4g \
+            --user 10001:10001 --env PYTHONPATH=/opt/makervault-slicer --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$RUNNER_TEMP/prusa-candidate:/candidate:ro" \
+            --volume "$RUNNER_TEMP/prusa-candidate/app:/app:ro" \
+            --volume "$RUNNER_TEMP/prusa-output-mounted:/work:rw" \
+            --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
+            --entrypoint python3 prusa3-candidate /tmp/scripts/prusa_3_beta_candidate.py
+      - name: Keep production-like path gate fail closed
+        if: always()
+        run: |
+          echo "Direct candidate: ${{ steps.direct.outcome }}; diagnostic mount: ${{ steps.absolute.outcome }}"
+          test "${{ steps.direct.outcome }}" = success
       - name: Upload bounded native evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -89,4 +111,6 @@ jobs:
           path: |
             ${{ runner.temp }}/prusa-output/*.json
             ${{ runner.temp }}/prusa-output/*.gcode
+            ${{ runner.temp }}/prusa-output-mounted/*.json
+            ${{ runner.temp }}/prusa-output-mounted/*.gcode
           if-no-files-found: ignore
