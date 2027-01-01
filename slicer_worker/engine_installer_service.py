@@ -89,6 +89,19 @@ SNAPMAKER_243_VERSION = "2.4.3"
 SNAPMAKER_243_ASSET = "Snapmaker_Orca_Linux_ubuntu_V2.4.3_x86_64.AppImage"
 SNAPMAKER_243_SHA256 = "6d87682e140862ebbcbb223d7854f3cc5919ba57d73f12ceeb57668d21407d94"
 SNAPMAKER_243_SIZE = 137730552
+SNAPMAKER_242_ASSET = "Snapmaker_Orca_Linux_ubuntu_2404_V2.4.2.AppImage"
+SNAPMAKER_242_SHA256 = "aa0a0fd603f8070911edd6346dafc388daf75e1d3fe08cff8f8c910e36f07b58"
+SNAPMAKER_242_SIZE = 137746936
+SNAPMAKER_BETA_ASSET = "Snapmaker_Orca_linux_x86_x64_AppImage_Ubuntu2404_v2.5.0-beta.AppImage"
+SNAPMAKER_BETA_SHA256 = "263a0e99dc0389733a9bb4041122d03a9be534e2641195df2f2ffa700f57298e"
+SNAPMAKER_BETA_SIZE = 143628792
+SNAPMAKER_RELEASE_VERSION = re.compile(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(?:-(?:alpha|beta|rc)(?:[.-]?[0-9]{1,4})?)?")
+SNAPMAKER_REVIEWED_IDENTITIES = {
+    "2.4.1": (SNAPMAKER_ASSET, SNAPMAKER_SHA256, SNAPMAKER_SIZE),
+    "2.4.2": (SNAPMAKER_242_ASSET, SNAPMAKER_242_SHA256, SNAPMAKER_242_SIZE),
+    "2.4.3": (SNAPMAKER_243_ASSET, SNAPMAKER_243_SHA256, SNAPMAKER_243_SIZE),
+    "2.5.0-beta": (SNAPMAKER_BETA_ASSET, SNAPMAKER_BETA_SHA256, SNAPMAKER_BETA_SIZE),
+}
 # The official v2.4.1 U1 native STL fixture now passes through the
 # extracted AppRun AND MakerVault's existing Orca worker (real extrusion G-code).
 # The process preset receives the printer's exact nozzle vector transiently;
@@ -533,8 +546,10 @@ def _reviewed_rate_limit_fallback():
          "410338565babf59640d082fae39c1c327034eb98883b597d740eaa587c89b75e", 131983864),
         ("snapmakerorca", SNAPMAKER_VERSION, "v" + SNAPMAKER_VERSION,
          SNAPMAKER_ASSET, SNAPMAKER_SHA256, SNAPMAKER_SIZE),
+        ("snapmakerorca", "2.4.2", "v2.4.2", SNAPMAKER_242_ASSET, SNAPMAKER_242_SHA256, SNAPMAKER_242_SIZE),
         ("snapmakerorca", SNAPMAKER_243_VERSION, "v" + SNAPMAKER_243_VERSION,
          SNAPMAKER_243_ASSET, SNAPMAKER_243_SHA256, SNAPMAKER_243_SIZE),
+        ("snapmakerorca", "2.5.0-beta", "v2.5.0-beta", SNAPMAKER_BETA_ASSET, SNAPMAKER_BETA_SHA256, SNAPMAKER_BETA_SIZE),
         ("elegooslicer", "1.5.3.4", "v1.5.3.4",
          "ElegooSlicer_Linux_V1.5.3.4.AppImage",
          "5f7a31d6da5700f75d9b6aa0c8135a8cffdb210afd7f0eb59de7930104c5b323", 153848312),
@@ -553,6 +568,8 @@ def _reviewed_rate_limit_fallback():
             "architecture": "linux/amd64", "asset_size": size,
             "notes": "Reviewed release metadata (GitHub rate-limit fallback)",
         }
+        if engine == "snapmakerorca" and "-" in version:
+            row["prerelease"] = True
         if reviewed:
             row["source"] = "makervault-reviewed-release"
         rows.append(row)
@@ -792,21 +809,26 @@ def _refresh_release_catalogue():
                 continue
             seen_versions = set()
             for release in documents:
-                if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+                if not isinstance(release, dict) or release.get("draft"):
                     continue
                 tag = release.get("tag_name")
                 if (not isinstance(tag, str) or not tag.startswith(("v", "V"))
-                        or not VERSION.fullmatch(tag[1:])):
+                        or not SNAPMAKER_RELEASE_VERSION.fullmatch(tag[1:])):
                     continue
                 version = tag[1:]
+                prerelease = "-" in version
+                if release.get("prerelease") is not prerelease:
+                    continue
                 if version in seen_versions:
                     continue
                 expected_names = {
                     f"Snapmaker_Orca_Linux_AppImage_Ubuntu2404_V{version}.AppImage",
                     f"Snapmaker_Orca_Linux_ubuntu_2404_V{version}.AppImage",
+                    f"Snapmaker_Orca_Linux_ubuntu_V{version}_x86_64.AppImage",
+                    f"Snapmaker_Orca_linux_x86_x64_AppImage_Ubuntu2404_v{version}.AppImage",
                 }
-                if version == SNAPMAKER_243_VERSION:
-                    expected_names = {SNAPMAKER_243_ASSET}
+                if version in SNAPMAKER_REVIEWED_IDENTITIES:
+                    expected_names = {SNAPMAKER_REVIEWED_IDENTITIES[version][0]}
                 for asset in release.get("assets", []):
                     if not isinstance(asset, dict) or asset.get("name") not in expected_names:
                         continue
@@ -818,20 +840,15 @@ def _refresh_release_catalogue():
                             or asset.get("browser_download_url") != expected_url
                             or type(size) is not int or not 10_000_000 <= size <= MAX_BYTES):
                         continue
-                    if (version == SNAPMAKER_VERSION and
-                            (name, digest[7:], size) !=
-                            (SNAPMAKER_ASSET, SNAPMAKER_SHA256, SNAPMAKER_SIZE)):
-                        continue
-                    if (version == SNAPMAKER_243_VERSION and
-                            (name, digest[7:], size) !=
-                            (SNAPMAKER_243_ASSET, SNAPMAKER_243_SHA256, SNAPMAKER_243_SIZE)):
+                    if (version in SNAPMAKER_REVIEWED_IDENTITIES and
+                            (name, digest[7:], size) != SNAPMAKER_REVIEWED_IDENTITIES[version]):
                         continue
                     releases.append({
                         "engine": engine, "version": version,
                         "bundle_sha256": digest[7:], "bundle_url": expected_url,
                         "binary_sha256": None, "architecture": "linux/amd64",
                         "notes": f"Official Snapmaker Orca {version}",
-                        "asset_size": size,
+                        "asset_size": size, "prerelease": prerelease,
                     })
                     seen_versions.add(version)
                     break
@@ -1022,12 +1039,12 @@ def _install(op_id, release):
     target = base / version
     stage = None
     try:
-        if engine == "snapmakerorca" and version == SNAPMAKER_243_VERSION:
-            expected_url = ("https://github.com/Snapmaker/OrcaSlicer/releases/download/v"
-                            + SNAPMAKER_243_VERSION + "/" + SNAPMAKER_243_ASSET)
+        if engine == "snapmakerorca" and version in SNAPMAKER_REVIEWED_IDENTITIES:
+            asset, digest, size = SNAPMAKER_REVIEWED_IDENTITIES[version]
+            expected_url = f"https://github.com/Snapmaker/OrcaSlicer/releases/download/v{version}/{asset}"
             if (release.get("bundle_url"), release.get("bundle_sha256"), release.get("asset_size")) != (
-                    expected_url, SNAPMAKER_243_SHA256, SNAPMAKER_243_SIZE):
-                raise ValueError("Snapmaker Orca 2.4.3 release identity is not approved.")
+                    expected_url, digest, size):
+                raise ValueError(f"Snapmaker Orca {version} release identity is not approved.")
         bundled_orca = (
             engine == "orcaslicer"
             and version == REVIEWED_ORCA_VERSION

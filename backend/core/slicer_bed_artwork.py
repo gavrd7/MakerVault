@@ -23,7 +23,7 @@ from .slicer_official_profiles import VENDORS as ORCA_VENDORS
 from .slicer_creality_official_profiles import VENDORS as CREALITY_VENDORS
 from .slicer_elegoo_official_profiles import SOURCE as ELEGOO_SOURCE, VENDORS as ELEGOO_VENDORS
 from .slicer_snapmaker_official_profiles import (
-    VENDORS as SNAPMAKER_VENDORS, snapmaker_profile_source,
+    VENDORS as SNAPMAKER_VENDORS, snapmaker_profile_source, BUNDLED_PROFILE_REFS,
 )
 from .slicer_prusa_official_profiles import VENDORS as PRUSA_VENDORS, _native_sections
 from .slicer_official_release_resolver import resolve_official_release
@@ -143,7 +143,7 @@ def official_asset_source(profile, kind="texture"):
         return None
     ref = release.ref
     provenance_source, provenance_ref, profile_root = source, ref, None
-    if profile.engine == "snapmakerorca" and release.version == "2.4.3":
+    if profile.engine == "snapmakerorca" and release.version in BUNDLED_PROFILE_REFS:
         # The machine-model metadata is in the matching publisher profile
         # repository; artwork files are still in the engine source tree.
         ps, pr, root = snapmaker_profile_source("Snapmaker", release.version)
@@ -164,8 +164,8 @@ def official_asset_source(profile, kind="texture"):
     if not provenance or provenance.group(1) not in vendors:
         return None
     vendor = provenance.group(1)
-    if profile.engine == "snapmakerorca" and release.version == "2.4.3" and vendor == "Snapmaker" and profile_root is None:
-        return None  # The app source does not define these 2.4.3 presets.
+    if profile.engine == "snapmakerorca" and release.version in BUNDLED_PROFILE_REFS and vendor == "Snapmaker" and profile_root is None:
+        return None  # The app source does not define these bundled presets.
     key = "bed_texture" if kind == "texture" else "bed_model"
     try:
         if profile.engine in ("orcaslicer", "snapmakerorca"):

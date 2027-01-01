@@ -21,10 +21,17 @@ BUNDLED_243_PROFILE_SOURCE = "Snapmaker/snapmaker-profiles"
 BUNDLED_243_PROFILE_REF = "bcc264bdac86110bfe9a87b2bb5c65a1b5186177"
 
 
+BUNDLED_PROFILE_REFS = {
+    "2.4.2": BUNDLED_243_PROFILE_REF,
+    "2.4.3": BUNDLED_243_PROFILE_REF,
+    "2.5.0-beta": "1d1a3745a901408c9e816f9618bb1b169e247de6",
+}
+
+
 def snapmaker_profile_source(vendor, version):
     release = resolve_official_release(ENGINE, version)
-    if vendor == "Snapmaker" and version == "2.4.3":
-        source, ref = BUNDLED_243_PROFILE_SOURCE, BUNDLED_243_PROFILE_REF
+    if vendor == "Snapmaker" and version in BUNDLED_PROFILE_REFS:
+        source, ref = BUNDLED_243_PROFILE_SOURCE, BUNDLED_PROFILE_REFS[version]
         return source, ref, f"https://raw.githubusercontent.com/{source}/{ref}"
     return (release.source, release.ref,
             f"https://raw.githubusercontent.com/{release.source}/{release.ref}/resources/profiles")
