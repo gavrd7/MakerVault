@@ -2,7 +2,6 @@
 from __future__ import annotations
 import hashlib
 import json
-import os
 from pathlib import Path
 import subprocess
 
@@ -17,14 +16,16 @@ BINARY = APP / "bin/slic3r-app-launcher"
 DATA = WORK / "profile-data"
 
 def run(*args):
-    loader, = sorted(p for p in RUNTIME.rglob("ld-linux-x86-64.so.2")
+    loaders = sorted(p for p in RUNTIME.rglob("ld-linux-x86-64.so.2")
                      if p.is_file() and not p.is_symlink())
+    assert loaders
+    loader = loaders[0]
     paths = [RUNTIME / "lib", RUNTIME / "lib/x86_64-linux-gnu",
              RUNTIME / "lib64", APP / "lib", APP / "lib64"]
     cmd = [str(loader), "--library-path", ":".join(map(str, paths)), str(BINARY),
            *map(str,args)]
     result = subprocess.run(cmd, cwd=WORK, env={"HOME": "/work", "TMPDIR": "/tmp",
-        "XDG_RUNTIME_DIR":"/tmp", "LANG":"C.UTF-8", "LC_ALL":"C.UTF-8",
+        "XDG_RUNTIME_DIR":str(WORK / ".runtime"), "LANG":"C.UTF-8", "LC_ALL":"C.UTF-8",
         "PATH":"/usr/bin:/bin"}, capture_output=True, text=True, timeout=180)
     print("CLI", args, "exit", result.returncode, result.stdout[-1200:], result.stderr[-3000:], flush=True)
     result.check_returncode()
@@ -42,6 +43,7 @@ def main():
     assert not (APP/"bin/prusa-slicer").exists()
     assert "3.0.0-beta1" in run("--version")
     print("Beta ELF SHA256:",hashlib.sha256(BINARY.read_bytes()).hexdigest(), flush=True)
+    (WORK / ".runtime").mkdir(mode=0o700)
     DATA.mkdir()
     model_file=WORK/"printers.json"
     run("--datadir",DATA,"--query-printer-models","--output",model_file)
@@ -59,8 +61,8 @@ def main():
     for process in options:
         tools=names(process["tool_print_profiles"])
         materials=names(process["filament_profiles"])
-        if "0.20mm" in process["name"] and tools and "Prusament PLA" in materials:
-            selected=(process["name"],tools[0],"Prusament PLA")
+        if process["name"] == "0.20mm STRUCTURAL @MK4S 0.4" and tools and "Prusament PLA @MK4S 0.4" in materials:
+            selected=(process["name"],tools[0],"Prusament PLA @MK4S 0.4")
             break
     assert selected,"No eligible stock 0.20mm process/tool/Prusament PLA combination"
     process,tool,material=selected
@@ -69,13 +71,13 @@ def main():
     saved=WORK/"stock.json"
     run("--datadir",DATA,"--printer-profile",printer,"--print-profile",process,
         "--tool-print-profile",tool,"--material-profile",material,
-        "--save",saved,incoming)
+        "--no-binary-gcode","--save",saved,incoming)
     config=read_json(saved)
     assert isinstance(config,dict) and len(config)>=2
     print("Native JSON top-level keys",sorted(config),flush=True)
     print("Native JSON SHA256",hashlib.sha256(saved.read_bytes()).hexdigest(),flush=True)
     result=WORK/"output.gcode"
-    run("--datadir",DATA,"--load",saved,"--export-gcode","--output",result,incoming)
+    run("--datadir",DATA,"--load",saved,"--no-binary-gcode","--export-gcode","--output",result,incoming)
     assert result.is_file() and 0<result.stat().st_size<64*1024*1024
     raw=result.read_bytes()
     counts=audit_prusa_positive_e(raw)
