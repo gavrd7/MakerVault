@@ -312,3 +312,35 @@ permanent publication; temporary Actions artifacts are not a permanent
 offer, and producing a companion is not by itself a legal compliance
 determination. Full application CI and explicit maintainer approval
 remain separate gates.
+
+### Exact review artifacts and publication checklist
+
+The latest hosted checks on `c3adce7e` are green:
+[normal publisher-direct installer](https://github.com/gavrd7/MakerVault/actions/runs/53282702082),
+[app and native end-to-end qualification](https://github.com/gavrd7/MakerVault/actions/runs/53282702104)
+(including the exact split Engine Manager operation), and
+[source companion preparation](https://github.com/gavrd7/MakerVault/actions/runs/53282702168).
+
+| Temporary review artifact | Inner archive bytes | Inner SHA-256 | Outer Actions ZIP SHA-256 |
+| --- | ---: | --- | --- |
+| [App-only 18458554396](https://github.com/gavrd7/MakerVault/actions/runs/53282702082/artifacts/18458554396) | 147461603 | `26121f3ee4784d05d486e8ae470e5b15ad1283189c3bb75dce8a7be873d66550` | `65e26fa2afc31efa1186610c9d938a6b3be88e2533e655a06584d31ce291eb23` |
+| [Source companion 18459392811](https://github.com/gavrd7/MakerVault/actions/runs/53282702168/artifacts/18459392811) | 647389557 | `6dcc57973e9b75610392c84d790e288b0cc55546db5b37a5a6096a6475532a58` | `9cca2c17c8ff7de954e5b95222de265d4ead4d2e49440dc59f59a867710c05b9` |
+
+The companion contains 55 source archives and 530 exact notice payloads,
+with three original publisher-direct/binary build inputs identified but
+not included. Both artifacts are temporary and expire on January 9, 2027.
+A separate independent review workflow verifies the exact outer/inner
+digests, app-only layout, native binary identity, original source inventory,
+included individual source and notice digests and the embedded index.
+It does not execute any package or approve publication.
+
+Before permanent publication: review the source and notices/delivery terms
+for the built application; pass required full CI after the dependency fix;
+obtain maintainer approval of the exact binary and corresponding source
+assets and explicit prerelease tag; confirm the public downloaded bytes
+match these identities; in a separately reviewed commit update both
+`APPROVED_ASSET` pins and `SPLIT_PACKAGE` selections to the same
+independently reviewed tuple. Re-run the normal install/slice/rollback
+against the actual published prerelease. Do not use the Actions artifact
+URL in the installer. The existing Prusa 2.x release path, stable defaults,
+and existing user installations remain independent.
