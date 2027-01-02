@@ -7,7 +7,7 @@ to official AppImages, official Prusa Flatpak and official Anycubic DEBs.
 """
 
 
-def automatically_activate_installed_engine(active_engines, engine):
+def automatically_activate_installed_engine(active_engines, engine, *, prerelease=False):
     """Auto-activate first installation; preserve the selected version on update.
 
     Existing independently selected engines never block first installation
@@ -18,4 +18,4 @@ def automatically_activate_installed_engine(active_engines, engine):
         raise ValueError("Invalid active engine inventory.")
     if not isinstance(engine, str) or not engine:
         raise ValueError("Invalid engine identity.")
-    return engine not in active_engines
+    return not prerelease and engine not in active_engines

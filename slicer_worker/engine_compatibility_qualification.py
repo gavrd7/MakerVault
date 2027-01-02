@@ -5,6 +5,8 @@ Only engine-specific worker/backend feature gates can admit native features.
 Installer CLI startup never counts as a G-code, printer or parity test.
 """
 import json
+import os
+import stat
 from pathlib import Path
 import re
 
@@ -114,12 +116,33 @@ def read_qualification(store, engine, version, binary_sha256):
         return None
     base = Path(store) / "versions" / engine / version
     path = base / FILENAME
-    if (any(p.is_symlink() for p in (Path(store), Path(store) / "versions",
-                                     base.parent, base, path))
-            or not path.is_file() or path.stat().st_size > 8192):
-        return None
+    parents = (Path(store), Path(store) / "versions", base.parent, base)
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        # Inventory and receipt reads are not one atomic snapshot: a version
+        # can be removed, renamed or replaced between status polling and a
+        # lifecycle operation. Treat missing evidence as unknown, not a 500.
+        if (any(p.is_symlink() for p in (*parents, path)) or not path.is_file()):
+            return None
+        # The actual open descriptor owns the bounds and regular-file check.
+        # O_NOFOLLOW rejects a swapped symlink; O_NONBLOCK avoids waiting on
+        # a FIFO substituted between the directory checks and the open.
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as receipt:
+            opened = os.fstat(receipt.fileno())
+            if not stat.S_ISREG(opened.st_mode) or opened.st_size > 8192:
+                return None
+            raw = receipt.read(8193)
+            closed = os.fstat(receipt.fileno())
+            current = path.stat(follow_symlinks=False)
+        def identity(st):
+            return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+        if (len(raw) > 8192 or len(raw) != opened.st_size
+                or not stat.S_ISREG(current.st_mode)
+                or identity(opened) != identity(closed)
+                or identity(opened) != identity(current)
+                or any(p.is_symlink() for p in parents)):
+            return None
+        data = json.loads(raw.decode("utf-8"))
         if (not isinstance(data, dict) or set(data) != {
                 "schema_version", "engine", "version", "binary_sha256",
                 "cli_startup", "features", "complete_feature_parity"}

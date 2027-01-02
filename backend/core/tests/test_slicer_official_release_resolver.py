@@ -26,6 +26,7 @@ class ExactOfficialCatalogueReleaseTests(SimpleTestCase):
             "bambustudio": {
                 "02.08.02.61": ("bambulab/BambuStudio", "926a7192574bcb9b3a732e1ec59a46d79cb45466"),
                 "02.09.02.62": ("bambulab/BambuStudio", "23a33758933e712c6041e1f8f135f7d6b50004aa"),
+                "02.09.02.65": ("bambulab/BambuStudio", "7aff212e8ab491fb29065973e65de5e5fe0918b8"),
                 "02.09.01.70": ("bambulab/BambuStudio", "v02.09.01.70"),
             },
             "prusaslicer": {
