@@ -28,6 +28,7 @@ import { paintPreview, paintPreviewDelta } from "./slicerColourPaintPreview";
 import { createPaintRegions, appendPaintRegion } from "./slicerPaintRegions";
 import { clearPaintRegionOverlay } from "./slicerPaintRegionsPreview";
 import { filterSupportOverhangFaces } from "./slicerSupportOverhang";
+import { inspectSupportRisk, supportRiskPose, printabilityAdvisories } from "./slicerPrintability.js";
 import {createSupportPaint,applySupportPaint} from "./slicerSupportPainting.js";
 import {supportPaintPreview,clearSupportPaintPreview} from "./slicerSupportPaintPreview.js";
 import {createSemanticPaint,applySemanticPaint} from "./slicerSemanticPainting.js";
@@ -321,7 +322,7 @@ export default function SlicerPlateEditor({
   variableLayerPreview = null, onVariableLayerHeightPick, onVariableLayerHeightCommit,
   localAssets = [], onLocalAssetsChange, onExitToolMode, onPlateIssuesChange, toolbar = null, paintControls = null,
   primeTower = null, onPrimeTowerChange, primeTowerEnabled = false, primeTowerWidth = 35,
-  validationRefreshKey = 0, allowBundledArtwork = true,
+  validationRefreshKey = 0, allowBundledArtwork = true, supportSettingState = "unknown",
 }) {
   const hostRef = useRef(null);
   const sceneRef = useRef(null);
@@ -356,6 +357,8 @@ export default function SlicerPlateEditor({
   variableLayerRef.current={preview:variableLayerPreview,pick:onVariableLayerHeightPick,commit:onVariableLayerHeightCommit};
   const [localSelected, setLocalSelected] = useState("");
   const [showNativeArtwork, setShowNativeArtwork] = useState(true);
+  const [supportRiskRows,setSupportRiskRows]=useState([]);
+  const [showSupportRisk,setShowSupportRisk]=useState(false);
   const [sectionPercent, setSectionPercent] = useState(100);
   const [sectionAxis, setSectionAxis] = useState("z");
   const sectionPercentRef = useRef(100);
@@ -535,9 +538,61 @@ export default function SlicerPlateEditor({
   const conflictIds = new Set(overlapWarnings.flatMap(row => row.id.split(":")));
   const issueSignature = JSON.stringify(objects);
   const issueKey = JSON.stringify(plateIssues.map(row => [row.id, row.message]));
+  // Advisory state is intentionally separate from placement blockers.
+  // A transform or replacement invalidates stale geometry immediately.
+  const currentRiskRows=supportRiskRows.filter(row=>objects.some(item=>
+    item.instance_id===row.id && supportRiskPose(item)===row.pose &&
+    desiredPreviews.get(row.id)?.key===row.sourceKey));
+  const supportAdvisories=printabilityAdvisories(currentRiskRows,objects,supportSettingState);
+  const supportKey=JSON.stringify(supportAdvisories);
+  const clearRiskOverlay=mesh=>{
+    const overlay=mesh.userData.supportRiskOverlay;
+    if(overlay){mesh.remove(overlay);overlay.geometry.dispose();overlay.material.dispose();
+      delete mesh.userData.supportRiskOverlay;}
+  };
+  useEffect(()=>{
+    const state=sceneRef.current;
+    if(!state)return;
+    const rows=[];
+    let remainingTriangles=500000;
+    for(const [index,item] of objects.entries()){
+      const mesh=state.meshes.get(item.instance_id);
+      const sourceKey=desiredPreviews.get(item.instance_id)?.key;
+      if(!mesh||!sourceKey||sourceKey!==mesh.userData.sourceKey)continue;
+      const pose=supportRiskPose(item);
+      if(mesh.userData.supportRisk?.pose!==pose){
+        clearRiskOverlay(mesh);
+        const positions=mesh.geometry.getAttribute("position")?.array;
+        const count=(positions?.length||0)/9;
+        const allowed=count<=remainingTriangles;
+        if(allowed)remainingTriangles-=count;
+        mesh.userData.supportRisk={pose,...inspectSupportRisk(allowed?positions:null,item)};
+      }
+      const {checked,raised,areaMm2,faces,highlightLimited}=mesh.userData.supportRisk;
+      rows.push({id:item.instance_id,sourceKey,pose,checked,raised,areaMm2,highlightLimited,
+        label:sourceFiles.find(f=>String(f.id)===String(item.asset_id))?.name||"Model "+(index+1)});
+      // The overlay is opt-in, separate from original geometry and painting.
+      const visible=showSupportRisk&&!toolMode.startsWith("paint")&&toolMode!=="variable_layers";
+      if(!visible||!faces.length){clearRiskOverlay(mesh);continue;}
+      if(!mesh.userData.supportRiskOverlay){
+        const positions=mesh.geometry.getAttribute("position").array;
+        const vertices=new Float32Array(faces.length*9);
+        faces.forEach((face,i)=>vertices.set(positions.subarray(face*9,face*9+9),i*9));
+        const geometry=new THREE.BufferGeometry();
+        geometry.setAttribute("position",new THREE.BufferAttribute(vertices,3));
+        const material=new THREE.MeshBasicMaterial({color:"#f59e0b",side:THREE.DoubleSide,
+          polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,
+          clippingPlanes:[state.sectionPlane]});
+        const overlay=new THREE.Mesh(geometry,material);
+        overlay.raycast=()=>{};
+        mesh.add(overlay);mesh.userData.supportRiskOverlay=overlay;
+      }
+    }
+    setSupportRiskRows(current=>JSON.stringify(current)===JSON.stringify(rows)?current:rows);
+  },[objects,dimensions,previewKey,showSupportRisk,toolMode]);
   useEffect(() => {
-    onPlateIssuesChange?.({ signature: issueSignature, issues: plateIssues });
-  }, [issueSignature, issueKey, onPlateIssuesChange, validationRefreshKey]);
+    onPlateIssuesChange?.({ signature: issueSignature, issues: plateIssues, advisories:supportAdvisories });
+  }, [issueSignature, issueKey, supportKey, onPlateIssuesChange, validationRefreshKey]);
 
   function arrangeModels(items = objects, announce = true) {
     if (items.some(item => !dimensionsRef.current[item.instance_id])) {
@@ -3106,6 +3161,7 @@ export default function SlicerPlateEditor({
       scene.remove(measurementOverlay);
       for (const mesh of meshes.values()) {
         syncModifierOverlays(mesh, {modifier_volumes: []}, sectionPlane);
+        clearRiskOverlay(mesh);
         clearPaintRegionOverlay(mesh);
           clearSupportPaintPreview(mesh);
           clearSemanticPaintPreview(mesh,"seam");
@@ -3234,6 +3290,7 @@ export default function SlicerPlateEditor({
     for (const [id, mesh] of state.meshes) {
       if (desired.get(id)?.key === mesh.userData.sourceKey) continue;
       if (state.transform.object === mesh) state.transform.detach();
+      clearRiskOverlay(mesh);
       clearPaintRegionOverlay(mesh);
       clearSupportPaintPreview(mesh);
       clearSemanticPaintPreview(mesh, "seam");
@@ -4111,6 +4168,17 @@ export default function SlicerPlateEditor({
       <ul>{overlapWarnings.map(row => <li key={row.id}>{row.message}</li>)}</ul>
       Separate the highlighted models before slicing. Saving a draft remains available.
     </div>}
+
+    {supportAdvisories.length>0 && <div role="status" className="slicerPlateHint">
+      <strong>Printability advisory · possible support needs</strong>
+      <ul>{supportAdvisories.map(row=><li key={row.id}>{row.label}: {row.raised?"Raised above the bed. ":""}
+        {row.areaMm2>0?row.areaMm2+" mm² of steep downward-facing surface. ":""}
+        {row.support==="disabled"?"Supports are disabled.":row.support==="enabled"?"Supports enabled; inspect the sliced result.":"Check support settings."}</li>)}</ul>
+      <label><input type="checkbox" checked={showSupportRisk} onChange={event=>setShowSupportRisk(event.target.checked)}/> Highlight potential overhangs</label>
+      <p>Geometry estimate only. Bridges, stacked parts, painted and designed supports may be printable; slicing remains available.</p>
+      {currentRiskRows.some(row=>row.highlightLimited)&&<small>Highlight limited on dense meshes.</small>}
+    </div>}
+    {currentRiskRows.some(row=>!row.checked)&&<p role="status" className="slicerPlateHint">Support estimate unavailable for some dense or ambiguous geometry. Review the sliced layers.</p>}
 
     {objects.length > 0 && <p role="status" className="slicerPlateHint">{objects.length} model{objects.length === 1 ? "" : "s"} on the plate
       {plateIssues.length ? " · Draft can be saved; slicing blocked until conflicts are fixed." : " · No model placement conflicts detected."}</p>}

@@ -496,4 +496,6 @@ def inspect_asset(asset):
     preview = sample[:MAX_PREVIEW_BYTES].decode("utf-8", errors="replace")
     if len(sample) > MAX_PREVIEW_BYTES:
         preview = preview.rsplit("\n", 1)[0]
-    return {"analysis": report, "preview": preview, "preview_truncated": len(sample) > MAX_PREVIEW_BYTES or truncated}
+    from .slicer_printability import printability_for_asset
+    return {"analysis": report, "preview": preview, "preview_truncated": len(sample) > MAX_PREVIEW_BYTES or truncated,
+            "printability": printability_for_asset(asset)}

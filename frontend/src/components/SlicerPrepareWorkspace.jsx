@@ -1,3 +1,4 @@
+import { supportSetting } from "./slicerPrintability.js";
 import {curaPlateProcess, CURA_PLATE_PROCESS, CURA_EXTERIOR_SURFACES, CURA_SPARSE_INFILL_PATTERNS} from "./slicerCuraNozzle.js";
 import {CURA_COLOUR_SWATCHES, curaPaintedSwatches} from "./slicerCuraColour.js";
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -3259,6 +3260,8 @@ export default function SlicerPrepareWorkspace({
           </div>
         </section> : <SlicerPlateEditor key={activePlateId} plateIndex={Math.max(0,plates.findIndex(item=>item.id===activePlateId))} plateCount={plates.length||1} toolbar={modelToolbar} paintControls={variableLayerPanel || paintPanel} files={files} localAssets={localAssets}
           onLocalAssetsChange={onLocalAssetsChange} onPlateIssuesChange={onPlateIssuesChange} validationRefreshKey={validationRefreshKey} objects={objects} onChange={updatePlate}
+          supportSettingState={supportSetting(curaPreviewMode ? curaPreviewMode.autoSupports :
+            (processOverrides.enable_support ?? nativeProcessFields.enable_support?.current ?? nativeProcessFields.support_material?.current))}
           primeTower={primeTower} onPrimeTowerChange={onPrimeTowerChange}
           primeTowerEnabled={curaPreviewMode
             ? !!(curaPreviewMode.towerEnabled && curaPreviewMode.towerWidth && curaToolsReady)

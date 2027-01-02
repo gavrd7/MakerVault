@@ -139,8 +139,8 @@ test("retrying a slice revalidates its current plate without leaving interactive
   assert.match(source, /setPlateValidation\(null\);\s*refreshPlateValidation\(value => value \+ 1\)/);
   assert.match(source, /validationRefreshKey=\{`\$\{plateValidationEpoch\}:\$\{busy \|\| loading\}`\}/);
   assert.match(prepare, /validationRefreshKey=\{validationRefreshKey\}/);
-  assert.match(editor, /\[issueSignature, issueKey, onPlateIssuesChange, validationRefreshKey\]/);
-  assert.match(editor, /onPlateIssuesChange\?\.\(\{ signature: issueSignature, issues: plateIssues \}\)/);
+  assert.match(editor, /\[issueSignature, issueKey, supportKey, onPlateIssuesChange, validationRefreshKey\]/);
+  assert.match(editor, /onPlateIssuesChange\?\.\(\{ signature: issueSignature, issues: plateIssues, advisories:supportAdvisories \}\)/);
   assert.match(prepare, /plateIssues\.signature !== JSON\.stringify\(objects\)/);
 });
 

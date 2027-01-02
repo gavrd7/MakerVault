@@ -671,7 +671,7 @@ test("conflicting transforms remain editable, highlight affected meshes and bloc
   const scene = read("SlicerPrepareWorkspace.jsx");
   const workbench = read("SlicerWorkbench.jsx");
   assert.match(editor, /conflictIds\.has\(item\.instance_id\)/);
-  assert.match(editor, /onPlateIssuesChange\?\.\(\{ signature: issueSignature, issues: plateIssues \}\)/);
+  assert.match(editor, /onPlateIssuesChange\?\.\(\{ signature: issueSignature, issues: plateIssues, advisories:supportAdvisories \}\)/);
   assert.match(editor, /bedX, bedY, true\)/);
   assert.match(scene, /conflictsBlockSlice/);
   assert.match(scene, /onPlateIssuesChange=\{onPlateIssuesChange\}/);

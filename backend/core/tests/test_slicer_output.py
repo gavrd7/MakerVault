@@ -66,6 +66,22 @@ class GeneratedSlicerFileTests(TestCase):
                 )
                 self.assertFalse(asset.metadata.get("printer_submission_verified", False))
 
+    def test_floating_region_advisory_does_not_block_private_slice(self):
+        from core.tests.test_slicer_printability import fixture
+        output=store_generated_gcode(self.job.pk, fixture())
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.status,"completed")
+        self.assertEqual(output.metadata["printability"]["status"],"warning")
+        self.assertEqual(output.metadata["printability"]["layers_mm"],[1.2])
+        self.assertFalse(FileAsset.objects.filter(pk=output.pk, category="gcode").exists())
+        self.client.force_login(self.owner)
+        result=self.client.get(f"/api/files/{output.pk}/gcode/inspect/")
+        self.assertEqual(result.status_code,200,result.content)
+        self.assertEqual(result.json()["printability"]["layers_mm"],[1.2])
+        from core.slicer_printability import printability_for_asset
+        output.sha256="0"*64
+        self.assertIsNone(printability_for_asset(output))
+
     def test_generated_filename_uses_source_stl_name(self):
         output = store_generated_gcode(self.job.pk, b"; generated\nG1 X1 Y1 E0.5\n")
         self.assertEqual(output.name, "shape.gcode")

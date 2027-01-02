@@ -1,3 +1,4 @@
+import { supportRiskConfirmation, supportSetting } from "./slicerPrintability.js";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../api";
 import {engineRequest, engineStatusUrl} from "../slicerEngineRequests";
@@ -1921,6 +1922,11 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     return new Error("MakerVault could not confirm the Cura draft save. Refresh Saved drafts before retrying.");
   }
 
+  function confirmSupportRisk() {
+    const message=supportRiskConfirmation(plateValidation,plateObjects);
+    return !message||window.confirm(message);
+  }
+
   async function submitCuraPlates({start}) {
     if (!curaRecipe?.bed.offline_queue_available || !canPrepare || busy) return;
     const plates = projectPlates.filter(plate => plate.objects.length || plate.volumes?.length);
@@ -1928,6 +1934,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       setError("Choose an owned printer and add at least one saved model to slice with Cura.");
       return;
     }
+    if(start&&!confirmSupportRisk())return;
     setError("");
     setNotice("Checking every Cura plate before saving…");
     setBusy(true);
@@ -1968,6 +1975,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
 
   async function slicePreparedCura({draftOnly = false} = {}) {
     if (!curaRecipe || !canPrepare || busy) return;
+    if(!draftOnly&&!confirmSupportRisk())return;
     setError("");
     setNotice(draftOnly ? "Saving the active Cura plate…" :
       curaQueuedSlice ? "Preparing the active plate for slicing…" : "Preparing the active plate for Cura preview…");
@@ -2277,6 +2285,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       setError("Select a native printer, filament and process profile before saving or slicing.");
       return;
     }
+    if(sliceNow&&!confirmSupportRisk())return;
     // Keep mesh and paint separate: large brush masks are uploaded as private
     // versioned assets first, and every job sends only compact references.
     setBusy(true);
@@ -3310,6 +3319,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
       objects={plateObjects}
       onChange={setPlateObjects}
       onPlateIssuesChange={setPlateValidation}
+      supportSettingState={supportSetting(processOverrides.enable_support)}
       defaultColor={selectedSpoolHex}
       onManualColorChange={instanceId => manuallyColouredModels.current.add(instanceId)}
       onPrimaryChange={id => update("input_asset_id", String(id))}
@@ -3986,6 +3996,10 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
               </button>}
             {job.can_slice && canPrepare && <button type="button" disabled={busy} onClick={() => startSlice(job)}>Slice now</button>}
             {mayCancel && (job.status === "draft" || job.status === "queued") && <button type="button" disabled={busy} onClick={() => cancelPending(job)}>Cancel {job.status === "queued" ? "queued slice" : "draft"}</button>}
+            {job.status==="completed"&&job.output_asset?.printability?.status==="warning"&&
+              <p role="status" className="slicerPlateHint"><strong>Printability advisory:</strong> possible disconnected extrusion at Z {job.output_asset.printability.layers_mm.join(", ")} mm. Inspect these layers before printing.</p>}
+            {job.status==="completed"&&job.output_asset?.printability?.status==="not_checked"&&
+              <small>Floating-region analysis unavailable for this output. Inspect the sliced layers.</small>}
             {job.status === "completed" && job.output_asset?.id &&
               <button type="button" onClick={() => setPreviewJobId(job.id)}>Preview G-code</button>}
             {job.settings?.workflow !== "quick" && job.status === "completed" && job.output_asset?.id && canPrint && !isSlicerSubmissionBlocked(job) && <button type="button" className="primary" disabled={busy} onClick={() => requestPrint(job)}>Print from slicer</button>}
