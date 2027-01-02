@@ -7,6 +7,7 @@ from django.contrib.auth.models import Permission
 from django.test import TestCase
 
 from core.models import FileAsset, Printer, SlicerProfile
+from core.slicer_official_profiles import OfficialProfileError
 
 
 class OfficialProfileApiTests(TestCase):
@@ -508,7 +509,7 @@ class OfficialProfileApiTests(TestCase):
                 self.assertEqual(response.json()["ref"], ref)
                 self.assertIn(version, response.json()["versions"])
         for engine, bad in (
-                ("orcaslicer", "7.3.1"), ("crealityprint", "../7.3.0"),
+                ("orcaslicer", "2.5.2"), ("crealityprint", "../7.3.0"),
                 ("bambustudio", "2.9.6"), ("prusaslicer", "../2.4.2"),
                 ("snapmakerorca", "../2.5.0"), ("crealityprint", "")):
             with self.subTest(engine=engine, bad=bad):
@@ -529,6 +530,30 @@ class OfficialProfileApiTests(TestCase):
                     })
                 self.assertEqual(response.status_code, 400, response.content)
                 chain.assert_not_called()
+
+    def test_orca_unavailable_future_catalogue_rejects_search_and_import(self):
+        self.client.force_login(self.user)
+        # Future version-shaped values now require exact upstream discovery,
+        # not a static allowlist. Do not depend on a live GitHub 404 in CI.
+        from core.slicer_official_release_resolver import _discover_orca_release
+        _discover_orca_release.cache_clear()
+        self.addCleanup(_discover_orca_release.cache_clear)
+        with patch("core.slicer_official_release_resolver._get_json",
+                   side_effect=OfficialProfileError("Official profile source is not currently available.")) as fetch, \
+             patch("core.slicer_api.official_profile_chain") as chain:
+            response = self.client.get(self.url, {
+                "engine": "orcaslicer", "version": "7.3.1", "catalogues": "1"})
+            self.assertEqual(response.status_code, 400, response.content)
+            self.assertIn("not currently available", response.json()["error"])
+            response = self.post(dict(self.payload, engine="orcaslicer", engine_version="7.3.1"))
+            self.assertEqual(response.status_code, 400, response.content)
+            self.assertIn("not currently available", response.json()["error"])
+            chain.assert_not_called()
+            self.assertEqual(fetch.call_count, 2)
+            for call in fetch.call_args_list:
+                self.assertEqual(call.args[0], "https://api.github.com/repos/OrcaSlicer/OrcaSlicer/releases/tags/v7.3.1")
+        self.assertFalse(SlicerProfile.objects.exists())
+        self.assertFalse(FileAsset.objects.exists())
 
     def test_orca_25_catalogue_search_and_manufacturer_brand_filter(self):
         self.client.force_login(self.user)
