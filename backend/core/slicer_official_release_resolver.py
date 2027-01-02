@@ -40,6 +40,7 @@ _RELEASES = {
     },
     "prusaslicer": {
         "2.9.7": ("prusa3d/PrusaSlicer", "version_2.9.7"),
+        "2.9.8": ("prusa3d/PrusaSlicer", "9d6d12461f0ac466fa3f923a266a6ba818ef464a"),
     },
     "snapmakerorca": {
         "2.4.0": ("Snapmaker/OrcaSlicer", "b1831e5dcb464172de33783142425aafda834fbc"),
@@ -193,7 +194,7 @@ def default_catalogue_version(engine):
     legacy_defaults = {
         "crealityprint": "7.3.1", "orcaslicer": "2.4.2",
         "bambustudio": "02.09.01.70", "snapmakerorca": "2.4.1",
-        "elegooslicer": "1.5.3.5",
+        "elegooslicer": "1.5.3.5", "prusaslicer": "2.9.7",
     }
     default = legacy_defaults.get(engine)
     if default in values:
