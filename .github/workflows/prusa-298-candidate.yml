@@ -1,0 +1,98 @@
+name: PrusaSlicer 2.9.8 signed candidate
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/prusa-298-candidate.yml'
+      - 'scripts/prusa_298_candidate.py'
+
+permissions:
+  contents: read
+
+jobs:
+  native-prusa-298:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download the exact source profile bundle
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/prusa-output"
+          chmod 0777 "$RUNNER_TEMP/prusa-output"
+          curl -fsSL --retry 2 --max-time 60 \
+            https://raw.githubusercontent.com/prusa3d/PrusaSlicer/9d6d12461f0ac466fa3f923a266a6ba818ef464a/resources/profiles/PrusaResearch.ini \
+            -o "$RUNNER_TEMP/prusa-output/PrusaResearch.ini"
+          echo "a6155d92471d3b0ae11bed051bb04a4c1157fd6b05fef22416eafd12bce9c839  $RUNNER_TEMP/prusa-output/PrusaResearch.ini" | sha256sum --check
+      - name: Test the real generic installer and worker image
+        run: |
+          docker build --file slicer_worker/Dockerfile.generic --tag prusa-298-candidate .
+      - name: Install the exact signed Flathub app using installer UID 10002
+        run: |
+          set -euo pipefail
+          store="$RUNNER_TEMP/prusa-store"
+          mkdir "$store"
+          sudo chown 10002:10002 "$store"
+          docker run --rm --network bridge --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 3g \
+            --user 10002:10002 --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --tmpfs /var/tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$store:/opt/engine-store:rw" \
+            --entrypoint python3 prusa-298-candidate -c '
+          from slicer_worker.engine_installer_service import (
+              STORE, OPERATIONS, _install_official_prusa, _manifest)
+          from slicer_worker.prusa_flatpak_distribution import (
+              discover_official_prusa, parse_official_prusa_release, run_flatpak)
+          from slicer_worker.engine_compatibility_qualification import read_qualification
+          commit = "1e56c9157b538e72cbe2ba68ef8207deb7a37faef3c27a1d7bb760d4ff592bfa"
+          release = discover_official_prusa(STORE)
+          if release["bundle_sha256"] != commit:
+              release = parse_official_prusa_release(run_flatpak(STORE, [
+                  "remote-info", "--commit=" + commit, "flathub", "com.prusa3d.PrusaSlicer"]))
+          assert release["version"] == "2.9.8" and release["bundle_sha256"] == commit, release
+          operation = "candidate"
+          OPERATIONS[operation] = {"id": operation, "status": "queued"}
+          _install_official_prusa(operation, release)
+          assert OPERATIONS[operation]["status"] == "completed", OPERATIONS[operation]
+          row = _manifest(STORE)["engines"]["prusaslicer"]
+          assert row["version"] == "2.9.8", row
+          proof = read_qualification(STORE, "prusaslicer", "2.9.8", row["binary_sha256"])
+          assert proof["features"]["single_material_gcode"] == "passed", proof
+          print("PASS installer UID 10002 staged exact signed official candidate", row)
+          '
+      - name: Run exact publisher CLI through restricted offline worker UID 10001
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 4g \
+            --user 10001:10001 --env HOME=/tmp --env TMPDIR=/tmp \
+            --env PYTHONPATH=/tmp:/tmp/mv-backend:/opt/makervault-slicer \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$RUNNER_TEMP/prusa-store:/opt/engine-store:ro" \
+            --volume "$RUNNER_TEMP/prusa-output:/work:rw" \
+            --volume "$GITHUB_WORKSPACE/backend:/tmp/mv-backend:ro" \
+            --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
+            --entrypoint python3 prusa-298-candidate \
+            /tmp/scripts/prusa_298_candidate.py \
+            /opt/engine-store/versions/prusaslicer/2.9.8/flatpak-app/bin/prusa-slicer \
+            /work/PrusaResearch.ini /work
+      - name: Verify shared G-code thumbnail path preserves native commands
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends python3-pil
+          PYTHONPATH=backend /usr/bin/python3 - "$RUNNER_TEMP/prusa-output" <<'PY'
+          from pathlib import Path
+          import sys
+          from core.slicer_gcode_thumbnails import add_gcode_thumbnails, THUMBNAIL
+          def commands(raw):
+              return [line for line in raw.splitlines() if line.strip() and not line.lstrip().startswith(b";")]
+          for name in ("mk4s-0.4.gcode", "mk4s-0.6.gcode", "xl-two-tool.gcode"):
+              raw = (Path(sys.argv[1]) / name).read_bytes()
+              result, sizes = add_gcode_thumbnails(raw)
+              assert THUMBNAIL.search(result), name
+              assert commands(raw) == commands(result), name
+              print("PASS", name, "native preserved or generated thumbnails", sizes)
+          PY
