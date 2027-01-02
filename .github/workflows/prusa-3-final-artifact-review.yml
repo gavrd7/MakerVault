@@ -1,0 +1,42 @@
+name: Prusa 3 independent app and source byte review (not published)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/prusa-3-final-artifact-review.yml'
+      - 'scripts/prusa3_final_artifact_review.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Retrieve only exact previously qualified review artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = gavrd7/MakerVault
+          for run in 53282702082 53282702168; do
+            gh api "repos/gavrd7/MakerVault/actions/runs/$run" --jq '.head_sha + " " + .conclusion' | grep -Fx 'c3adce7ebec93e6792f9bea5142ec3c75c8bfef1 success'
+          done
+          gh api repos/gavrd7/MakerVault/actions/artifacts/18458554396 --jq '.digest + " " + (.expired|tostring)' | grep -Fx 'sha256:65e26fa2afc31efa1186610c9d938a6b3be88e2533e655a06584d31ce291eb23 false'
+          gh api repos/gavrd7/MakerVault/actions/artifacts/18459392811 --jq '.digest + " " + (.expired|tostring)' | grep -Fx 'sha256:9cca2c17c8ff7de954e5b95222de265d4ead4d2e49440dc59f59a867710c05b9 false'
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            https://api.github.com/repos/gavrd7/MakerVault/actions/artifacts/18458554396/zip -o "$RUNNER_TEMP/app-review.zip"
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            https://api.github.com/repos/gavrd7/MakerVault/actions/artifacts/18459392811/zip -o "$RUNNER_TEMP/source-review.zip"
+      - name: Independently verify app, source and notice bytes without extraction or execution
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. python3 scripts/prusa3_final_artifact_review.py "$RUNNER_TEMP/app-review.zip" "$RUNNER_TEMP/source-review.zip" "$RUNNER_TEMP/review-work" | tee "$RUNNER_TEMP/artifact-proof.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prusa3-independent-artifact-proof
+          path: ${{ runner.temp }}/artifact-proof.txt
+          retention-days: 7

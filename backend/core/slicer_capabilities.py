@@ -41,6 +41,10 @@ def native_capabilities(engine, version, *, reviewed_anycubic_native=False,
                   "these annotations. Try the OrcaSlicer editor for draft "
                   "work; native slicing is still pending.")
     result = {key: {"status": state, "reason": reason} for key in FEATURES}
+    if engine == "prusaslicer" and isinstance(version,str) and version.startswith("3."):
+        return {key:{"status":"draft_only","reason":
+                 "Prusa 3 beta is qualified only for unchanged single-material stock STL slices; native surface and layer edits remain draft-only."}
+                for key in FEATURES}
     if engine == "prusaslicer" and version:
         result["colour_paint"] = {
             "status": "test_only",

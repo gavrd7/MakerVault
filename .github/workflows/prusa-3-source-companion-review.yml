@@ -1,0 +1,48 @@
+name: Prusa 3 application source companion review (not published)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/prusa-3-source-companion-review.yml'
+      - 'scripts/prusa3_companion_review.py'
+      - 'scripts/test_prusa3_companion_review.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prepare-source-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact reviewed source evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = gavrd7/MakerVault
+          gh api repos/gavrd7/MakerVault/actions/runs/53264459243 --jq '.head_sha + " " + .conclusion' | grep -Fx 'af07dc42c2a650c8c0241632ebaaae1acb6be65b success'
+          gh api repos/gavrd7/MakerVault/actions/artifacts/18451894339 --jq '.digest + " " + (.expired|tostring)' | grep -Fx 'sha256:1daa6438c35b59958901176714960326b4c792b39dfa4364f23f3da6e75bf1ba false'
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" \
+            -H 'Accept: application/vnd.github+json' \
+            https://api.github.com/repos/gavrd7/MakerVault/actions/artifacts/18451894339/zip \
+            -o "$RUNNER_TEMP/source-evidence.zip"
+          echo "1daa6438c35b59958901176714960326b4c792b39dfa4364f23f3da6e75bf1ba  $RUNNER_TEMP/source-evidence.zip" | sha256sum -c
+      - name: Retrieve exact inputs and assemble review-only source companion
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. python3 -m unittest scripts.test_prusa3_source_review scripts.test_prusa3_companion_review -v
+          PYTHONPATH=. python3 scripts/prusa3_companion_review.py \
+            "$RUNNER_TEMP/source-evidence.zip" "$RUNNER_TEMP/source-review" \
+            "$RUNNER_TEMP/prusa3-app-source-companion-review.tar.gz" | tee "$RUNNER_TEMP/source-proof.txt"
+          sha256sum "$RUNNER_TEMP/prusa3-app-source-companion-review.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prusa3-source-companion-review-not-published
+          path: |
+            ${{ runner.temp }}/prusa3-app-source-companion-review.tar.gz
+            ${{ runner.temp }}/source-review/source-companion-index.json
+            ${{ runner.temp }}/source-proof.txt
+          retention-days: 7
