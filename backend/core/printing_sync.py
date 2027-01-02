@@ -31,6 +31,7 @@ from .models import (
     Spool,
 )
 from .printing_integrations import normalise_service_url
+from .spoolman_client import SpoolmanClient, SpoolmanError, SpoolmanConnectionError
 
 
 logger = logging.getLogger(__name__)
@@ -83,11 +84,6 @@ def _normalise_hex(value: str | None) -> str:
     return ""
 
 
-def _spoolman_api_root(endpoint_url: str) -> str:
-    base = normalise_service_url(endpoint_url)
-    return base if base.endswith("/api/v1") else base + "/api/v1"
-
-
 def _spoolman_response_error(response) -> str:
     """Extract Spoolman's useful API error text without exposing HTML bodies."""
     detail = ""
@@ -107,19 +103,16 @@ def _spoolman_response_error(response) -> str:
     return f"HTTP {response.status_code}"
 
 
-def _spoolman_get_spools(endpoint_url: str) -> tuple[str, list[dict]]:
-    root = _spoolman_api_root(endpoint_url)
+def _spoolman_get_spools(setting: PrintingIntegrationSetting) -> tuple[SpoolmanClient, list[dict]]:
     try:
-        response = requests.get(
-            root + "/spool",
-            params={"allow_archived": "false"},
-            headers={"User-Agent": "MakerVault/0.6 (Spoolman sync)"},
-            timeout=(4, 20),
-        )
-    except requests.RequestException as exc:
-        raise PrintingSyncConnectionError("MakerVault could not reach the Spoolman server.") from exc
+        client = SpoolmanClient.from_setting(setting)
+        response = client.request("GET", "/spool", params={"allow_archived": "false"})
+    except SpoolmanConnectionError as exc:
+        raise PrintingSyncConnectionError(str(exc)) from None
+    except SpoolmanError as exc:
+        raise PrintingSyncError(str(exc)) from None
     if response.status_code != 200:
-        raise PrintingSyncError(f"Spoolman returned {_spoolman_response_error(response)} while reading spools.")
+        raise PrintingSyncError(f"Spoolman returned {_spoolman_response_error(response) if client.method == 'none' else f'HTTP {response.status_code}'} while reading spools.")
     try:
         payload = response.json()
     except ValueError as exc:
@@ -127,7 +120,7 @@ def _spoolman_get_spools(endpoint_url: str) -> tuple[str, list[dict]]:
     if not isinstance(payload, list):
         raise PrintingSyncError("Spoolman returned an unexpected spool list.")
     # Defensive filtering for older servers or proxies that ignore the query.
-    return root, [row for row in payload if isinstance(row, dict) and not row.get("archived")]
+    return client, [row for row in payload if isinstance(row, dict) and not row.get("archived")]
 
 
 def _normalise_match_text(value) -> str:
@@ -416,7 +409,7 @@ def resolve_spoolman_review(
     if action in {"link", "create"}:
         if external_id in ignored:
             raise PrintingSyncError("This spool is excluded from Spoolman imports.")
-        root, active_spools = _spoolman_get_spools(setting.endpoint_url)
+        client, active_spools = _spoolman_get_spools(setting)
         remote = next((row for row in active_spools if str(row.get("id")) == external_id), None)
         if remote is None:
             raise PrintingSyncError("This spool is no longer active in Spoolman. Sync again to refresh the review list.")
@@ -437,7 +430,7 @@ def resolve_spoolman_review(
             spool=spool,
             provider="spoolman",
             external_id=external_id,
-            external_url=f"{root.rsplit('/api/v1', 1)[0]}/spool/show/{external_id}",
+            external_url=f"{client.root.rsplit('/api/v1', 1)[0]}/spool/show/{external_id}",
             sync_direction=setting.sync_direction,
             last_synced_at=now,
             sync_metadata={"remote": remote, "linked_by_review": True},
@@ -480,7 +473,7 @@ def resolve_spoolman_review(
             spool=spool,
             provider="spoolman",
             external_id=external_id,
-            external_url=f"{root.rsplit('/api/v1', 1)[0]}/spool/show/{external_id}",
+            external_url=f"{client.root.rsplit('/api/v1', 1)[0]}/spool/show/{external_id}",
             sync_direction=setting.sync_direction,
             last_synced_at=now,
             sync_metadata={"remote": remote, "created_by_review": True},
@@ -523,7 +516,7 @@ def sync_spoolman(setting: PrintingIntegrationSetting) -> dict:
     setting = PrintingIntegrationSetting.objects.select_for_update().get(pk=setting.pk)
     if not setting.enabled:
         raise PrintingSyncError("Integration is disabled.")
-    root, remote_spools = _spoolman_get_spools(setting.endpoint_url)
+    client, remote_spools = _spoolman_get_spools(setting)
     direction = setting.sync_direction
     do_import = direction in {"import", "bidirectional"}
     do_export = direction in {"export", "bidirectional"}
@@ -630,7 +623,7 @@ def sync_spoolman(setting: PrintingIntegrationSetting) -> dict:
                 spool=spool,
                 provider="spoolman",
                 external_id=external_id,
-                external_url=f"{root.rsplit('/api/v1', 1)[0]}/spool/show/{external_id}",
+                external_url=f"{client.root.rsplit('/api/v1', 1)[0]}/spool/show/{external_id}",
                 sync_direction=direction,
                 last_synced_at=now,
                 sync_metadata={"remote": remote, "auto_imported_after_duplicate_check": True},
@@ -687,25 +680,17 @@ def sync_spoolman(setting: PrintingIntegrationSetting) -> dict:
                 unchanged_exports += 1
                 continue
             try:
-                response = requests.patch(
-                    f"{root}/spool/{link.external_id}",
-                    json=payload,
-                    headers={"User-Agent": "MakerVault/0.6 (Spoolman sync)"},
-                    timeout=(4, 20),
-                )
-            except requests.RequestException as exc:
-                logger.warning("Spoolman export request failed on spool %s: %s", link.external_id, type(exc).__name__)
-                raise PrintingSyncError(
-                    f"Spoolman sync could not update spool {link.external_id} ({type(exc).__name__}). "
-                    "The initial connection succeeded but the write request failed or timed out. "
-                    "Check Spoolman and reverse-proxy logs."
-                ) from exc
+                if not external_id.isdecimal():
+                    raise SpoolmanError("Invalid remote spool identifier.")
+                response = client.request("PATCH", f"/spool/{external_id}", json=payload)
+            except SpoolmanError as exc:
+                raise PrintingSyncError(str(exc)) from None
             if response.status_code == 404:
                 skipped_inactive += 1
                 continue
             if response.status_code not in {200, 201}:
                 raise PrintingSyncError(
-                    f"Spoolman returned {_spoolman_response_error(response)} "
+                    f"Spoolman returned {_spoolman_response_error(response) if client.method == 'none' else f'HTTP {response.status_code}'} "
                     f"while updating spool {link.external_id}."
                 )
             link.last_synced_at = now
