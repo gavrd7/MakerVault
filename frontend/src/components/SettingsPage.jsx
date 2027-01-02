@@ -164,6 +164,12 @@ export default function SettingsPage({ appearance, config, onBackupStarted, onOp
     setIntegrations(rows => rows.map(row => row.provider === provider ? { ...row, [key]: value } : row));
   }
 
+  function updateSpoolmanAuth(key, value) {
+    setIntegrations(rows => rows.map(row => row.provider !== "spoolman" ? row :
+      key === "auth_method" ? { ...row, auth_method: value, auth_options: {}, auth_secret_input: "", auth_secret_configured: false, clear_auth_secret: false, show_auth_secret: false, auth_dirty: true } :
+      { ...row, auth_options: { ...(row.auth_options || {}), [key]: value }, auth_dirty: true }));
+  }
+
   function updateIntegrationConfigLocal(provider, key, value) {
     setIntegrations(rows => rows.map(row => row.provider === provider
       ? { ...row, config: { ...(row.config || {}), [key]: value } }
@@ -184,6 +190,12 @@ export default function SettingsPage({ appearance, config, onBackupStarted, onOp
           sync_direction: merged.provider === "simplyprint" ? "import" : merged.sync_direction,
           auto_sync: merged.auto_sync,
           sync_interval_minutes: Number(merged.sync_interval_minutes || 15),
+          ...(merged.provider === "spoolman" ? {
+            auth_method: merged.auth_method || "none",
+            ...(merged.auth_options || {}),
+            auth_secret: merged.auth_secret_input || undefined,
+            clear_auth_secret: merged.clear_auth_secret || undefined,
+          } : {}),
           ...(merged.provider === "simplyprint" ? {
             company_id: merged.config?.company_id || "",
             history_page_size: Number(merged.config?.history_page_size || 50),
@@ -541,7 +553,26 @@ export default function SettingsPage({ appearance, config, onBackupStarted, onOp
             {item.provider === "spoolman" && <>
               <span>Synchronise MakerVault spool inventory with your self-hosted Spoolman server.</span>
               <label className="settingsToggle compact"><div><strong>Enable integration</strong><small>Only enabled integrations appear on the 3D Printing status bar.</small></div><input type="checkbox" checked={item.enabled} onChange={e => saveIntegration(item.provider, { enabled: e.target.checked })} /></label>
-              <label><span>Server URL</span><input value={item.endpoint_url || ""} onChange={e => updateIntegrationLocal(item.provider, "endpoint_url", e.target.value)} placeholder="http://spoolman.local:7912" /></label>
+              <label><span>Server URL</span><input value={item.endpoint_url || ""} onChange={e => { updateIntegrationLocal(item.provider, "endpoint_url", e.target.value); updateIntegrationLocal(item.provider, "auth_dirty", true); }} placeholder="http://spoolman.local:7912" /></label>
+              <label><span>Authentication method</span><select value={item.auth_method || "none"} onChange={e => updateSpoolmanAuth("auth_method", e.target.value)}><option value="none">None</option><option value="bearer">API key / Bearer token</option><option value="password">Username and password</option><option value="oauth">OIDC / OAuth 2.0</option></select></label>
+              {item.auth_method === "password" && <label><span>Username</span><input value={item.auth_options?.username || ""} onChange={e => updateSpoolmanAuth("username", e.target.value)} autoComplete="off" /></label>}
+              {item.auth_method === "oauth" && <>
+                <label><span>Issuer URL</span><input value={item.auth_options?.issuer_url || ""} onChange={e => updateSpoolmanAuth("issuer_url", e.target.value)} placeholder="https://identity.example.com/realms/workshop" /></label>
+                <label><span>Client ID</span><input value={item.auth_options?.client_id || ""} onChange={e => updateSpoolmanAuth("client_id", e.target.value)} autoComplete="off" /></label>
+                <label><span>Scopes (optional)</span><input value={item.auth_options?.scopes || ""} onChange={e => updateSpoolmanAuth("scopes", e.target.value)} placeholder="inventory" /></label>
+                <label><span>Audience (optional)</span><input value={item.auth_options?.audience || ""} onChange={e => updateSpoolmanAuth("audience", e.target.value)} /></label>
+              </>}
+              {item.auth_method && item.auth_method !== "none" && <>
+                <label><span>{item.auth_method === "bearer" ? "API token" : item.auth_method === "password" ? "Password" : "Client secret"}</span><input type={item.show_auth_secret ? "text" : "password"} value={item.auth_secret_input || ""} onChange={e => { updateIntegrationLocal(item.provider, "auth_secret_input", e.target.value); updateIntegrationLocal(item.provider, "clear_auth_secret", false); updateIntegrationLocal(item.provider, "auth_dirty", true); }} placeholder={item.auth_secret_configured && !item.clear_auth_secret ? "Credential saved — enter only to replace" : "Enter credential"} autoComplete="new-password" /></label>
+                <div className="settingsActions compact">
+                  <button type="button" onClick={() => updateIntegrationLocal(item.provider, "show_auth_secret", !item.show_auth_secret)}>{item.show_auth_secret ? "Hide" : "Show"} entered secret</button>
+                  {item.auth_secret_configured && <button type="button" onClick={() => { updateIntegrationLocal(item.provider, "clear_auth_secret", !item.clear_auth_secret); updateIntegrationLocal(item.provider, "auth_secret_input", ""); updateIntegrationLocal(item.provider, "auth_dirty", true); }}>{item.clear_auth_secret ? "Undo clear" : "Clear saved credential"}</button>}
+                </div>
+                <small>{item.clear_auth_secret ? "Credential will be cleared when you save." : "Saved credentials are encrypted and never returned. Use HTTPS for remote services."}</small>
+              </>}
+              {item.auth_status && <small>Authentication: {item.auth_status}{item.config?.server_info?.role === "readonly" ? " (read-only account; import only)" : item.config?.server_info?.role === "admin" ? " (administrator account)" : ""}</small>}
+              {item.config?.server_info?.version && <small>Server version: {item.config.server_info.version}</small>}
+              <small>Save changes before testing the connection or synchronising.</small>
               <label><span>Sync direction</span><select value={item.sync_direction} onChange={e => updateIntegrationLocal(item.provider, "sync_direction", e.target.value)}><option value="import">External → MakerVault</option><option value="export">MakerVault → external</option><option value="bidirectional">Bidirectional</option></select></label>
               <small>{item.linked_spools || 0} Spoolman link{item.linked_spools === 1 ? "" : "s"} mapped in MakerVault.</small>
               <div className="settingsCallout integrationAuthorityCallout">
@@ -592,8 +623,8 @@ export default function SettingsPage({ appearance, config, onBackupStarted, onOp
             {item.last_error && <small className="integrationError">{item.last_error}</small>}
 
             {supported && <div className="settingsActions compact">
-              {["spoolman", "simplyprint"].includes(item.provider) && <button onClick={() => testIntegration(item.provider)} disabled={isBusy || !item.enabled}>{isBusy ? "Working…" : "Test connection"}</button>}
-              <button onClick={() => syncIntegration(item.provider)} disabled={isBusy || !item.enabled}>{isBusy ? "Synchronising…" : "Sync now"}</button>
+              {["spoolman", "simplyprint"].includes(item.provider) && <button onClick={() => testIntegration(item.provider)} disabled={isBusy || !item.enabled || (item.provider === "spoolman" && (item.auth_dirty || !item.auth_configured))}>{isBusy ? "Working…" : "Test connection"}</button>}
+              <button onClick={() => syncIntegration(item.provider)} disabled={isBusy || !item.enabled || (item.provider === "spoolman" && (item.auth_dirty || !item.auth_configured))}>{isBusy ? "Synchronising…" : "Sync now"}</button>
               <button className="primary" onClick={() => saveIntegration(item.provider)} disabled={isBusy}>{isBusy ? "Saving…" : "Save"}</button>
             </div>}
 
