@@ -162,7 +162,7 @@ Open **MakerVault Slicer** and select **View engine installations** (or its equi
 
 | Engine | Native integration |
 | --- | --- |
-| **OrcaSlicer 2.5.0 / reviewed 2.5.3 and 2.5.4** | Install the optional [reviewed 2.5.4 AppImage](https://github.com/gavrd7/MakerVault/releases/tag/orcaslicer-2.5.4-mv1) in Engine Manager for the stock K2 30 mm cut-retraction setting. It uses matching native profiles and leaves the active version and rollback versions in place. |
+| **OrcaSlicer** | Engine Manager offers the official [2.5.5 AppImage](https://github.com/OrcaSlicer/OrcaSlicer/releases/tag/v2.5.5) with upstream K2 cut-retraction and Arachne fixes, matching native profiles, and no automatic replacement of the active version. Reviewed 2.5.0, 2.5.3 and [2.5.4](https://github.com/gavrd7/MakerVault/releases/tag/orcaslicer-2.5.4-mv1) remain available as before. |
 | **Creality Print** | Native slicing, Creality profiles and supported multi-material/painting; mapped CFS submission for eligible stock K2/K2 Plus output; other expanded layouts may be preview-only |
 | **Bambu Studio** | Integrated native slicing, native profile catalogues, multi-colour assignments and validated painting functions |
 | **PrusaSlicer** | Official GPG-verified Flathub/OSTree Linux application and GNOME runtime; existing installed versions remain supported. The prior 2.9.7 MMU/XL/INDX native test evidence, restrictions and material/tool audits are still version-specific. |
