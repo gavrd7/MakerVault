@@ -21,6 +21,21 @@ class CuraNozzleMetadataTests(TestCase):
 
 @skipUnless(os.getenv("MAKERVAULT_CURA_TEST_STORE"), "signed Cura store not provided")
 class CuraSignedNozzleCatalogueTests(TestCase):
+    def test_ender3_requires_175_pla_for_both_standard_nozzles(self):
+        store = Path(os.environ["MAKERVAULT_CURA_TEST_STORE"]).resolve()
+        versions = [v for v in ("5.14.0", "5.14.1") if (store / v).is_dir()]
+        self.assertTrue(versions, "Provide a qualified Cura 5.14 store")
+        for version in versions:
+            with self.subTest(version=version):
+                runtime, _ = read_qualified_cura_version(store, version)
+                args = (runtime, version, "creality_ender3",
+                        "quality/creality/base/base_global_standard.inst.cfg")
+                options = signed_nozzle_catalogue(*args, "materials/generic_pla_175.xml.fdm_material")
+                pairs = {(row["nozzle"]["diameter_mm"], row["variant_quality_path"]) for row in options}
+                for diameter in (0.4, 0.6):
+                    self.assertIn((diameter, f"quality/creality/base/base_{diameter}_PLA_standard.inst.cfg"), pairs)
+                self.assertEqual(signed_nozzle_catalogue(*args, "materials/generic_pla.xml.fdm_material"), ())
+
     def test_signed_ender3_nozzle_lists_effective_numeric_defaults(self):
         store = Path(os.environ["MAKERVAULT_CURA_TEST_STORE"]).resolve()
         _, report = read_qualified_cura_version(store, "5.14.0")
