@@ -1,10 +1,11 @@
-# Prusa 3.0.0-beta1 reviewed distribution (draft, not admitted)
+# Prusa 3.0.0-beta1 reviewed distribution
 
 This is an independently built MakerVault headless candidate, **not** a
-publisher-signed PrusaSlicer binary or a public release. The normal installed
-PrusaSlicer 2.x route remains independent. Do not publish this archive or
-enable either release policy until the maintainer has approved the actual
-distribution and its corresponding source.
+publisher-signed PrusaSlicer binary. The normal installed PrusaSlicer 2.x
+route remains independent. The maintainer approved the reviewed split
+application package and corresponding source on 2 January 2027. The
+intermediate results below record the historical, pre-publication review;
+see the approved permanent experimental package at the end for current status.
 
 ## Independently reviewed identity
 
@@ -344,3 +345,23 @@ independently reviewed tuple. Re-run the normal install/slice/rollback
 against the actual published prerelease. Do not use the Actions artifact
 URL in the installer. The existing Prusa 2.x release path, stable defaults,
 and existing user installations remain independent.
+
+## Approved permanent experimental package
+
+The reviewed application-only package and corresponding source are published
+together in the [experimental prerelease](https://github.com/gavrd7/MakerVault/releases/tag/prusaslicer-3.0.0-beta1-mv1).
+The application and isolated installer pin the same tag, asset, exact
+archive and complete reconstructed tree identities. The download is marked
+prerelease, not the MakerVault app's latest release. Source, license, recipe,
+patch, notices and checksums accompany the binary; the official runtime and
+material archive are fetched publisher-direct during installation. The
+normal Engine Manager dropdown and Install action are unchanged. Existing
+2.x selections are retained, and activation and rollback are explicit.
+
+The permanent-package regression uses actual public GitHub metadata and the
+actual application archive transfer, official stable Prusa discovery, real
+signed runtime and exact material retrieval, native CLI validation and
+atomic staging under the normal installer UID, followed by isolated worker
+slicing and rollback. Unsupported beta features and printer submission remain
+restricted. The historical compact-archive diagnostic is intentionally
+separate from this approved application-only package.

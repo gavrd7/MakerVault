@@ -170,8 +170,9 @@ jobs:
           from slicer_worker import prusa3_release_policy as policy
           from slicer_worker.tests.test_prusa3_release_policy import fixture
           from slicer_worker.prusa3_worker_contract import REVIEWED
-          assert policy.APPROVED_ASSET is None
-          assert policy.reviewed_release(lambda _: None) is None
+          permanent=(policy.APPROVED_ASSET,policy.SPLIT_PACKAGE)
+          with patch.object(policy,"APPROVED_ASSET",None):
+              assert policy.reviewed_release(lambda _: None) is None
           tag, asset, release_doc = fixture()
           def request(url):
               assert url == f"https://api.github.com/repos/gavrd7/MakerVault/releases/tags/{tag}"
@@ -180,7 +181,7 @@ jobs:
               assert release["bundle_sha256"] == REVIEWED.archive_sha256
               shutil.copyfile("/input/prusa3-compact-candidate.tar.gz", destination)
               progress(65)
-          with patch.object(policy,"APPROVED_ASSET",(tag,asset)), patch.object(installer,"_request",request), patch.object(installer,"_download",download):
+          with patch.object(policy,"APPROVED_ASSET",(tag,asset)), patch.object(policy,"SPLIT_PACKAGE",None), patch.object(installer,"_request",request), patch.object(installer,"_download",download):
               row = policy.reviewed_release(request)
               with patch.object(installer,"catalogue_response",return_value={"releases":[row]}):
                   queued = installer.start_install("prusaslicer",REVIEWED.version,REVIEWED.archive_sha256)
@@ -188,8 +189,8 @@ jobs:
                   while installer.OPERATIONS[queued["id"]]["status"] not in {"completed","failed"} and time.monotonic()<deadline:
                       time.sleep(0.5)
                   assert installer.OPERATIONS[queued["id"]]["status"]=="completed", installer.OPERATIONS[queued["id"]]
-          assert policy.APPROVED_ASSET is None
-          print("Normal installer operation passed native pre-publication acceptance (mocked release metadata and transfer)")
+          assert (policy.APPROVED_ASSET,policy.SPLIT_PACKAGE)==permanent
+          print("Historical compact installer operation passed native diagnostic acceptance (mocked release metadata and transfer)")
           assert _manifest(store)==active
           assert {r["version"]:r["active"] for r in installed_versions(store)["prusaslicer"]}=={"2.9.8":True,"3.0.0-beta1":False}
           queued = installer.start_lifecycle("prusaslicer",REVIEWED.version,"activate")

@@ -25,11 +25,21 @@ class Prusa3ReleaseIdentityTests(TestCase):
                          (REVIEWED.version,REVIEWED.binary_sha256,REVIEWED.archive_sha256,
                           REVIEWED.archive_size,installer_policy.SOURCE))
 
+    def test_published_application_only_identity_is_admitted(self):
+        self.assertEqual(app_policy.APPROVED_ASSET,("prusaslicer-3.0.0-beta1-mv1", "prusaslicer-3.0.0-beta1-mv1-linux-amd64.tar.gz"))
+        self.assertEqual(app_policy.SPLIT_PACKAGE,app_policy.REVIEWED_SPLIT_PACKAGE)
+        digest,size,_=app_policy.REVIEWED_SPLIT_PACKAGE
+        published={**ROW,"bundle_url":app_policy.approved_url(),"bundle_sha256":digest,"asset_size":size}
+        self.assertTrue(approved_prusa3_release(published))
+        self.assertFalse(approved_prusa3_release({**published,"bundle_sha256":ARCHIVE_SHA256,"asset_size":ARCHIVE_SIZE}))
+        self.assertTrue(prusa3_runtime_admitted("prusaslicer",VERSION,BINARY_SHA256))
+
     def test_split_release_requires_both_exact_review_and_publication_pin(self):
         digest,size,tree=app_policy.REVIEWED_SPLIT_PACKAGE
         split_row={**ROW,"bundle_sha256":digest,"asset_size":size}
         with patch.object(app_policy,"SPLIT_PACKAGE",app_policy.REVIEWED_SPLIT_PACKAGE):
-            self.assertFalse(approved_prusa3_release(split_row))
+            with patch.object(app_policy,"APPROVED_ASSET",None):
+                self.assertFalse(approved_prusa3_release(split_row))
             with patch.object(app_policy,"APPROVED_ASSET",PIN):
                 self.assertTrue(approved_prusa3_release(split_row))
                 self.assertFalse(approved_prusa3_release(ROW))
@@ -37,6 +47,7 @@ class Prusa3ReleaseIdentityTests(TestCase):
             self.assertFalse(approved_prusa3_release(split_row))
             self.assertFalse(prusa3_runtime_admitted("prusaslicer",VERSION,BINARY_SHA256))
 
+    @patch.object(app_policy,"SPLIT_PACKAGE",None)
     def test_closed_until_reviewed_pin_and_exact_complete_receipt(self):
         with patch.object(app_policy,"APPROVED_ASSET",None):
             self.assertFalse(approved_prusa3_release(ROW))
@@ -82,6 +93,7 @@ class Prusa3EngineManagerTests(DjangoTestCase):
                 self.assertEqual(verified_installation()["prusaslicer"]["version"],"2.9.8")
 
     @patch.dict(os.environ,{"MAKERVAULT_SLICER_INSTALLER_URL":"http://slicer-worker:8091"})
+    @patch.object(app_policy,"SPLIT_PACKAGE",None)
     def test_normal_version_dropdown_install_and_activate_use_exact_verified_release(self):
         calls=[]
         current_rows=[ROW,{**ROW,"version":"3.0.0-beta2"},{**ROW,"asset_size":ARCHIVE_SIZE+1}]

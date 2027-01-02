@@ -12,14 +12,14 @@ from .slicer_prusa3_stock import VERSION, BINARY_SHA256
 SOURCE = "makervault-reviewed-prusa3"
 ARCHIVE_SHA256 = "6213d07863a19821557e734b7a17a1fed7d82037f191258782ca30d48f8aa82a"
 ARCHIVE_SIZE = 551512942
-APPROVED_ASSET = None
-# Independently qualified split package; permanent selection remains closed.
+APPROVED_ASSET = ("prusaslicer-3.0.0-beta1-mv1", "prusaslicer-3.0.0-beta1-mv1-linux-amd64.tar.gz")
+# Independently qualified application-only package; approved exact public asset.
 REVIEWED_SPLIT_PACKAGE = (
     "26121f3ee4784d05d486e8ae470e5b15ad1283189c3bb75dce8a7be873d66550",
     147461603,
     "10171099c9e3d7eae33b002f0ae8e8c5296ac1a8094a7c30920ca6fa5ae057f8",
 )
-SPLIT_PACKAGE = None
+SPLIT_PACKAGE = REVIEWED_SPLIT_PACKAGE
 
 
 def is_prusa3_version(engine, version):

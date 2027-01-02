@@ -1,4 +1,4 @@
-name: Prusa 3 publisher-direct distribution probe (not admitted)
+name: Prusa 3 published package native installation and rollback
 on:
   pull_request:
     paths:
@@ -67,7 +67,7 @@ jobs:
           chmod 644 "$RUNNER_TEMP/input/"*
           sudo chown 10002:10002 "$RUNNER_TEMP/store"
           sudo chown 10001:10001 "$RUNNER_TEMP/worker-work"
-      - name: Normal installer operation as unprivileged UID with real publisher downloads
+      - name: Normal installer operation as unprivileged UID with actual public release and publisher downloads
         run: |
           set -euo pipefail
           docker build --file slicer_worker/Dockerfile.generic --tag prusa3-publisher-direct-ci .
@@ -75,7 +75,7 @@ jobs:
             --user 10002:10002 --env PYTHONPATH=/opt/makervault-slicer \
             --volume "$RUNNER_TEMP/store:/opt/engine-store:rw" --volume "$RUNNER_TEMP/input:/input:ro" \
             --tmpfs /tmp:rw,nosuid,nodev,mode=1777 --entrypoint python3 prusa3-publisher-direct-ci - <<'PY'
-          import io,json,shutil,time
+          import json,time
           from pathlib import Path
           from unittest.mock import patch
           from slicer_worker import engine_installer_service as installer, prusa3_release_policy as policy
@@ -92,31 +92,23 @@ jobs:
           _write(store,active)
           proof=json.loads(Path("/input/split-review-identity.json").read_text())
           digest,size,tree=proof["app_sha256"],proof["app_size"],proof["tree_sha256"]
-          tag,asset="test-only-prusa3-split","test-only-prusa3-app.tar.gz"
-          release={"tag_name":tag,"draft":False,"prerelease":True,"assets":[{"name":asset,"size":size,
-                   "digest":"sha256:"+digest,"browser_download_url":f"https://github.com/gavrd7/MakerVault/releases/download/{tag}/{asset}"}]}
-          def request(url):
-              assert url==f"https://api.github.com/repos/gavrd7/MakerVault/releases/tags/{tag}"
-              return io.StringIO(json.dumps(release))
-          def download(row,destination,progress):
-              assert (row["bundle_sha256"],row["asset_size"])==(digest,size)
-              shutil.copyfile("/input/prusa3-app-only.tar.gz",destination)
-              progress(65)
-          assert policy.APPROVED_ASSET is None and policy.SPLIT_PACKAGE is None
           assert (digest,size,tree)==policy.REVIEWED_SPLIT_PACKAGE
-          assert policy.reviewed_release(request) is None
-          # Only the hypothetical MakerVault release metadata and transfer
-          # are mocked. Flatpak signature verification, vendor download,
-          # reconstruction, native acceptance and atomic install are real.
-          with patch.object(policy,"APPROVED_ASSET",(tag,asset)),patch.object(policy,"SPLIT_PACKAGE",(digest,size,tree)),patch.object(installer,"_request",request),patch.object(installer,"_download",download):
-              row=policy.reviewed_release(request)
-              with patch.object(installer,"catalogue_response",return_value={"releases":[row]}):
-                  queued=installer.start_install("prusaslicer",REVIEWED.version,digest)
-                  deadline=time.monotonic()+1200
-                  while installer.OPERATIONS[queued["id"]]["status"] not in {"completed","failed"} and time.monotonic()<deadline:
-                      time.sleep(1)
-                  assert installer.OPERATIONS[queued["id"]]["status"]=="completed",installer.OPERATIONS[queued["id"]]
-          assert policy.APPROVED_ASSET is None and policy.SPLIT_PACKAGE is None
+          assert policy.SPLIT_PACKAGE==policy.REVIEWED_SPLIT_PACKAGE
+          row=policy.reviewed_release(installer._request)
+          assert row and row["prerelease"] is True
+          assert (row["bundle_sha256"],row["asset_size"])==(digest,size)
+          # Exercise real Prusa catalogue discovery and real release transfer;
+          # other unrelated engine publishers are not part of this fixture.
+          with patch.dict(installer.SUPPORTED,{"prusaslicer":"prusa3d/PrusaSlicer"},clear=True):
+              rows=installer.release_catalogue()
+              assert row in rows, rows
+              assert any(r["engine"]=="prusaslicer" and r["version"].startswith("2.") for r in rows),rows
+              assert row in installer.catalogue_response()["releases"]
+              queued=installer.start_install("prusaslicer",REVIEWED.version,digest)
+              deadline=time.monotonic()+1200
+              while installer.OPERATIONS[queued["id"]]["status"] not in {"completed","failed"} and time.monotonic()<deadline:
+                  time.sleep(1)
+              assert installer.OPERATIONS[queued["id"]]["status"]=="completed",installer.OPERATIONS[queued["id"]]
           assert _manifest(store)==active
           assert {r["version"]:r["active"] for r in installed_versions(store)["prusaslicer"]}=={"2.9.8":True,REVIEWED.version:False}
           installed=store/"versions/prusaslicer"/REVIEWED.version

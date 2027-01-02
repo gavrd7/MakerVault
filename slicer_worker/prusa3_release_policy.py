@@ -1,9 +1,8 @@
-"""Permanent Prusa 3 release admission is closed until maintainer approval.
+"""Permanent Prusa 3 release admission for the reviewed exact beta.
 
-The temporary Actions artifact and independently reviewed source bytes do
-not constitute a permanent download. In a later reviewed commit, set the
-exact release tag/asset pair only after approved publication. No environment
-override, arbitrary browser URL or source-only discovery.
+The maintainer-approved permanent asset matches the independently reviewed
+application-only package. A temporary Actions artifact is never installable.
+No environment override, arbitrary browser URL or source-only discovery.
 """
 import json
 import re
@@ -11,16 +10,16 @@ import re
 from .prusa3_worker_contract import REVIEWED
 
 SOURCE = "makervault-reviewed-prusa3"
-# Maintainer approval and actual permanent asset publication are outstanding.
-APPROVED_ASSET = None
+# Maintainer-approved publicly verified immutable prerelease.
+APPROVED_ASSET = ("prusaslicer-3.0.0-beta1-mv1", "prusaslicer-3.0.0-beta1-mv1-linux-amd64.tar.gz")
 # Independently qualified application-only identity (not an admission).
 REVIEWED_SPLIT_PACKAGE = (
     "26121f3ee4784d05d486e8ae470e5b15ad1283189c3bb75dce8a7be873d66550",
     147461603,
     "10171099c9e3d7eae33b002f0ae8e8c5296ac1a8094a7c30920ca6fa5ae057f8",
 )
-# Select the split package only in the later explicitly approved release commit.
-SPLIT_PACKAGE = None
+# Runtime and vendor material files are fetched directly from their publishers.
+SPLIT_PACKAGE = REVIEWED_SPLIT_PACKAGE
 
 
 def reviewed_split_package():

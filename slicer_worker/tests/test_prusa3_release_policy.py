@@ -19,11 +19,12 @@ class Prusa3ReleasePolicyTests(TestCase):
     def test_unpublished_release_is_not_discovered(self):
         def forbidden(url):
             self.fail("No upstream request allowed before approval")
-        self.assertIsNone(policy.reviewed_release(forbidden))
+        with patch.object(policy,"APPROVED_ASSET",None):
+            self.assertIsNone(policy.reviewed_release(forbidden))
 
     def test_exact_verified_metadata_only(self):
         tag, asset, doc = fixture()
-        with patch.object(policy, "APPROVED_ASSET", (tag,asset)):
+        with patch.object(policy, "APPROVED_ASSET", (tag,asset)), patch.object(policy,"SPLIT_PACKAGE",None):
             def request(url):
                 self.assertEqual(url, f"https://api.github.com/repos/gavrd7/MakerVault/releases/tags/{tag}")
                 return io.StringIO(json.dumps(doc))
@@ -45,7 +46,8 @@ class Prusa3ReleasePolicyTests(TestCase):
         doc["assets"][0].update(size=size,digest="sha256:"+digest)
         request=lambda url:io.StringIO(json.dumps(doc))
         with patch.object(policy,"SPLIT_PACKAGE",policy.REVIEWED_SPLIT_PACKAGE):
-            self.assertIsNone(policy.reviewed_release(request))
+            with patch.object(policy,"APPROVED_ASSET",None):
+                self.assertIsNone(policy.reviewed_release(request))
             with patch.object(policy,"APPROVED_ASSET",(tag,asset)):
                 self.assertEqual(policy.reviewed_release(request)["bundle_sha256"],digest)
                 doc["assets"][0]["digest"]="sha256:"+REVIEWED.archive_sha256

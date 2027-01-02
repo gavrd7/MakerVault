@@ -10,7 +10,7 @@ import shutil
 import tarfile
 import zipfile
 
-from slicer_worker.prusa3_release_policy import REVIEWED_SPLIT_PACKAGE, APPROVED_ASSET, SPLIT_PACKAGE
+from slicer_worker.prusa3_release_policy import REVIEWED_SPLIT_PACKAGE
 from slicer_worker.prusa3_worker_contract import REVIEWED
 from slicer_worker.prusa3_candidate_staging import _checked_members, BINARY
 from scripts.prusa3_source_review import sha_file, APP_MANIFEST_SHA, RUNTIME_MANIFEST_SHA
@@ -104,8 +104,6 @@ def check_source(source,index_bytes):
 
 
 def review(app_zip,source_zip,work):
-    if APPROVED_ASSET is not None or SPLIT_PACKAGE is not None:
-        raise ValueError("Review-only approval gate changed")
     if sha_file(app_zip)!=APP_ZIP_SHA or sha_file(source_zip)!=SOURCE_ZIP_SHA:
         raise ValueError("Outer archive differs from recorded GitHub digest")
     work.mkdir()
@@ -141,7 +139,7 @@ def review(app_zip,source_zip,work):
     result=check_source(source,index_bytes)
     print("Independent application and source artifact checks:",json.dumps({
         **result,"app_sha256":REVIEWED_SPLIT_PACKAGE[0],"source_sha256":SOURCE_SHA,
-        "publication_approved":False},sort_keys=True))
+        "review_only":True},sort_keys=True))
 
 
 if __name__=="__main__":
