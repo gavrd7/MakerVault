@@ -279,3 +279,36 @@ rollback tests. No existing Flatpak installation is changed. The split
 identity and permanent release pins remain unset in production; the
 application's independent gate is unchanged. Application-only source and
 notice distribution and actual published asset approval remain required.
+
+### Qualified application-only installer identity
+
+[53276511275](https://github.com/gavrd7/MakerVault/actions/runs/53276511275)
+passed the real normal installer operation with publisher-direct downloads,
+native CLI acceptance, explicit activation, authenticated native catalogue
+and slice, and rollback. The independently reassembled application tree
+matches the previously reviewed full normalized tree. The application-only
+review package is **147,461,603 bytes** (rather than 551,512,942 bytes;
+the runtime is downloaded separately) with SHA-256
+`26121f3ee4784d05d486e8ae470e5b15ad1283189c3bb75dce8a7be873d66550`.
+The complete canonical path/content/link/execute-bit receipt SHA-256 is
+`10171099c9e3d7eae33b002f0ae8e8c5296ac1a8094a7c30920ca6fa5ae057f8`.
+The review-only Actions artifact is 18456859997 (ZIP SHA-256
+`a2c0210e344cd59a883e58308a8491521a5fae7e26496074f383ac0803e6ba60`).
+The application and installer validate this same exact split identity,
+but the permanent release pins and split selection both remain unset.
+The prior full archive remains a reference for diagnosis, not an
+approved public download.
+
+A separate review workflow now assembles the companion from the exact
+55 application source inputs (excluding two binary build tools and the
+publisher-direct material database), the verified original publisher
+recipe and recorded MakerVault patch, actual build manifests/provenance,
+build/packaging scripts and original source notice bytes including GLU
+and Lua notices. The omitted immutable publisher-download identities
+remain listed for reproducibility. The full GNOME runtime does not need
+to be included in the application-only binary/source asset; users fetch
+the original signed runtime directly. Review source and notices before
+permanent publication; temporary Actions artifacts are not a permanent
+offer, and producing a companion is not by itself a legal compliance
+determination. Full application CI and explicit maintainer approval
+remain separate gates.

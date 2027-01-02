@@ -13,17 +13,20 @@ from .prusa3_worker_contract import REVIEWED
 SOURCE = "makervault-reviewed-prusa3"
 # Maintainer approval and actual permanent asset publication are outstanding.
 APPROVED_ASSET = None
-# Review-only path: no application-only package is pinned or admitted yet.
+# Independently qualified application-only identity (not an admission).
+REVIEWED_SPLIT_PACKAGE = (
+    "26121f3ee4784d05d486e8ae470e5b15ad1283189c3bb75dce8a7be873d66550",
+    147461603,
+    "10171099c9e3d7eae33b002f0ae8e8c5296ac1a8094a7c30920ca6fa5ae057f8",
+)
+# Select the split package only in the later explicitly approved release commit.
 SPLIT_PACKAGE = None
 
 
 def reviewed_split_package():
     if SPLIT_PACKAGE is None:
         return None
-    from .prusa3_candidate_identity import HEX, MAX_PACKAGE
-    if (not isinstance(SPLIT_PACKAGE, tuple) or len(SPLIT_PACKAGE) != 3
-            or not all(isinstance(x,str) and HEX.fullmatch(x) for x in (SPLIT_PACKAGE[0],SPLIT_PACKAGE[2]))
-            or type(SPLIT_PACKAGE[1]) is not int or not 0 < SPLIT_PACKAGE[1] <= MAX_PACKAGE):
+    if SPLIT_PACKAGE != REVIEWED_SPLIT_PACKAGE:
         raise ValueError("Invalid reviewed Prusa 3 application-only identity.")
     return SPLIT_PACKAGE
 

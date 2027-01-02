@@ -17,7 +17,7 @@ from .slicer_engines import get_engine
 from .slicer_official_release_resolver import resolve_official_release
 from .slicer_official_profiles import OfficialProfileError
 from .slicer_prusa3_release_policy import (approved_prusa3_release, approved_url as prusa3_approved_url,
-                                          is_prusa3_version, VERSION as PRUSA3_VERSION, ARCHIVE_SHA256)
+                                          is_prusa3_version, VERSION as PRUSA3_VERSION, approved_archive_identity)
 
 
 def _catalogue_available(engine, version):
@@ -297,7 +297,8 @@ def engine_operations(request):
         if version != PRUSA3_VERSION or prusa3_approved_url() is None:
             return JsonResponse({"error":"This Prusa 3 pre-release is not yet approved for installation."},status=409)
         if action in {"install","update"}:
-            if digest != ARCHIVE_SHA256:
+            identity = approved_archive_identity()
+            if identity is None or digest != identity[0]:
                 return JsonResponse({"error":"Invalid reviewed Prusa 3 release selection."},status=400)
             try:
                 catalogue=installer_request("GET","/catalog")

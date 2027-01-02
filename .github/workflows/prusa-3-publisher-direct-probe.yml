@@ -103,6 +103,7 @@ jobs:
               shutil.copyfile("/input/prusa3-app-only.tar.gz",destination)
               progress(65)
           assert policy.APPROVED_ASSET is None and policy.SPLIT_PACKAGE is None
+          assert (digest,size,tree)==policy.REVIEWED_SPLIT_PACKAGE
           assert policy.reviewed_release(request) is None
           # Only the hypothetical MakerVault release metadata and transfer
           # are mocked. Flatpak signature verification, vendor download,

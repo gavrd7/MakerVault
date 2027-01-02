@@ -19,9 +19,23 @@ ROW={"engine":"prusaslicer","version":VERSION,"source":SOURCE,"architecture":"li
 class Prusa3ReleaseIdentityTests(TestCase):
     def test_app_and_installer_identity_and_approval_match(self):
         self.assertEqual(app_policy.APPROVED_ASSET,installer_policy.APPROVED_ASSET)
+        self.assertEqual(app_policy.REVIEWED_SPLIT_PACKAGE,installer_policy.REVIEWED_SPLIT_PACKAGE)
+        self.assertEqual(app_policy.SPLIT_PACKAGE,installer_policy.SPLIT_PACKAGE)
         self.assertEqual((VERSION,BINARY_SHA256,ARCHIVE_SHA256,ARCHIVE_SIZE,SOURCE),
                          (REVIEWED.version,REVIEWED.binary_sha256,REVIEWED.archive_sha256,
                           REVIEWED.archive_size,installer_policy.SOURCE))
+
+    def test_split_release_requires_both_exact_review_and_publication_pin(self):
+        digest,size,tree=app_policy.REVIEWED_SPLIT_PACKAGE
+        split_row={**ROW,"bundle_sha256":digest,"asset_size":size}
+        with patch.object(app_policy,"SPLIT_PACKAGE",app_policy.REVIEWED_SPLIT_PACKAGE):
+            self.assertFalse(approved_prusa3_release(split_row))
+            with patch.object(app_policy,"APPROVED_ASSET",PIN):
+                self.assertTrue(approved_prusa3_release(split_row))
+                self.assertFalse(approved_prusa3_release(ROW))
+        with patch.object(app_policy,"SPLIT_PACKAGE",(digest,size,"a"*64)),patch.object(app_policy,"APPROVED_ASSET",PIN):
+            self.assertFalse(approved_prusa3_release(split_row))
+            self.assertFalse(prusa3_runtime_admitted("prusaslicer",VERSION,BINARY_SHA256))
 
     def test_closed_until_reviewed_pin_and_exact_complete_receipt(self):
         with patch.object(app_policy,"APPROVED_ASSET",None):
@@ -105,3 +119,25 @@ class Prusa3EngineManagerTests(DjangoTestCase):
                     content_type="application/json")
                 self.assertEqual(response.status_code,202,response.content)
                 self.assertIn(("POST","/activate",{"engine":"prusaslicer","version":VERSION}),calls)
+
+    @patch.dict(os.environ,{"MAKERVAULT_SLICER_INSTALLER_URL":"http://slicer-worker:8091"})
+    def test_normal_install_selects_exact_application_only_asset(self):
+        digest,size,_=app_policy.REVIEWED_SPLIT_PACKAGE
+        row={**ROW,"bundle_sha256":digest,"asset_size":size}
+        calls=[]
+        def installer(method,path,payload=None):
+            calls.append((method,path,payload))
+            if path=="/catalog":return {"status":"available","releases":[ROW,row]}
+            if path=="/install":
+                return {"operation":{"id":str(uuid.uuid4()),"engine":"prusaslicer",
+                                     "version":VERSION,"status":"queued"}}
+            raise AssertionError(path)
+        with (patch("core.slicer_engine_management_api.installer_request",side_effect=installer),
+              patch.object(app_policy,"APPROVED_ASSET",PIN),
+              patch.object(app_policy,"SPLIT_PACKAGE",app_policy.REVIEWED_SPLIT_PACKAGE)):
+            self.assertEqual(self.client.get(self.endpoint,{"view":"releases"}).json()["approved_releases"],[row])
+            payload={"engine":"prusaslicer","version":VERSION,"action":"install","release_sha256":digest}
+            self.assertEqual(self.client.post(self.endpoint,{**payload,"release_sha256":ARCHIVE_SHA256},content_type="application/json").status_code,400)
+            result=self.client.post(self.endpoint,payload,content_type="application/json")
+            self.assertEqual(result.status_code,202,result.content)
+            self.assertIn(("POST","/install",{"engine":"prusaslicer","version":VERSION,"bundle_sha256":digest}),calls)

@@ -38,3 +38,18 @@ class Prusa3ReleasePolicyTests(TestCase):
                     doc["assets"][0][key] = old
             doc["draft"] = True
             self.assertIsNone(policy.reviewed_release(request))
+
+    def test_split_only_exact_known_identity_after_publication(self):
+        tag,asset,doc=fixture()
+        digest,size,tree=policy.REVIEWED_SPLIT_PACKAGE
+        doc["assets"][0].update(size=size,digest="sha256:"+digest)
+        request=lambda url:io.StringIO(json.dumps(doc))
+        with patch.object(policy,"SPLIT_PACKAGE",policy.REVIEWED_SPLIT_PACKAGE):
+            self.assertIsNone(policy.reviewed_release(request))
+            with patch.object(policy,"APPROVED_ASSET",(tag,asset)):
+                self.assertEqual(policy.reviewed_release(request)["bundle_sha256"],digest)
+                doc["assets"][0]["digest"]="sha256:"+REVIEWED.archive_sha256
+                self.assertIsNone(policy.reviewed_release(request))
+        with patch.object(policy,"SPLIT_PACKAGE",(digest,size,"a"*64)),patch.object(policy,"APPROVED_ASSET",(tag,asset)):
+            with self.assertRaises(ValueError):
+                policy.reviewed_release(request)
