@@ -30,6 +30,7 @@ class ExactOfficialCatalogueReleaseTests(SimpleTestCase):
             },
             "prusaslicer": {
                 "2.9.7": ("prusa3d/PrusaSlicer", "version_2.9.7"),
+                "2.9.8": ("prusa3d/PrusaSlicer", "9d6d12461f0ac466fa3f923a266a6ba818ef464a"),
             },
             "snapmakerorca": {
                 "2.4.0": ("Snapmaker/OrcaSlicer", "b1831e5dcb464172de33783142425aafda834fbc"),
@@ -120,6 +121,18 @@ class ExactOfficialCatalogueReleaseTests(SimpleTestCase):
                 resolve_official_release("crealityprint", "7.4.1")
 
 
+    @patch("core.slicer_official_release_resolver._get_json",
+           side_effect=OfficialProfileError("GitHub rate limited"))
+    def test_prusa_298_catalogue_is_available_without_release_api(self, get):
+        from core.slicer_prusa_official_profiles import _prusa_base
+        release = resolve_official_release("prusaslicer", "2.9.8")
+        self.assertEqual(release.ref, "9d6d12461f0ac466fa3f923a266a6ba818ef464a")
+        self.assertEqual(_prusa_base("2.9.8"),
+                         "https://raw.githubusercontent.com/prusa3d/PrusaSlicer/"
+                         + release.ref + "/resources/profiles")
+        self.assertEqual(default_catalogue_version("prusaslicer"), "2.9.7")
+        get.assert_not_called()
+
     def test_future_prusa_catalogue_source_uses_immutable_commit(self):
         from unittest.mock import patch
         from core.slicer_official_release_resolver import _discover_prusa_release
@@ -127,14 +140,14 @@ class ExactOfficialCatalogueReleaseTests(SimpleTestCase):
         self.addCleanup(_discover_prusa_release.cache_clear)
         commit = "a" * 40
         with patch("core.slicer_official_release_resolver._get_json", side_effect=[
-            ({"tag_name": "version_2.9.8", "draft": False, "prerelease": False}, b""),
+            ({"tag_name": "version_2.9.9", "draft": False, "prerelease": False}, b""),
             ({"object": {"type": "tag", "sha": "b" * 40}}, b""),
             ({"object": {"type": "commit", "sha": commit}}, b""),
         ]) as get:
-            identity = resolve_official_release("prusaslicer", "2.9.8")
+            identity = resolve_official_release("prusaslicer", "2.9.9")
             self.assertEqual((identity.source, identity.ref),
                              ("prusa3d/PrusaSlicer", commit))
-            self.assertEqual(resolve_official_release("prusaslicer", "2.9.8"), identity)
+            self.assertEqual(resolve_official_release("prusaslicer", "2.9.9"), identity)
             self.assertEqual(get.call_count, 3)
         with self.assertRaises(OfficialProfileError):
-            resolve_official_release("prusaslicer", "../2.9.8")
+            resolve_official_release("prusaslicer", "../2.9.9")
