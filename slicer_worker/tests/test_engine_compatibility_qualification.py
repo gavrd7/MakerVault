@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
 from slicer_worker.engine_registry import SUPPORTED
 from slicer_worker.engine_compatibility_qualification import (
@@ -105,6 +106,51 @@ class NativeEngineCompatibilityTests(TestCase):
             self.assertEqual(
                 installed_qualification_reports(store, inventory)
                 ["anycubicslicernext"]["2.0.0.7"], receipt)
+
+    def test_status_poll_survives_concurrent_version_rename_after_file_check(self):
+        with TemporaryDirectory() as folder:
+            store = Path(folder)
+            version = "2.9.8"
+            root = store / "versions/prusaslicer" / version
+            root.mkdir(parents=True)
+            write_qualification(root, qualification_record(
+                "prusaslicer", version, "a" * 64, cli_passed=True,
+                single_material_gcode=True))
+            real_is_file = Path.is_file
+            def remove_after_file_check(path):
+                result = real_is_file(path)
+                if path == root / FILENAME and result:
+                    root.rename(root.with_name(".uninstalling"))
+                return result
+            inventory = {"prusaslicer": [
+                {"version": version, "binary_sha256": "a" * 64, "active": False}]}
+            with patch.object(Path, "is_file", remove_after_file_check):
+                self.assertEqual(installed_qualification_reports(store, inventory),
+                                 {"prusaslicer": {version: None}})
+
+    def test_receipt_replaced_after_open_is_not_accepted(self):
+        with TemporaryDirectory() as folder:
+            store = Path(folder)
+            root = store / "versions/prusaslicer/2.9.8"
+            root.mkdir(parents=True)
+            receipt = qualification_record("prusaslicer", "2.9.8", "a" * 64,
+                                           cli_passed=True, single_material_gcode=True)
+            write_qualification(root, receipt)
+            import os
+            real_fstat = os.fstat
+            changed = False
+            def replace_after_open(fd):
+                nonlocal changed
+                result = real_fstat(fd)
+                if not changed:
+                    changed = True
+                    (root / FILENAME).rename(root / "old.json")
+                    write_qualification(root, receipt)
+                return result
+            with patch("slicer_worker.engine_compatibility_qualification.os.fstat",
+                       side_effect=replace_after_open):
+                self.assertIsNone(read_qualification(store, "prusaslicer", "2.9.8", "a" * 64))
+            self.assertEqual(read_qualification(store, "prusaslicer", "2.9.8", "a" * 64), receipt)
 
     def test_unknown_legacy_and_tampered_records_never_grant_support(self):
         with TemporaryDirectory() as folder:

@@ -7,6 +7,7 @@ queried, and the GitHub release API SHA-256 digest is mandatory.
 
 No arbitrary paths, URLs, archives, commands or arguments come from clients.
 """
+import errno
 import hashlib
 import io
 import hmac
@@ -155,7 +156,8 @@ def _reviewed_orca_release():
     }
 
 MAX_BYTES = 650 * 1024 * 1024
-VERSION = re.compile(r"^v?(\d+\.\d+\.\d+)$")
+PRERELEASE_SUFFIX = r"(?:-(?:alpha|beta|rc)(?:[.-]?[0-9]{1,4})?)?"
+VERSION = re.compile(r"^v?([0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}" + PRERELEASE_SUFFIX + r")$")
 BAMBU_RELEASE_VERSION = re.compile(r"[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.[0-9]{2}")
 ELEGOO_RELEASE_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+")
 HEX = re.compile(r"^[a-f0-9]{64}$")
@@ -163,8 +165,17 @@ OPERATIONS = {}
 LOCK = Lock()
 MAX_OPERATIONS = 50
 RELEASE_CACHE = {"time": 0.0, "items": []}
-RELEASE_CACHE_SECONDS = 6 * 60 * 60
+RELEASE_CACHE_SECONDS = 60 * 60
+# Explicit refresh is bounded globally and still respects upstream backoff.
+LAST_FORCED_REFRESH = 0.0
+FORCED_METADATA_AFTER = 0.0
 RELEASE_FAILURE_CACHE_SECONDS = 15 * 60
+# A missing asset can outlive cached publisher metadata or be re-uploaded.
+# Temporarily suppress only its exact approved identity, never its installed
+# runtime or a legitimate replacement digest.
+MISSING_DOWNLOADS = {}
+MISSING_DOWNLOAD_SECONDS = RELEASE_FAILURE_CACHE_SECONDS
+MAX_MISSING_DOWNLOADS = 100
 APPIMAGE_EXTRACTION_TIMEOUT = 900
 ENGINE_CLI_TIMEOUT = 180
 CATALOGUE_REFRESH_LOCK = Lock()
@@ -370,7 +381,8 @@ def _cached_request(url, *, timeout=12):
                 json.loads(cached)
             except ValueError:
                 cached = None
-            if cached is not None and time.time() - path.stat().st_mtime < RELEASE_CACHE_SECONDS:
+            if (cached is not None and path.stat().st_mtime >= FORCED_METADATA_AFTER
+                    and time.time() - path.stat().st_mtime < RELEASE_CACHE_SECONDS):
                 return io.BytesIO(cached)
     except OSError:
         cached = None
@@ -412,7 +424,7 @@ def _profile_metadata(source, resource):
     if not isinstance(source, str) or source not in SUPPORTED.values() or not isinstance(resource, str) or len(resource) > 100:
         raise ValueError("Unsupported profile metadata source.")
     if not re.fullmatch(
-            r"(?:releases/tags/|git/ref/tags/)(?:v|version_)[0-9]+(?:\.[0-9]+){2,3}|git/tags/[a-f0-9]{40}",
+            r"(?:releases/tags/|git/ref/tags/)(?:[vV]|version_)(?:[0-9]{1,4}\.){2,3}[0-9]{1,4}(?:-(?:[aA][lL][pP][hH][aA]|[bB][eE][tT][aA]|[rR][cC])(?:[.-]?[0-9]{1,4})?)?|git/tags/[a-f0-9]{40}",
             resource):
         raise ValueError("Unsupported profile metadata resource.")
     with _request(f"https://api.github.com/repos/{source}/{resource}") as response:
@@ -472,13 +484,47 @@ def _catalogue_recovery_loop():
         time.sleep(CATALOGUE_RECOVERY_INTERVAL)
 
 
-def catalogue_response():
+def _download_identity(release):
+    return (release.get("engine"), release.get("version"), release.get("bundle_sha256"),
+            release.get("bundle_url"))
+
+
+def _available_downloads(rows):
+    """Filter confirmed missing archives, including stale/partial catalogues.
+
+    Caller holds LOCK. Expiry permits legitimate publisher re-uploads to be
+    retried; the normal URL, size, hash and native compatibility gates remain.
+    """
+    now = time.monotonic()
+    for identity, expires in list(MISSING_DOWNLOADS.items()):
+        if expires <= now:
+            MISSING_DOWNLOADS.pop(identity, None)
+    return [row for row in rows if _download_identity(row) not in MISSING_DOWNLOADS]
+
+
+def _mark_download_missing(release):
+    # No installed-version, receipt, or manifest changes. Keep the tally
+    # bounded and in memory; release metadata may be valid again after expiry.
+    with LOCK:
+        MISSING_DOWNLOADS[_download_identity(release)] = time.monotonic() + MISSING_DOWNLOAD_SECONDS
+        if len(MISSING_DOWNLOADS) > MAX_MISSING_DOWNLOADS:
+            oldest = min(MISSING_DOWNLOADS, key=MISSING_DOWNLOADS.get)
+            MISSING_DOWNLOADS.pop(oldest)
+        RELEASE_CACHE["time"] = 0
+        RELEASE_CACHE["retry_at"] = 0
+
+
+def catalogue_response(*, force=False):
     """Serve verified results immediately while upstream discovery runs."""
-    global CATALOGUE_REFRESHING, CATALOGUE_REFRESH_FAILED
+    global CATALOGUE_REFRESHING, CATALOGUE_REFRESH_FAILED, LAST_FORCED_REFRESH, FORCED_METADATA_AFTER
     with CATALOGUE_HTTP_LOCK:
         with LOCK:
+            now = time.time()
+            if force and not CATALOGUE_REFRESHING and now >= GITHUB_RETRY_AT and now - LAST_FORCED_REFRESH >= 60:
+                LAST_FORCED_REFRESH = FORCED_METADATA_AFTER = now
+                RELEASE_CACHE["time"] = 0
             fresh = _catalogue_is_fresh()
-            rows = list(RELEASE_CACHE["items"])
+            rows = _available_downloads(RELEASE_CACHE["items"])
             failed = RELEASE_CACHE.get("failed", False)
         if not fresh and not CATALOGUE_REFRESHING:
             CATALOGUE_PARTIAL[:] = rows
@@ -488,8 +534,9 @@ def catalogue_response():
         status = ("refreshing" if CATALOGUE_REFRESHING else
                   "available" if rows else
                   "unavailable" if CATALOGUE_REFRESH_FAILED or failed else "empty")
-        result = {"releases": list(CATALOGUE_PARTIAL) if CATALOGUE_REFRESHING else rows,
-                  "status": status}
+        with LOCK:
+            visible = _available_downloads(CATALOGUE_PARTIAL if CATALOGUE_REFRESHING else rows)
+        result = {"releases": visible, "status": status}
         if GITHUB_RETRY_AT > time.time():
             result["github_retry_at"] = int(GITHUB_RETRY_AT)
         return result
@@ -519,6 +566,9 @@ def _reviewed_rate_limit_fallback():
         ("bambustudio", "02.09.02.62", "v02.09.02.62",
          "BambuStudio_ubu24-v02.09.02.62-20261124164959.AppImage",
          "01a9d25179df6495ecb3d402628232b31a10cff1f8991f052988383adf680eea", 188738040),
+        ("bambustudio", "02.09.02.65", "v02.09.02.65",
+         "BambuStudio_ubuntu24.04-v02.09.02.65-20261208142859.AppImage",
+         "7a94fed5e851157dd6ec18877a7657dd6d6407284c592736d3144555ed5bc04c", 188738040),
         ("bambustudio", BAMBU_VERSION, "v" + BAMBU_VERSION,
          BAMBU_ASSET, BAMBU_APPIMAGE_SHA256, 255822328),
         ("orcaslicer", "2.4.2", "v2.4.2",
@@ -645,7 +695,7 @@ def _refresh_release_catalogue():
         return []
     with LOCK:
         if _catalogue_is_fresh():
-            return list(RELEASE_CACHE["items"])
+            return _available_downloads(RELEASE_CACHE["items"])
     releases = []
     failed_engines = set()
     with LOCK:
@@ -740,7 +790,7 @@ def _refresh_release_catalogue():
         if engine == "bambustudio":
             # Retain the reviewed release and discover newer official AMD64
             # Ubuntu 24 AppImages. No arbitrary hosts, filenames or digests.
-            url = f"https://api.github.com/repos/{repo}/releases?per_page=30"
+            url = f"https://api.github.com/repos/{repo}/releases?per_page=100"
             try:
                 with _request(url) as response:
                     raw = response.read(8 * 1024 * 1024 + 1)
@@ -756,8 +806,8 @@ def _refresh_release_catalogue():
             if not isinstance(documents, list):
                 failed_engines.add(engine)
                 continue
-            for release in documents[:30]:
-                if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+            for release in documents[:100]:
+                if not isinstance(release, dict) or release.get("draft"):
                     continue
                 tag = release.get("tag_name", "")
                 if not isinstance(tag, str) or not tag.startswith("v") or not BAMBU_RELEASE_VERSION.fullmatch(tag[1:]):
@@ -769,7 +819,7 @@ def _refresh_release_catalogue():
                         continue
                     name = item.get("name", "")
                     if not isinstance(name, str) or not re.fullmatch(
-                            r"BambuStudio_(?:ubu24|ubuntu-?24\\.04)[-_]v" + re.escape(version) + r"-[0-9]{8,14}\.AppImage", name):
+                            r"BambuStudio_(?:ubu24|ubuntu-?24\.04)[-_]v" + re.escape(version) + r"-[0-9]{8,14}\.AppImage", name):
                         continue
                     digest = item.get("digest")
                     expected_url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
@@ -791,6 +841,7 @@ def _refresh_release_catalogue():
                     "binary_sha256": BAMBU_RUNTIME_SHA256 if version == BAMBU_VERSION else None,
                     "architecture": "linux/amd64",
                     "notes": "Bambu Studio " + version,
+                    "prerelease": bool(release.get("prerelease")),
                     "asset_size": item["size"],
                 })
             continue
@@ -993,7 +1044,7 @@ def _refresh_release_catalogue():
             except (OSError, ValueError, urllib.error.URLError):
                 failed_engines.add(engine)
             continue
-        url = "https://api.github.com/repos/" + repo + "/releases?per_page=10"
+        url = "https://api.github.com/repos/" + repo + "/releases?per_page=100"
         try:
             with _request(url) as response:
                 data = json.load(response)
@@ -1004,33 +1055,49 @@ def _refresh_release_catalogue():
             LOGGER.warning("Release discovery failed for %s (%s); continuing with other engines.",
                            engine, type(exc).__name__)
             continue
-        for release in data:
-            if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+        for release in data[:100]:
+            if not isinstance(release, dict) or release.get("draft"):
                 continue
             tag = release.get("tag_name", "")
-            version_match = VERSION.fullmatch(tag)
+            version_match = VERSION.fullmatch(tag) if isinstance(tag, str) else None
             if not version_match:
                 continue
+            version = version_match.group(1)
+            candidates = []
             for asset in release.get("assets", []):
-                name = asset.get("name", "")
-                digest = asset.get("digest", "")
-                download = asset.get("browser_download_url", "")
-                if (not name.startswith("CrealityPrint-") or not name.endswith("-x86_64-Release.AppImage")
-                        or not isinstance(digest, str) or not digest.startswith("sha256:")
-                        or not HEX.fullmatch(digest[7:])
-                        or not isinstance(asset.get("size"), int)
-                        or not 10_000_000 <= asset["size"] <= MAX_BYTES
-                        or not isinstance(download, str)
-                        or not download.startswith("https://github.com/" + repo + "/releases/download/")):
+                if not isinstance(asset, dict):
                     continue
-                releases.append({
-                    "engine": engine, "version": version_match.group(1),
-                    "bundle_sha256": digest[7:], "bundle_url": download,
-                    "binary_sha256": digest[7:], "architecture": "linux/amd64",
-                    "notes": str(release.get("name", ""))[:160],
-                    "asset_size": asset["size"],
-                })
-                break
+                name = asset.get("name", "")
+                match = re.fullmatch(
+                    r"CrealityPrint(?:[-_](ubuntu(?:2004|2204|2404)))?-V"
+                    + re.escape(version) + r"\.([0-9]{1,8})-x86_64-Release\.AppImage",
+                    name, flags=re.IGNORECASE) if isinstance(name, str) else None
+                digest, size = asset.get("digest"), asset.get("size")
+                download = f"https://github.com/{repo}/releases/download/{tag}/{name}"
+                if (not match or not isinstance(digest, str)
+                        or not digest.startswith("sha256:") or not HEX.fullmatch(digest[7:])
+                        or type(size) is not int or not 10_000_000 <= size <= MAX_BYTES
+                        or asset.get("browser_download_url") != download):
+                    continue
+                distro = (match.group(1) or "").lower()
+                rank = (int(match.group(2)), {"ubuntu2404": 3, "": 2,
+                                               "ubuntu2204": 1, "ubuntu2004": 0}[distro])
+                candidates.append((rank, digest[7:], download, size))
+            if not candidates:
+                continue
+            best = max(item[0] for item in candidates)
+            selected = set(item for item in candidates if item[0] == best)
+            if len(selected) != 1:
+                continue
+            _, digest, download, size = selected.pop()
+            releases.append({
+                "engine": engine, "version": version,
+                "bundle_sha256": digest, "bundle_url": download,
+                "binary_sha256": digest, "architecture": "linux/amd64",
+                "notes": str(release.get("name", ""))[:160],
+                "prerelease": bool(release.get("prerelease")) or "-" in version,
+                "build": best[0], "asset_size": size,
+            })
     if time.time() < GITHUB_RETRY_AT:
         identities = {(row["engine"], row["version"]) for row in releases}
         releases.extend(row for row in _reviewed_rate_limit_fallback()
@@ -1045,7 +1112,7 @@ def _refresh_release_catalogue():
         RELEASE_CACHE["retry_at"] = GITHUB_RETRY_AT if time.time() < GITHUB_RETRY_AT else 0
         RELEASE_CACHE["items"] = list(releases)
         RELEASE_CACHE["time"] = time.monotonic()
-    return releases
+        return _available_downloads(releases)
 
 
 def _download(release, destination, progress):
@@ -1064,22 +1131,36 @@ def _download(release, destination, progress):
     sha = hashlib.sha256()
     total = 0
     last_progress = None
-    with opener.open(req, timeout=35) as response, destination.open("xb") as output:
-        while True:
-            chunk = response.read(1024 * 1024)
-            if not chunk:
-                break
-            total += len(chunk)
-            if total > MAX_BYTES or total > release["asset_size"]:
-                raise ValueError("Release exceeded its published size.")
-            sha.update(chunk)
-            output.write(chunk)
-            percent = min(65, int(total * 65 / release["asset_size"]))
-            # A repeated percentage adds no information but would fsync the
-            # same operation journal while holding the shared progress lock.
-            if percent != last_progress:
-                progress(percent)
-                last_progress = percent
+    try:
+        with opener.open(req, timeout=35) as response, destination.open("xb") as output:
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_BYTES or total > release["asset_size"]:
+                    raise ValueError("Release exceeded its published size.")
+                sha.update(chunk)
+                output.write(chunk)
+                percent = min(65, int(total * 65 / release["asset_size"]))
+                # A repeated percentage adds no information but would fsync the
+                # same operation journal while holding the shared progress lock.
+                if percent != last_progress:
+                    progress(percent)
+                    last_progress = percent
+    except urllib.error.HTTPError as exc:
+        if exc.code in {404, 410}:
+            _mark_download_missing(release)
+            raise ValueError(
+                "Publisher download is no longer reachable (HTTP " + str(exc.code)
+                + "). Existing installed versions are unchanged. Choose another release or retry later."
+            ) from exc
+        if exc.code in {403, 429} or exc.code >= 500:
+            raise ValueError(
+                "Publisher download temporarily unavailable (HTTP " + str(exc.code)
+                + "). Existing installed versions are unchanged; retry later."
+            ) from exc
+        raise
     if total != release["asset_size"] or sha.hexdigest() != release["bundle_sha256"]:
         raise ValueError("Official release download failed SHA-256 verification.")
 
@@ -1248,6 +1329,11 @@ def _install(op_id, release):
             "binary": str(target / "squashfs-root" / "AppRun"),
             "binary_sha256": binary_hash,
         }, separators=(",", ":")), encoding="utf-8")
+        if release.get("prerelease") is True or re.search(r"-(?:alpha|beta|rc)(?:[.-]?[0-9]{1,4})?$", version):
+            (stage / "release-channel.json").write_text(json.dumps({
+                "engine": engine, "version": version,
+                "binary_sha256": binary_hash, "prerelease": True,
+            }, separators=(",", ":")), encoding="utf-8")
         write_qualification(stage, qualification_record(
             engine, version, binary_hash, cli_passed=True))
         # mkdtemp creates a 0700 staging root. The installer (UID 10002)
@@ -1272,9 +1358,9 @@ def _install(op_id, release):
         }
         # Install but do not silently replace any already active slicer.
         # This is shared across AppImage, Prusa Flatpak and Anycubic DEB.
-        if not automatically_activate_installed_engine(existing, engine):
+        if not automatically_activate_installed_engine(existing, engine, prerelease=release.get("prerelease") is True or "-" in version):
             _write_operation(op_id, status="completed", progress=100,
-                             message="New version installed; existing engine version remains active",
+                             message=("Experimental version installed; select explicitly to activate" if release.get("prerelease") is True or "-" in version else "New version installed; existing engine version remains active"),
                              binary_sha256=binary_hash)
             return
         new_manifest = {"schema_version": 1,
@@ -1288,13 +1374,28 @@ def _install(op_id, release):
         _write_operation(op_id, status="completed", progress=100,
                          message="Installed and activated", binary_sha256=binary_hash)
     except Exception as exc:
+        # Remove a failed, unpublished stage before attempting to persist
+        # failure. Extraction can exhaust the volume and prevent the status
+        # journal from being written until its scratch directory is reclaimed.
+        if stage is not None:
+            shutil.rmtree(stage, ignore_errors=True)
+            stage = None
         # No raw paths, URLs, command output or credentials in the UI.
-        reason = str(exc) if isinstance(exc, ValueError) else (
-            f"Installer failed during {OPERATIONS.get(op_id, {}).get('status', 'unknown')} "
-            f"({type(exc).__name__})."
-        )
+        if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+            reason = ("Not enough free space in the engine store. Existing versions have not "
+                      "been removed. Free space and check installed versions before retrying.")
+        else:
+            reason = str(exc) if isinstance(exc, ValueError) else (
+                f"Installer failed during {OPERATIONS.get(op_id, {}).get('status', 'unknown')} "
+                f"({type(exc).__name__})."
+            )
         LOGGER.error("Engine installation %s %s failed: %s", engine, version, reason[:180])
-        _write_operation(op_id, status="failed", message=reason[:180], progress=0)
+        try:
+            _write_operation(op_id, status="failed", message=reason[:180], progress=0)
+        except OSError:
+            # The in-memory operation is already marked failed. On restart
+            # the existing journal's unfinished operation is marked failed.
+            LOGGER.error("Could not persist failed engine installation status.")
     finally:
         if stage is not None:
             shutil.rmtree(stage, ignore_errors=True)
@@ -1681,9 +1782,9 @@ def _install_official_prusa(op_id, release):
         _write_operation(op_id, status="activating", progress=94,
                          message="Checking official PrusaSlicer version activation")
         current = _manifest(STORE)
-        if not automatically_activate_installed_engine(current["engines"], engine):
+        if not automatically_activate_installed_engine(current["engines"], engine, prerelease=release.get("prerelease") is True or "-" in version):
             _write_operation(op_id, status="completed", progress=100,
-                             message="New version installed; existing engine version remains active",
+                             message=("Experimental version installed; select explicitly to activate" if release.get("prerelease") is True or "-" in version else "New version installed; existing engine version remains active"),
                              binary_sha256=metadata["binary_sha256"])
             return
         if current["engines"]:
@@ -1767,7 +1868,7 @@ def start_install(engine, version, digest):
                   else isinstance(version, str) and bool(BAMBU_RELEASE_VERSION.fullmatch(version)) if engine == "bambustudio"
                   else isinstance(version, str) and bool(VERSION.fullmatch(version)) if engine == "prusaslicer"
                   else isinstance(version, str) and bool(VERSION.fullmatch(version)))
-    if engine not in SUPPORTED or not version_ok or not isinstance(digest, str) or not HEX.fullmatch(digest):
+    if engine not in SUPPORTED or not version_ok or version.startswith("v") or not isinstance(digest, str) or not HEX.fullmatch(digest):
         raise ValueError("Unknown engine release.")
     with LOCK:
         if any(op["status"] not in {"completed", "failed"} for op in OPERATIONS.values()):
@@ -1778,9 +1879,11 @@ def start_install(engine, version, digest):
     release = next((row for row in releases if row["engine"] == engine and
                     row["version"] == version and row["bundle_sha256"] == digest), None)
     if not release:
-        raise ValueError("This engine version is not in the approved release catalogue.")
+        raise ValueError("This engine version is not in the approved release catalogue. Refresh releases or retry later.")
     op_id = str(uuid.uuid4())
     with LOCK:
+        if not _available_downloads([release]):
+            raise ValueError("The publisher download is temporarily unavailable. Refresh and choose another release or retry later.")
         if any(op["status"] not in {"completed", "failed"} for op in OPERATIONS.values()):
             raise ValueError("Another engine install is running.")
         OPERATIONS[op_id] = {"id": op_id, "engine": engine, "version": version,
@@ -1791,7 +1894,13 @@ def start_install(engine, version, digest):
             if OPERATIONS[key]["status"] not in {"completed", "failed"}:
                 break
             OPERATIONS.pop(key)
-        _persist_operations()
+        try:
+            _persist_operations()
+        except OSError as exc:
+            # No worker has started; don't leave a permanently queued
+            # operation blocking future installs when the journal is full.
+            OPERATIONS.pop(op_id, None)
+            raise ValueError("Could not save installation request. Check free space and installer storage.") from exc
         queued = dict(OPERATIONS[op_id])
     Thread(target=_install, args=(op_id, release), daemon=True).start()
     return queued
@@ -1907,9 +2016,10 @@ class Handler(BaseHTTPRequestHandler):
         from backend.core.slicer_cura_preview_contract import cura_removal_enabled
         if not self.authenticated():
             return self.respond(403, {"error": "Unauthorized"})
-        if self.path == "/catalog":
+        if self.path in {"/catalog", "/catalog?refresh=1"}:
             try:
-                return self.respond(200, catalogue_response())
+                return self.respond(200, catalogue_response(force=True) if self.path.endswith("?refresh=1")
+                                    else catalogue_response())
             except Exception:
                 return self.respond(503, {"error": "Official engine releases are unavailable."})
         if self.path == "/cura-preview-releases":

@@ -36,6 +36,7 @@ _RELEASES = {
     "bambustudio": {
         "02.08.02.61": ("bambulab/BambuStudio", "926a7192574bcb9b3a732e1ec59a46d79cb45466"),
         "02.09.02.62": ("bambulab/BambuStudio", "23a33758933e712c6041e1f8f135f7d6b50004aa"),
+        "02.09.02.65": ("bambulab/BambuStudio", "7aff212e8ab491fb29065973e65de5e5fe0918b8"),
         "02.09.01.70": ("bambulab/BambuStudio", "v02.09.01.70"),
     },
     "prusaslicer": {
@@ -70,16 +71,29 @@ _DYNAMIC = {
 @lru_cache(maxsize=128)
 def _discover_release(engine, version):
     source, vendor, pattern = _DYNAMIC[engine]
-    if not re.fullmatch(pattern, version) or len(version) > 32:
+    if not re.fullmatch(pattern + r"(?:-(?:alpha|beta|rc)(?:[.-]?[0-9]{1,4})?)?", version) or len(version) > 32:
         raise OfficialProfileError("No approved official profile catalogue matches this version.")
-    # Resolve only an exact stable release in the fixed official repository.
-    release, _ = _get_json(
-        f"https://api.github.com/repos/{source}/releases/tags/v{version}", 2 * 1024 * 1024)
-    if (release.get("tag_name") != "v" + version or release.get("draft") is not False
-            or release.get("prerelease") is not False):
-        raise OfficialProfileError("No matching stable official release.")
+    # A published prerelease is an explicit version selection, never a
+    # substitute for the stable default. Resolve the exact tag and immutable
+    # commit using the same manifest completeness checks as stable releases.
+    # Snapmaker publishes both v/V prefixes; use only exact tag candidates.
+    prefixes = ("v", "V") if engine == "snapmakerorca" else ("v",)
+    for prefix in prefixes:
+        release_tag = prefix + version
+        try:
+            release, _ = _get_json(
+                f"https://api.github.com/repos/{source}/releases/tags/{release_tag}", 2 * 1024 * 1024)
+        except OfficialProfileError:
+            continue
+        if (release.get("tag_name") != release_tag or release.get("draft") is not False
+                or type(release.get("prerelease")) is not bool
+                or ("-" in version and release["prerelease"] is not True)):
+            raise OfficialProfileError("No matching published official release.")
+        break
+    else:
+        raise OfficialProfileError("No matching published official release.")
     tag, _ = _get_json(
-        f"https://api.github.com/repos/{source}/git/ref/tags/v{version}", 128 * 1024)
+        f"https://api.github.com/repos/{source}/git/ref/tags/{release_tag}", 128 * 1024)
     obj = tag.get("object", {})
     for _ in range(4):
         sha = obj.get("sha", "")
