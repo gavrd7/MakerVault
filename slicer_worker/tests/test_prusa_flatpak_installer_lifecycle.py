@@ -101,6 +101,35 @@ class OfficialPrusaInstallLifecycleTests(unittest.TestCase):
         installer._install_official_prusa("reinstall", self.release)
         self.assertIn("prusaslicer", _manifest(self.store)["engines"])
 
+    def test_update_preserves_previous_prusa_version_until_explicit_switch(self):
+        installer._install_official_prusa("initial", self.release)
+        prior = _manifest(self.store)["engines"]["prusaslicer"]
+        prior_binary = Path(prior["binary"])
+        self.assertTrue(prior_binary.is_file())
+        before = prior_binary.read_bytes()
+
+        # Separate fixture representing a second signed package. The native
+        # acceptance itself is exercised by the dedicated Flathub workflow.
+        updated_info = self.app_info.replace("2.9.7", "2.9.8").replace("a"*64, "c"*64)
+        (self.app / "files/bin/prusa-slicer").chmod(0o755)
+        (self.app / "files/bin/prusa-slicer").write_bytes(bytes([127,69,76,70,2]) + b"new upstream fixture")
+        with patch.object(installer, "run_flatpak",
+                          side_effect=lambda store, args, **kwargs: updated_info if args[0] == "remote-info" else ""), \
+             patch.object(installer, "installed_official_prusa", return_value=(
+                 updated_info, str(self.app), self.runtime_info, str(self.runtime))):
+            installer._install_official_prusa("update", {
+                **self.release, "version": "2.9.8", "bundle_sha256": "c"*64})
+
+        self.assertEqual(_manifest(self.store)["engines"]["prusaslicer"], prior)
+        self.assertEqual(prior_binary.read_bytes(), before)
+        self.assertEqual({row["version"]: row["active"] for row in
+                          installed_versions(self.store)["prusaslicer"]},
+                         {"2.9.7": True, "2.9.8": False})
+        activate_installed(self.store, "prusaslicer", "2.9.8")
+        self.assertEqual(_manifest(self.store)["engines"]["prusaslicer"]["version"], "2.9.8")
+        rollback(self.store)
+        self.assertEqual(_manifest(self.store)["engines"]["prusaslicer"], prior)
+
     def test_wrong_source_or_existing_same_version_never_replaced(self):
         installer._install_official_prusa(
             "test-operation", {**self.release, "source": "unapproved"})
