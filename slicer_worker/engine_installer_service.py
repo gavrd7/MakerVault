@@ -1495,7 +1495,7 @@ def _install_reviewed_prusa3(op_id, release):
     No download is possible while the code-owned permanent asset pin is
     unset. Never activate a beta automatically, even on a first install.
     """
-    from .prusa3_release_policy import reviewed_release
+    from .prusa3_release_policy import reviewed_release, reviewed_split_package
     from .prusa3_worker_contract import REVIEWED, verify_staged_prusa3
     from .prusa3_candidate_staging import stage_reviewed_prusa3
     try:
@@ -1512,8 +1512,17 @@ def _install_reviewed_prusa3(op_id, release):
                 op_id, status="downloading", progress=percent))
             _write_operation(op_id, status="verifying", progress=70,
                              message="Checking exact Prusa 3 package and native CLI")
-            stage_reviewed_prusa3(STORE, archive, REVIEWED, approved_digest=REVIEWED.archive_sha256,
-                                  qualify=verify_staged_prusa3)
+            split = reviewed_split_package()
+            if split is not None:
+                from .prusa3_split_distribution import stage_split_prusa3
+                _write_operation(op_id, status="verifying", progress=70,
+                                 message="Fetching exact publisher runtime and material data")
+                stage_split_prusa3(STORE, archive, REVIEWED, app_digest=split[0],
+                                   app_size=split[1], full_tree_digest=split[2],
+                                   qualify=verify_staged_prusa3)
+            else:
+                stage_reviewed_prusa3(STORE, archive, REVIEWED, approved_digest=REVIEWED.archive_sha256,
+                                      qualify=verify_staged_prusa3)
         _write_operation(op_id, status="completed", progress=100,
                          message="Experimental Prusa 3 installed; select explicitly to activate",
                          binary_sha256=REVIEWED.binary_sha256)

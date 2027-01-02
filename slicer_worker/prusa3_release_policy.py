@@ -13,6 +13,19 @@ from .prusa3_worker_contract import REVIEWED
 SOURCE = "makervault-reviewed-prusa3"
 # Maintainer approval and actual permanent asset publication are outstanding.
 APPROVED_ASSET = None
+# Review-only path: no application-only package is pinned or admitted yet.
+SPLIT_PACKAGE = None
+
+
+def reviewed_split_package():
+    if SPLIT_PACKAGE is None:
+        return None
+    from .prusa3_candidate_identity import HEX, MAX_PACKAGE
+    if (not isinstance(SPLIT_PACKAGE, tuple) or len(SPLIT_PACKAGE) != 3
+            or not all(isinstance(x,str) and HEX.fullmatch(x) for x in (SPLIT_PACKAGE[0],SPLIT_PACKAGE[2]))
+            or type(SPLIT_PACKAGE[1]) is not int or not 0 < SPLIT_PACKAGE[1] <= MAX_PACKAGE):
+        raise ValueError("Invalid reviewed Prusa 3 application-only identity.")
+    return SPLIT_PACKAGE
 
 
 def reviewed_release(request):
@@ -34,11 +47,13 @@ def reviewed_release(request):
     if len(matches) != 1:
         return None
     row = matches[0]
-    if (row.get("browser_download_url") != url or row.get("digest") != "sha256:" + REVIEWED.archive_sha256
-            or type(row.get("size")) is not int or row["size"] != REVIEWED.archive_size):
+    split = reviewed_split_package()
+    digest, size = split[:2] if split else (REVIEWED.archive_sha256, REVIEWED.archive_size)
+    if (row.get("browser_download_url") != url or row.get("digest") != "sha256:" + digest
+            or type(row.get("size")) is not int or row["size"] != size):
         return None
     return {"engine": "prusaslicer", "version": REVIEWED.version, "source": SOURCE,
             "architecture": "linux/amd64", "bundle_url": url,
-            "bundle_sha256": REVIEWED.archive_sha256, "asset_size": REVIEWED.archive_size,
+            "bundle_sha256": digest, "asset_size": size,
             "binary_sha256": REVIEWED.binary_sha256, "prerelease": True,
             "notes": "Experimental MakerVault-reviewed Prusa 3 source build; stock STL only."}

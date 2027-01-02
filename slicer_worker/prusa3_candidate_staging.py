@@ -24,13 +24,13 @@ MAX_MEMBERS = 60_000
 MAX_EXPANDED = 3 * 1024**3
 
 
-def _checked_members(package):
+def _checked_members(package, *, application_only=False):
     """Validate archive layout before writing; tar's data filter also checks links."""
     members, expanded = {}, 0
     for member in package:
         path = PurePosixPath(member.name)
         if (not path.parts or path.is_absolute() or ".." in path.parts
-                or path.parts[0] not in {"app", "runtime"}
+                or path.parts[0] not in ({"app"} if application_only else {"app", "runtime"})
                 or path.as_posix() != member.name or member.name in members
                 or not (member.isdir() or member.isfile() or member.issym() or member.islnk())):
             raise ValueError("Invalid Prusa 3 package member.")
@@ -54,8 +54,11 @@ def _checked_members(package):
                 break
             if members.get(parent.as_posix()) not in {None, "directory"}:
                 raise ValueError("Prusa 3 archive writes beneath a non-directory.")
-    if any(members.get(name) != "file" for name in (BINARY, LOADER)):
+    required = (BINARY,) if application_only else (BINARY, LOADER)
+    if any(members.get(name) != "file" for name in required):
         raise ValueError("Prusa 3 native files are missing.")
+    if application_only and any(name in members for name in (LOADER, "app/resources/matdb/matdb.zip")):
+        raise ValueError("Application-only package includes publisher payload.")
 
 
 def stage_reviewed_prusa3(store, archive, receipt, *, approved_digest, qualify=None):
@@ -70,6 +73,16 @@ def stage_reviewed_prusa3(store, archive, receipt, *, approved_digest, qualify=N
         raise ValueError("Reviewed Prusa 3 install identity required.")
     receipt = CandidateReceipt.parse(asdict(receipt))
     receipt.verify_archive(archive, approved_digest=approved_digest)
+    def assemble(staging):
+        with tarfile.open(archive, "r:gz") as package:
+            _checked_members(package)
+            package.extractall(staging, filter="data")
+        receipt.verify_archive(archive, approved_digest=approved_digest)
+    return _stage_reviewed_tree(store, receipt, assemble, qualify=qualify)
+
+
+def _stage_reviewed_tree(store, receipt, assemble, *, qualify=None):
+    """Publish only a locally verified complete tree under the existing store lock."""
     base = store / "versions" / "prusaslicer"
     for directory in (store, store / "versions", base):
         if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
@@ -80,11 +93,7 @@ def stage_reviewed_prusa3(store, archive, receipt, *, approved_digest, qualify=N
         raise ValueError("Prusa 3 version already installed.")
     staging = Path(tempfile.mkdtemp(prefix=".prusa3-stage-", dir=base))
     try:
-        with tarfile.open(archive, "r:gz") as package:
-            _checked_members(package)
-            # getmembers uses the already validated archive members.
-            package.extractall(staging, filter="data")
-        receipt.verify_archive(archive, approved_digest=approved_digest)
+        assemble(staging)
         receipt.verify_extracted_runtime(staging)
         (staging / PROVENANCE).write_text(json.dumps(asdict(receipt), sort_keys=True), encoding="utf-8")
         (staging / IDENTITY).write_text(json.dumps({

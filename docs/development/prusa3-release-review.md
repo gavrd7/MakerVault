@@ -256,3 +256,26 @@ distribution. Even exact equality does not resolve obligations for our
 built application and its dependencies; that source and notice delivery,
 a fully qualified atomic install path, and explicit approval remain
 necessary.
+
+The initial publisher-direct comparison
+[53270299890](https://github.com/gavrd7/MakerVault/actions/runs/53270299890)
+succeeded: all 26,792 normalized paths, content identities, executable bits
+and symlink targets matched, and the unchanged restricted worker generated
+4,277 positive extrusion moves and 253 Z moves. The exact material archive
+is 1,392,187 bytes. Its observed publisher redirect is restricted to the
+specific pinned Google Storage object, not an arbitrary host or bucket.
+
+The follow-on review workflow creates a deterministic application-only
+archive, excluding the full GNOME runtime, loader and material archive.
+The installer-only reconstruction verifies the pinned app bytes, obtains
+the signed runtime in a disposable private Flatpak home, downloads the
+exact vendor data, normalizes runtime links, and checks the complete
+reassembled tree digest before native qualification and atomic inactive
+publication. The existing installer operation is exercised as UID 10002,
+mocking only the hypothetical public MakerVault asset metadata and
+transfer; publisher downloads are real. Worker UID 10001 remains
+restricted and offline for separate authenticated native slicing and
+rollback tests. No existing Flatpak installation is changed. The split
+identity and permanent release pins remain unset in production; the
+application's independent gate is unchanged. Application-only source and
+notice distribution and actual published asset approval remain required.
