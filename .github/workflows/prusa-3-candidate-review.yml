@@ -10,7 +10,7 @@ permissions:
 jobs:
   review-candidate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -239,6 +239,74 @@ jobs:
               raise AssertionError("Shifted placement incorrectly admitted")
           print("Application model-wall placement guard verified against actual reviewed runtime")
           PYTHON
+      - name: Inventory exact distributed notices and source manifest evidence
+        run: |
+          set -euo pipefail
+          python3 scripts/prusa3_distribution_inventory.py "$RUNNER_TEMP/compact-stage" "$RUNNER_TEMP/prusa3-distribution-evidence"
+          cp "$RUNNER_TEMP/prusa-recipe.patch" "$RUNNER_TEMP/prusa3-distribution-evidence/"
+          cp "$RUNNER_TEMP/prusa-build-provenance.txt" "$RUNNER_TEMP/prusa3-distribution-evidence/"
+          cp "$RUNNER_TEMP/prusa3-compact-receipt.json" "$RUNNER_TEMP/prusa3-distribution-evidence/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prusa3-distribution-review-evidence
+          path: ${{ runner.temp }}/prusa3-distribution-evidence/
+          retention-days: 7
+      - name: Verify normal application and real native worker end to end
+        run: |
+          set -euo pipefail
+          # Dependency/image acquisition takes place before the internal network
+          # is created. The application and exact reviewed runtime have no
+          # internet or published host ports during the disposable test.
+          app_build="$RUNNER_TEMP/prusa3-app-build"
+          mkdir "$app_build"
+          cp requirements.txt "$app_build/"
+          cat > "$app_build/Dockerfile" <<'DOCKER'
+          FROM python:3.13-bookworm
+          COPY requirements.txt /tmp/mv-requirements.txt
+          RUN python -m pip install --no-cache-dir -r /tmp/mv-requirements.txt
+          WORKDIR /workspace
+          DOCKER
+          docker build -t prusa3-app-ci "$app_build"
+          docker pull postgres:18.6
+          docker pull redis:7-alpine
+          docker network create --internal prusa3-app-qualification
+          cleanup() {
+            docker logs prusa3-live-worker 2>&1 | tail -30 || true
+            docker rm -f prusa3-live-worker prusa3-live-postgres prusa3-live-redis >/dev/null 2>&1 || true
+            docker network rm prusa3-app-qualification >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run -d --name prusa3-live-postgres --network prusa3-app-qualification \
+            --network-alias postgres -e POSTGRES_DB=makervault -e POSTGRES_USER=makervault \
+            -e POSTGRES_PASSWORD=ci-only-password postgres:18.6
+          docker run -d --name prusa3-live-redis --network prusa3-app-qualification \
+            --network-alias redis redis:7-alpine
+          docker run -d --name prusa3-live-worker --network prusa3-app-qualification \
+            --network-alias slicer-worker --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --pids-limit 256 --memory 4g --user 10001:10001 --env PYTHONPATH=/opt/makervault-slicer \
+            --env SLICER_WORKER_TOKEN=ci-test-token-only-not-secret-1234567890 \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 --volume "$RUNNER_TEMP/store:/opt/engine-store:ro" \
+            --entrypoint python3 prusa3-compact-ci -m slicer_worker.service
+          for attempt in $(seq 1 60); do
+            if docker exec prusa3-live-postgres pg_isready -U makervault -d makervault && \
+               docker exec prusa3-live-redis redis-cli ping | grep -Fx PONG; then break; fi
+            test "$attempt" -lt 60
+            sleep 2
+          done
+          image_id="$(docker image inspect prusa3-compact-ci --format '{{.Id}}')"
+          docker run --rm --network prusa3-app-qualification \
+            --env DJANGO_SECRET_KEY=ci-only-secret-key-for-makervault-tests-0123456789 \
+            --env MAKERVAULT_STORAGE_KEY=00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff \
+            --env POSTGRES_PASSWORD=ci-only-password --env DATABASE_HOST=postgres --env DATABASE_PORT=5432 \
+            --env REDIS_URL=redis://redis:6379/0 --env PYTHONPATH=backend:. \
+            --env MAKERVAULT_PRUSA3_DISPOSABLE_LIVE_TEST=1 \
+            --env MAKERVAULT_SLICER_WORKER_URL=http://slicer-worker:8088 \
+            --env MAKERVAULT_SLICER_WORKER_TOKEN=ci-test-token-only-not-secret-1234567890 \
+            --env MAKERVAULT_SLICER_INSTALLER_URL=http://unused-installer:8091 \
+            --env MAKERVAULT_SLICER_WORKER_IMAGE="$image_id" \
+            --env MAKERVAULT_SLICER_ENGINE_IMAGE_DIGEST="$image_id" \
+            --env PYTHONDONTWRITEBYTECODE=1 --volume "$GITHUB_WORKSPACE:/workspace:ro" \
+            prusa3-app-ci python backend/manage.py test core.tests.test_slicer_prusa3_live_application -v 2
       - name: Return to old selection in disposable engine store
         run: |
           set -euo pipefail

@@ -80,3 +80,22 @@ Beta scope: one unchanged centred STL, stock 0.4 mm head, stock printer,
 process and filament selection, three bounded process overrides, private
 text G-code only. Physical printer submission, edited/multi-object and
 multi-material plates, and raw legacy/custom profiles remain unqualified.
+
+## Additional qualification evidence
+
+The candidate-review workflow now inventories the exact compact-stage license
+and notice files and any top-level Flatpak build manifests, including their
+hashes. The separate small `prusa3-distribution-review-evidence` temporary
+artifact contains the inventory, any found manifests, exact recipe patch,
+build provenance and reviewed receipt. Missing or unreadable notices and absent
+source manifests remain review findings, not a compliance assertion.
+
+A further hosted test runs the real application against the exact staged
+native worker, PostgreSQL and Redis on a disposable internal-only Docker
+network with no published ports or external egress. Native worker isolation
+is unchanged. The test-only approval patch is scoped to the test process,
+and the application goes through its actual profile search/import, settings,
+draft/start, private G-code storage and placement checks. It captures the
+Celery publish call and drives the normal claimed job synchronously. It does
+not publish a permanent release, deploy to a user installation, approve
+hardware or replace the normal required full application CI.
