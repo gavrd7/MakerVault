@@ -16,7 +16,7 @@ class Prusa3StockCatalogueApiTests(TestCase):
         self.client.force_login(self.user)
         self.printer = "Prusa MK4S MMU3 0.4"
         self.catalogue = {"version":VERSION,"printers":[self.printer],
-            "printer":self.printer, "processes":[{"name":"0.20mm STRUCTURAL",
+            "printer":self.printer, "bed_size_mm":[250,210,220], "processes":[{"name":"0.20mm STRUCTURAL",
             "tools":["no tool"],"materials":["PLA"]}]}
         self.url = "/api/printing/slicer/official-profiles/"
 
@@ -38,3 +38,24 @@ class Prusa3StockCatalogueApiTests(TestCase):
         self.client.force_login(self.other)
         self.assertEqual(self.client.post(self.url,json.dumps(selection),content_type="application/json").status_code,403)
         self.assertEqual(SlicerProfile.objects.filter(engine_version=VERSION).count(),1)
+
+    @patch("core.slicer_prusa3_catalogue_api.read_prusa3_stock_profiles")
+    def test_owned_stock_printer_bed_geometry(self, query):
+        query.return_value = self.catalogue
+        row = self.client.get(self.url, {"engine":"prusaslicer","version":VERSION,
+            "kind":"printer"}).json()["profiles"][0]
+        selection = {"engine":"prusaslicer","engine_version":VERSION,"kind":"printer",**row}
+        response = self.client.post(self.url,json.dumps(selection),content_type="application/json")
+        self.assertEqual(response.status_code,201,response.content)
+        profile = SlicerProfile.objects.get(owner=self.user, engine_version=VERSION)
+        url=f"/api/printing/slicer/profiles/{profile.pk}/plate/"
+        response=self.client.get(url)
+        self.assertEqual(response.status_code,200,response.content)
+        self.assertEqual(response.json()["plate"]["size_mm"],[250,210,220])
+        self.assertEqual(response.json()["plate"]["fit_check"],"not_performed")
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(url).status_code,404)
+        self.client.force_login(self.user)
+        profile.content_sha256="0"*64
+        profile.save(update_fields=["content_sha256"])
+        self.assertEqual(self.client.get(url).status_code,422)

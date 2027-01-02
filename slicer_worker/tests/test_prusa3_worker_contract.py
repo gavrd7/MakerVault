@@ -55,3 +55,19 @@ class Prusa3WorkerContractTests(unittest.TestCase):
                          [{"name":"0.20mm","tools":["no tool"],"materials":["PETG","PLA"]}])
         with self.assertRaises(WorkerError):
             stock_process_options({"print_profiles":[row,row]})
+
+    def test_stock_bed_is_exact_rectangular_native_geometry(self):
+        from slicer_worker.prusa3_worker_contract import stock_bed_size
+        bed = {"type":"Rectangle", "width":250.0, "height":210.0,
+               "origin":"[0, 0]", "max_print_height":220.0}
+        profile = {"name":"Prusa MK4S MMU3 0.4", "extruders_cnt":1, "bed":bed}
+        model = {"printer_models":[{"technology":"FFF","variants":[{"printer_profiles":[profile]}]}]}
+        self.assertEqual(stock_bed_size(model,profile["name"]),[250,210,220])
+        for delta in ({"type":"Circle"},{"origin":"[-125, -105]"},{"width":True},
+                      {"height":0},{"max_print_height":float("nan")},{"width":1001}):
+            with self.subTest(delta=delta), self.assertRaises(WorkerError):
+                other=deepcopy(model)
+                other["printer_models"][0]["variants"][0]["printer_profiles"][0]["bed"].update(delta)
+                stock_bed_size(other,profile["name"])
+        with self.assertRaises(WorkerError):
+            stock_bed_size(model,"unknown")

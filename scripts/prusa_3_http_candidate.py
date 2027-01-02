@@ -40,6 +40,7 @@ def main():
         assert printer in catalogue["printers"]
         status, options = post({**query, "printer": printer}, path="/v1/prusa3/profiles")
         assert status == 200, (status, options)
+        assert options["bed_size_mm"] == [250,210,220], options["bed_size_mm"]
         row = next(row for row in options["processes"] if row["name"] == job["prusa3_stock"]["process"])
         assert job["prusa3_stock"]["tool"] in row["tools"]
         assert job["prusa3_stock"]["material"] in row["materials"]

@@ -18,7 +18,7 @@ class Prusa3WorkerClientTests(TestCase):
         selection = job["prusa3_stock"]
         printer = selection["printer"]
         catalogue = {"version": job["engine_version"], "printers": [printer],
-                     "printer": printer, "processes": [{"name": selection["process"],
+                     "printer": printer, "bed_size_mm":[250,210,220], "processes": [{"name": selection["process"],
                      "tools": [selection["tool"]], "materials": [selection["material"]]}]}
         current = {"engine": "prusaslicer", "version": job["engine_version"], "token": token,
                    "binary_sha256": "a"*64, "binary": "/unused"}

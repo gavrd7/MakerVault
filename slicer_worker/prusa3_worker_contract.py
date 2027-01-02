@@ -6,6 +6,7 @@ permission to admit a new version. The active installer-owned store must
 already select this exact version. The browser never supplies receipt data.
 """
 import base64
+import math
 import os
 from pathlib import Path
 import signal
@@ -150,6 +151,29 @@ def stock_printer_names(document):
     return _compatible_names(names)
 
 
+def stock_bed_size(document, printer):
+    """Bounded rectangle from the exact native printer catalogue, not guessed defaults."""
+    try:
+        matches = [profile for model in document["printer_models"]
+                   if model["technology"] == "FFF"
+                   for variant in model["variants"] for profile in variant["printer_profiles"]
+                   if profile["name"] == printer and type(profile["extruders_cnt"]) is int
+                   and profile["extruders_cnt"] == 1]
+        if len(matches) != 1:
+            raise ValueError
+        bed = matches[0]["bed"]
+        # The reviewed beta catalogue uses this exact origin and rectangle type.
+        # Unknown bed types/origins are not approximated by their bounding boxes.
+        if bed["type"] != "Rectangle" or bed["origin"] != "[0, 0]":
+            raise ValueError
+        size = [bed[key] for key in ("width", "height", "max_print_height")]
+        if not all(type(v) in (int, float) and math.isfinite(v) and 0 < v <= 1000 for v in size):
+            raise ValueError
+        return size
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise WorkerError("Unsupported Prusa 3 stock bed geometry.") from None
+
+
 def stock_process_options(document):
     try:
         rows = document["print_profiles"]
@@ -182,7 +206,8 @@ def query_prusa3_profiles(current, workdir, payload):
     data.mkdir()
     models = workdir / "printers.json"
     run("--datadir", data, "--query-printer-models", "--output", models)
-    names = stock_printer_names(read_native_json(models))
+    model_document = read_native_json(models)
+    names = stock_printer_names(model_document)
     result = {"version": REVIEWED.version, "printers": names}
     if printer is not None:
         if printer not in names:
@@ -190,7 +215,8 @@ def query_prusa3_profiles(current, workdir, payload):
         options = workdir / "profiles.json"
         run("--datadir", data, "--query-print-tool-filament-profiles",
             "--printer-profile", printer, "--output", options)
-        result.update({"printer": printer, "processes": stock_process_options(read_native_json(options))})
+        result.update({"printer": printer, "bed_size_mm": stock_bed_size(model_document, printer),
+                       "processes": stock_process_options(read_native_json(options))})
     return result
 
 

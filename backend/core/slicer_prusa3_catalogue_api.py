@@ -10,7 +10,7 @@ from .models import FileAsset, SlicerProfile
 from .slicer_worker_client import read_prusa3_stock_profiles, SlicerWorkerError
 from .slicer_prusa3_stock import (
     VERSION, ENGINE, VENDOR, SOURCE, stock_choices, reference_token,
-    parse_reference, source_scope, encode_descriptor,
+    parse_reference, source_scope, encode_descriptor, decode_descriptor,
 )
 
 
@@ -106,3 +106,26 @@ def installed_prusa3_profiles(request):
         return _error("Invalid or unavailable Prusa 3 stock profile selection.")
     except IntegrityError:
         return _error("Stock profile already registered.", 409)
+
+
+def stock_plate_geometry(profile):
+    """Display the exact owned printer stock reference's native rectangular bed."""
+    asset = profile.file_asset
+    if (profile.engine != ENGINE or profile.engine_version != VERSION or profile.kind != "printer"
+            or asset.owner_id != profile.owner_id or profile.provenance != SOURCE):
+        raise ValueError("Invalid Prusa 3 stock printer reference.")
+    with asset.file.storage.open(asset.file.name, "rb") as stream:
+        raw = stream.read(4097)
+    chosen = decode_descriptor(raw)
+    if (chosen["kind"] != "printer" or chosen["name"] != profile.name
+            or source_scope(chosen) != profile.source_scope
+            or hashlib.sha256(raw).hexdigest() != profile.content_sha256):
+        raise ValueError("Prusa 3 stock printer reference changed.")
+    catalogue = read_prusa3_stock_profiles(chosen["printer"])
+    if chosen not in stock_choices(catalogue, "printer", chosen["printer"]):
+        raise ValueError("Prusa 3 stock printer is unavailable.")
+    x, y, z = catalogue["bed_size_mm"]
+    return {"status":"available", "size_mm":[x,y,z],
+            "polygon_mm":[[0,0],[x,0],[x,y],[0,y]],
+            "bounds_mm":{"min":[0,0,0],"max":[x,y,z]},
+            "fit_check":"not_performed"}

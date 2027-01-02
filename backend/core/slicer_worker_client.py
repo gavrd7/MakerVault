@@ -767,13 +767,17 @@ def read_prusa3_stock_profiles(printer=None):
                 if len(buffer) > maximum:
                     raise SlicerWorkerError("Prusa 3 profile catalogue exceeds limits.")
         data = json.loads(buffer)
-        expected = {"version", "printers"} | ({"printer", "processes"} if printer is not None else set())
+        expected = {"version", "printers"} | ({"printer", "processes", "bed_size_mm"} if printer is not None else set())
         if not isinstance(data, dict) or set(data) != expected or data["version"] != PRUSA3_STOCK_VERSION:
             raise SlicerWorkerError("Invalid Prusa 3 catalogue identity.")
         _stock_names(data["printers"])
         if printer is not None:
             if data["printer"] != printer or printer not in data["printers"]:
                 raise SlicerWorkerError("Invalid Prusa 3 printer identity.")
+            size = data["bed_size_mm"]
+            if (not isinstance(size, list) or len(size) != 3
+                    or not all(type(v) in (int, float) and 0 < v <= 1000 and math.isfinite(v) for v in size)):
+                raise SlicerWorkerError("Invalid Prusa 3 stock bed geometry.")
             rows = data["processes"]
             if not isinstance(rows, list) or len(rows) > 10000:
                 raise SlicerWorkerError("Invalid Prusa 3 process catalogue.")

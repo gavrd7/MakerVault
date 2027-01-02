@@ -2634,6 +2634,14 @@ def profile_plate(request, profile_id):
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned native machine profile not found.", 404)
+    if profile.engine == "prusaslicer" and profile.engine_version == "3.0.0-beta1":
+        from .slicer_prusa3_catalogue_api import stock_plate_geometry
+        from .slicer_worker_client import SlicerWorkerError
+        try:
+            geometry = stock_plate_geometry(profile)
+        except (SlicerWorkerError, ValueError, TypeError, KeyError, OSError):
+            return _error("Prusa 3 stock printer geometry is unavailable.", 422)
+        return JsonResponse({"profile_id": str(profile.pk), "plate": geometry})
     if profile.engine in NATIVE_PLATE_ENGINES:
         try:
             geometry = (inspect_creality_plate(profile) if profile.engine == "crealityprint"
