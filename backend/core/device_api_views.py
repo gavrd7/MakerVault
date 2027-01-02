@@ -35,7 +35,7 @@ def _error(message, status):
     return response
 
 
-def require_device_scope(scope):
+def require_device_scope(scope, *, write_action=False):
     """Require a valid Bearer key; session cookies are never sufficient."""
     def decorator(view):
         @csrf_exempt
@@ -67,7 +67,7 @@ def require_device_scope(scope):
             if not any(s in key.scopes for s in allowed_scopes):
                 return _error("API key does not allow this action.", 403)
             write = request.method not in ("GET", "HEAD") and (
-                ("tags:write" in allowed_scopes and "tags:write" in key.scopes) or
+                write_action or ("tags:write" in allowed_scopes and "tags:write" in key.scopes) or
                 ("spools:weight" in allowed_scopes and request.path.endswith("/confirm/"))
             )
             allowed, retry = device_request_allowed(key.identifier, write=write)

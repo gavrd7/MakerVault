@@ -1,0 +1,12 @@
+.weighSpoolContent { display: grid; gap: 12px; min-width: 0; }
+.weighSpoolContent p { margin-block: 0; overflow-wrap: anywhere; }
+.weighSpoolContent .settingsCallout p + p { margin-top: 8px; }
+.weighSpoolContent .formGrid { margin: 0; }
+.weighSpoolContent .formActions { flex-wrap: wrap; }
+.weighSpoolReadings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 12px; margin: 0; }
+.weighSpoolReadings > div { min-width: 0; overflow-wrap: anywhere; }
+.weighSpoolReadings dd { margin: 4px 0 0; }
+.weighSpoolReminder { flex-basis: 100%; }
+@media (max-width: 640px) {
+  .weighSpoolContent .formActions button { min-height: 44px; }
+}

@@ -307,9 +307,18 @@ def device_heartbeat(request):
         version = info.get("firmware_version", "")
         capabilities = info.get("capabilities", [])
         reported = info.get("status", {})
-        if not isinstance(reported, dict) or set(reported) - {"wifi", "api", "hardware"} or any(
-            not isinstance(v, str) or v not in {"connected", "disconnected", "ok", "degraded", "error", "unknown"}
-            for v in reported.values()
+        allowed_status = {"wifi", "api", "hardware"}
+        device = ConnectedDevice.objects.filter(owner=request.device_owner, api_key=request.device_key,
+                                                revoked_at__isnull=True).first()
+        if not device:
+            return error("No active connected device is bound to this credential.", 403)
+        if device.device_type == "filament_scale":
+            allowed_status.add("calibration")
+        if not isinstance(reported, dict) or set(reported) - allowed_status or any(
+            not isinstance(v, str) or v not in (
+                {"calibrated", "uncalibrated", "unknown"} if name == "calibration"
+                else {"connected", "disconnected", "ok", "degraded", "error", "unknown"})
+            for name, v in reported.items()
         ):
             raise ValueError("Invalid device status.")
         if not isinstance(version, str) or len(version) > 80:

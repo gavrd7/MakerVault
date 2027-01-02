@@ -9,6 +9,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
 from .device_api_views import require_device_scope
+from .device_weigh_requests import pending_snapshot
 from .device_tag_registration import summary
 from .device_ndef_write import present
 from .device_makertag_operations import serialise
@@ -18,16 +19,20 @@ from .device_tag_operations_model import DeviceMakerTagOperation
 
 
 @require_http_methods(["GET"])
-@require_device_scope(("tags:read", "tags:write"))
+@require_device_scope(("tags:read", "tags:write", "spools:weight"))
 def pending_work(request):
     device = ConnectedDevice.objects.filter(
         owner=request.device_owner, api_key=request.device_key,
-        revoked_at__isnull=True, device_type="rfid_terminal",
+        revoked_at__isnull=True,
     ).first()
     if device is None:
         return JsonResponse({"error": "Active paired terminal required."}, status=403)
     now = timezone.now()
     scopes = request.device_key.scopes or []
+    if device.device_type == "filament_scale" and "spools:weight" in scopes:
+        return pending_snapshot(request, device, now)
+    if device.device_type != "rfid_terminal" or not {"tags:read", "tags:write"}.intersection(scopes):
+        return JsonResponse({"error": "Active paired terminal or weigh station required."}, status=403)
     can_write = "tags:write" in scopes
     can_read = "tags:read" in scopes
     response = {"registration": None, "ndef_write": None,
