@@ -47,7 +47,8 @@ const expandedCrealityDispatchEligible = job => job.engine === "crealityprint" &
 const isExpandedCrealityOffline = job => job.engine === "crealityprint" &&
   job.settings?.multi_material_test === true && job.settings?.plate_objects?.length > 2 &&
   !expandedCrealityDispatchEligible(job);
-const isSlicerSubmissionBlocked = job => isCuraSubmissionBlocked(job) || isExpandedCrealityOffline(job);
+const isPrusa3Offline = job => isPrusa3Stock(job.engine, job.engine_version);
+const isSlicerSubmissionBlocked = job => isCuraSubmissionBlocked(job) || isExpandedCrealityOffline(job) || isPrusa3Offline(job);
 
 function SlicerJobThumbnail({ job }) {
   const [unavailable, setUnavailable] = useState(false);
@@ -1521,7 +1522,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
   function requestPrint(job, action = "print") {
     if (job.status !== "completed" || !job.output_asset?.id) return;
     if (isSlicerSubmissionBlocked(job)) {
-      setError(isExpandedCrealityOffline(job)
+      setError(isPrusa3Offline(job) ? "Prusa 3 beta slices are offline only until physical printer compatibility is qualified." : isExpandedCrealityOffline(job)
         ? "This expanded Creality output is preview-only. Re-slice with a supported stock K2 or K2 Plus profile to check print eligibility."
         : "This Cura slice does not match a verified submission target.");
       return;

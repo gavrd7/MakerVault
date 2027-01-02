@@ -108,6 +108,7 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
             # The validated engine output remains authoritative. Thumbnail
             # fallback changes comment-only metadata, never toolpath commands.
             prusa_offline = (job.engine == "prusaslicer" and (
+                job.engine_version == "3.0.0-beta1" or
                 (job.settings or {}).get("multi_material_test") is True or
                 any(settings_use_paint_field(job.owner, job.settings or {}, field)
                     for field in ("colour_paint", "support_paint", "seam_paint",

@@ -33,3 +33,30 @@ class TestPrusa3StockProfiles(unittest.TestCase):
         for change in ({"version":"2.9.8"},{"config":"raw ini"},{"controls":{"post_process":"x"}}):
             with self.assertRaises(Prusa3ProfileError):
                 parse_stock_slice_request({**request,**change})
+
+    def test_canonical_native_nozzle_and_hardware_identity(self):
+        from copy import deepcopy
+        import json
+        from pathlib import Path
+        import tempfile
+        from slicer_worker.prusa3_stock_profiles import make_stock_json
+        base={"configuration":{"printer_settings":{"binary_gcode":False},"print_settings":{}},
+              "preset":{"hw_config":{"config_name":"MK4S 0.4","tool_count":1,
+                "tools":{"0":{"type":"print_head","features":{"nozzle_diameter":0.4}}}}}}
+        for mutation in (None, ("config_name","wrong"), ("tool_count",2), ("tool_count",True),
+                         ("nozzle_diameter",0.6)):
+            with tempfile.TemporaryDirectory() as tmp:
+                cfg=deepcopy(base)
+                if mutation:
+                    key,value=mutation
+                    node=cfg["preset"]["hw_config"]
+                    if key=="nozzle_diameter": node=node["tools"]["0"]["features"]
+                    node[key]=value
+                out=Path(tmp)/"stock.json"
+                def run(*args): out.write_text(json.dumps(cfg))
+                if mutation is None:
+                    self.assertEqual(make_stock_json(run,tmp,"model.stl",out,self.models,self.options,
+                                                    self.selection),cfg)
+                else:
+                    with self.assertRaises(Prusa3ProfileError):
+                        make_stock_json(run,tmp,"model.stl",out,self.models,self.options,self.selection)

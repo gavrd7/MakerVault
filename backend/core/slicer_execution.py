@@ -1098,6 +1098,15 @@ def validate_scheduling(job, installed=None):
             raise SlicerExecutionError("Only unscheduled slice drafts can be queued.")
         validate_cura_job(job)
         return True
+    from .slicer_prusa3_job import is_stock_job, validate_stock_job
+    if is_stock_job(job):
+        if job.status != "draft":
+            raise SlicerExecutionError("Only unscheduled slice drafts can be queued.")
+        try:
+            validate_stock_job(job, installed)
+        except (ValueError, OSError) as exc:
+            raise SlicerExecutionError(str(exc)) from None
+        return True
     _validate_plate_execution(job)
     if job.status != "draft" or job.output_asset_id:
         raise SlicerExecutionError("Only unscheduled slice drafts can be queued.")
@@ -1300,6 +1309,16 @@ def process_queued_job(job_id):
             from .slicer_cura_jobs import execute_cura_job
             stage = "qualifying and saving the private Cura slice"
             asset = execute_cura_job(job)
+            try:
+                from .tasks import warm_gcode_preview_task
+                warm_gcode_preview_task.delay(str(asset.pk))
+            except Exception:
+                logger.warning("Preview warming could not be queued for %s", asset.pk, exc_info=True)
+            return {"status": "completed", "asset_id": str(asset.pk)}
+        from .slicer_prusa3_job import is_stock_job, execute_stock_job
+        if is_stock_job(job):
+            stage = "qualifying and saving the private Prusa 3 stock slice"
+            asset = execute_stock_job(job, installed)
             try:
                 from .tasks import warm_gcode_preview_task
                 warm_gcode_preview_task.delay(str(asset.pk))
@@ -2574,6 +2593,13 @@ def validate_scheduling_for_worker(job, installed):
     if job.engine == "cura":
         from .slicer_cura_jobs import validate_cura_job
         validate_cura_job(job)
+        return
+    from .slicer_prusa3_job import is_stock_job, validate_stock_job
+    if is_stock_job(job):
+        try:
+            validate_stock_job(job, installed)
+        except (ValueError, OSError) as exc:
+            raise SlicerExecutionError(str(exc)) from None
         return
     if not installed:
         raise SlicerExecutionError("Isolated slicing worker is no longer approved.")

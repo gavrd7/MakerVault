@@ -222,6 +222,23 @@ jobs:
             --volume "$RUNNER_TEMP/store:/opt/engine-store:ro" \
             --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
             --entrypoint python3 prusa3-compact-ci /tmp/scripts/prusa_3_http_candidate.py
+      - name: Verify application placement guard against actual reviewed native output
+        run: |
+          set -euo pipefail
+          PYTHONPATH=backend python3 - <<'PYTHON'
+          import os
+          from pathlib import Path
+          from core.slicer_prusa3_job import audit_centred_stock_walls
+          data = (Path(os.environ["RUNNER_TEMP"]) / "compact-work" / "output.gcode").read_bytes()
+          audit_centred_stock_walls(data, [20,20,20], [250,210,220])
+          try:
+              audit_centred_stock_walls(data, [20,20,20], [280,210,220])
+          except ValueError:
+              pass
+          else:
+              raise AssertionError("Shifted placement incorrectly admitted")
+          print("Application model-wall placement guard verified against actual reviewed runtime")
+          PYTHON
       - name: Return to old selection in disposable engine store
         run: |
           set -euo pipefail

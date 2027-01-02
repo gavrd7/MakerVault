@@ -123,6 +123,12 @@ def make_stock_json(run, data, incoming, saved, models, options, selection, **co
         raise Prusa3ProfileError("Unexpected Prusa 3 native JSON format.")
     try:
         config = document["configuration"]
+        hardware = document["preset"]["hw_config"]
+        head = hardware["tools"]["0"]
+        if (hardware["config_name"] != selection.printer or type(hardware["tool_count"]) is not int
+                or hardware["tool_count"] != 1
+                or head["type"] != "print_head" or head["features"]["nozzle_diameter"] != 0.4):
+            raise Prusa3ProfileError("Native Prusa 3 printer or nozzle is not supported.")
         if config["printer_settings"]["binary_gcode"] is not False:
             raise Prusa3ProfileError("Native JSON did not disable binary G-code.")
         print_settings = config["print_settings"]
