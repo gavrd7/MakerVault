@@ -32,3 +32,8 @@ class SharedEngineUpdatePolicyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExperimentalActivationTests(unittest.TestCase):
+    def test_beta_is_never_automatically_activated_even_first_install(self):
+        self.assertFalse(automatically_activate_installed_engine({}, "bambustudio", prerelease=True))

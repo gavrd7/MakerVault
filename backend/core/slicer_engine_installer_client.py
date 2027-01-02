@@ -28,7 +28,7 @@ def _connection():
 
 def installer_request(method, endpoint, payload=None):
     if (method, endpoint) not in {
-        ("GET", "/catalog"), ("GET", "/status"), ("GET", "/cura-preview-releases"), ("POST", "/install"),
+        ("GET", "/catalog"), ("GET", "/catalog?refresh=1"), ("GET", "/status"), ("GET", "/cura-preview-releases"), ("POST", "/install"),
         ("POST", "/github-token"), ("POST", "/profile-metadata"), ("POST", "/rollback"), ("POST", "/activate"), ("POST", "/uninstall"),
         ("POST", "/native-profiles"), ("POST", "/cura-profiles"), ("POST", "/cura-preview-install"), ("POST", "/cura-preview-select"),
         ("POST", "/cura-remove"), ("POST", "/cura-removal-status")
@@ -58,7 +58,7 @@ def installer_request(method, endpoint, payload=None):
         else:
             if response.status_code not in {200, 202} or len(response.content) > (
                     6 * 1024 * 1024 if endpoint == "/native-profiles"
-                    else 512 * 1024 if endpoint == "/cura-profiles" else 128 * 1024):
+                    else 512 * 1024 if endpoint in {"/cura-profiles", "/catalog", "/catalog?refresh=1"} else 128 * 1024):
                 raise EngineInstallerUnavailable("Engine installer request was rejected.")
             data = response.json()
         if not isinstance(data, dict):

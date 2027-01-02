@@ -90,6 +90,10 @@ def _approved_runtime_rows(root, engine, active, previous):
         item = {"engine": engine, "version": version,
                 "binary_sha256": row["binary_sha256"],
                 "active": bool(active and active.get("version") == version)}
+        channel = _optional_inventory_record(directory / "release-channel.json", 4096)
+        if channel == {"engine": engine, "version": version,
+                       "binary_sha256": row["binary_sha256"], "prerelease": True}:
+            item["prerelease"] = True
         if engine == "anycubicslicernext":
             origin = directory / "anycubic-origin.json"
             try:

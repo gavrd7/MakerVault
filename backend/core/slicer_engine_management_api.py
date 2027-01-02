@@ -24,7 +24,7 @@ def _catalogue_available(engine, version):
     # Polling the modal must not repeatedly resolve failed upstream tags.
     if len(engine) > 48 or len(version) > 80:
         return False
-    key = f"slicer-profile-admission-v1:{engine}:{version}"
+    key = f"slicer-profile-admission-v2:{engine}:{version}"
     result = cache.get(key)
     if isinstance(result, bool):
         return result
@@ -124,11 +124,11 @@ def _sync_operations(rows):
                 completed_at=now if status not in ACTIVE else None, updated_at=now)
 
 
-def _engine_release_catalogue(enabled):
+def _engine_release_catalogue(enabled, *, refresh=False):
     releases, catalogue_status, github_retry_at = [], "not_checked", None
     if enabled:
         try:
-            catalogue = installer_request("GET", "/catalog")
+            catalogue = installer_request("GET", "/catalog?refresh=1" if refresh else "/catalog")
             releases = catalogue.get("releases", [])
             reset = catalogue.get("github_retry_at")
             if type(reset) is int and 0 < reset < 4102444800:
@@ -181,7 +181,7 @@ def engine_operations(request):
     if request.method == "GET":
         view = request.GET.get("view")
         if view == "releases":
-            return JsonResponse(_engine_release_catalogue(enabled))
+            return JsonResponse(_engine_release_catalogue(enabled, refresh=request.GET.get("refresh") == "1"))
         connected, rollback_available = False, False
         installed = {}
         github_token_configured = False
