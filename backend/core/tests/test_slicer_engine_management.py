@@ -124,6 +124,66 @@ class EngineManagementAPITests(TestCase):
         self.assertNotIn("operations", result)
 
     @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
+    def test_release_view_explicit_refresh_preserves_prerelease_metadata(self):
+        self.client.force_login(self.user)
+        beta = {"engine": "crealityprint", "version": "7.3.4", "prerelease": True}
+        with (patch("core.slicer_engine_management_api.installer_request",
+                    return_value={"status": "available", "releases": [beta]}) as installer,
+              patch("core.slicer_engine_management_api._release_has_profile_source", return_value=True)):
+            result = self.client.get(self.endpoint + "?view=releases&refresh=1").json()
+        installer.assert_called_once_with("GET", "/catalog?refresh=1")
+        self.assertEqual(result["approved_releases"], [beta])
+
+    @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
+    def test_exact_beta_selection_can_queue_and_remains_installed_identity(self):
+        import uuid
+        self.client.force_login(self.user)
+        version = "2.6.0-beta1"
+        beta = {"engine": "snapmakerorca", "version": version, "prerelease": True,
+                "bundle_sha256": "b" * 64}
+        inventory = {"snapmakerorca": [
+            {"version": "2.4.1", "active": True},
+            {"version": version, "active": False, "prerelease": True},
+        ]}
+        operation_id = str(uuid.uuid4())
+
+        def installer(method, path, payload=None):
+            if path == "/catalog":
+                return {"releases": [beta]}
+            if path == "/status":
+                return {"operations": [], "installed_versions": inventory}
+            if path == "/cura-profiles":
+                return {"engine": "cura", "status": "preview_only", "versions": []}
+            if path == "/install":
+                self.assertEqual(payload, {"engine": "snapmakerorca", "version": version,
+                                           "bundle_sha256": "b" * 64})
+                return {"operation": {"id": operation_id, "engine": "snapmakerorca",
+                                      "version": version, "status": "queued"}}
+            if path == "/activate":
+                self.assertEqual(payload, {"engine": "snapmakerorca", "version": version})
+                return {"operation": {"id": str(uuid.uuid4()), "engine": "snapmakerorca",
+                                      "version": version, "status": "queued"}}
+            raise AssertionError(path)
+
+        with (patch("core.slicer_engine_management_api.installer_request", side_effect=installer),
+              patch("core.slicer_engine_management_api.resolve_official_release") as resolve):
+            listed = self.client.get(self.endpoint + "?view=releases").json()
+            self.assertEqual(listed["approved_releases"], [beta])
+            resolve.assert_called_once_with("snapmakerorca", version)
+            response = self.client.post(self.endpoint, data={
+                "engine": "snapmakerorca", "version": version, "action": "install",
+                "release_sha256": "b" * 64}, content_type="application/json")
+            self.assertEqual(response.status_code, 202, response.content)
+            self.assertEqual(response.json()["operation"]["version"], version)
+            SlicerEngineOperation.objects.filter(pk=operation_id).update(status="completed")
+            status = self.client.get(self.endpoint + "?view=status").json()
+            self.assertEqual(status["installed_versions"], inventory)
+            response = self.client.post(self.endpoint, data={
+                "engine": "snapmakerorca", "version": version, "action": "activate",
+                "release_sha256": "0" * 64}, content_type="application/json")
+            self.assertEqual(response.status_code, 202, response.content)
+
+    @patch.dict(os.environ, {"MAKERVAULT_SLICER_INSTALLER_URL": "http://slicer-worker:8091"})
     def test_signed_in_user_can_queue_official_install_and_competing_blocked(self):
         import uuid
         operation_id = str(uuid.uuid4())

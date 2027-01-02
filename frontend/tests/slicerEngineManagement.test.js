@@ -49,7 +49,7 @@ test("version selector supports per-engine downgrade and uninstall",()=>{
   assert.match(manager,/"Switch"/);
   assert.match(manager,/Uninstall/);
   assert.match(manager,/version,"all"|engine\.key,"all"/);
-  assert.match(manager,/window\.confirm\(question\)/);
+  assert.match(manager,/window\.confirm\(\(prerelease \? "Experimental pre-release:[^"]+" : ""\) \+ question\)/);
   assert.doesNotMatch(manager,/Restore previous engine version/);
 });
 
@@ -64,7 +64,7 @@ test("engine cards use a compact two-row version and action layout",()=>{
   assert.match(manager,/className="slicerEngineManagerActions"/);
   assert.match(manager,/gridTemplateColumns:installed\?"1fr 1fr":"1fr"/);
   assert.match(manager,/gap:"0\.5rem"/);
-  assert.match(manager,/slicerEngineManagerActions"[\s\S]*?\{!current \? <button[\s\S]*?\{installed && <button/);
+  assert.match(manager,/slicerEngineManagerActions"[\s\S]*?\{!current && chosen \? <button[\s\S]*?\{installed && <button/);
   assert.doesNotMatch(manager,/slicerEngineManagerRemove/);
   assert.doesNotMatch(manager,/CLI integration in testing/);
 });

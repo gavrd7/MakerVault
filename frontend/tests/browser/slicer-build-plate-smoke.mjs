@@ -221,6 +221,11 @@ try {
       const menuBounds = await menu.boundingBox();
       assert.ok(menuBounds.y > header.y && menuBounds.x >= 0 && menuBounds.x + menuBounds.width <= width,
         "header options open downwards within the viewport");
+      // A bounding box alone does not detect sticky pane tabs painting over
+      // the menu. Playwright's trial clicks require the actual menu items to
+      // receive pointer events without queuing a real slice.
+      for (const label of ["Slice active plate", /Slice all plates/])
+        await menu.getByRole("menuitem",{name:label}).click({trial:true,timeout:5000});
       await topOptions.press("Escape");
       assert.equal(await topOptions.getAttribute("aria-expanded"), "false");
       if (topSliceOnly) {

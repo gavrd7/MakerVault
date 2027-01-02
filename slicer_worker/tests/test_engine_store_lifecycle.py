@@ -44,6 +44,16 @@ class EngineLifecycleTests(TestCase):
         self.assertEqual([x["version"] for x in versions["crealityprint"]], ["7.3.1"])
         self.assertTrue(next(x for x in versions["orcaslicer"] if x["version"] == "2.5.0")["active"])
 
+    def test_numeric_prerelease_retains_channel_when_catalogue_unavailable(self):
+        beta = self.make_engine("bambustudio", "02.10.00.01")
+        channel = Path(beta["binary"]).parent / "release-channel.json"
+        metadata = {"engine":"bambustudio","version":beta["version"],
+                    "binary_sha256":beta["binary_sha256"],"prerelease":True}
+        channel.write_text(json.dumps(metadata))
+        self.assertTrue(installed_versions(self.store)["bambustudio"][0]["prerelease"])
+        channel.write_text(json.dumps({**metadata,"binary_sha256":"0"*64}))
+        self.assertNotIn("prerelease",installed_versions(self.store)["bambustudio"][0])
+
     def test_status_inventory_reads_selections_once_per_poll_and_keeps_legacy_versions(self):
         # Legacy versions may have no identity file and fall back to the
         # active or previous selection; neither source should be cached.

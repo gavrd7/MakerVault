@@ -29,6 +29,10 @@ class OfficialPrusaFlatpakIdentityTests(unittest.TestCase):
         self.assertEqual(result.ref, APP_REF)
         self.assertEqual(result.remote, "flathub")
 
+    def test_installed_historical_commit_uses_signed_subject_not_current_version(self):
+        self.assertEqual(parse_official_prusa_info(info(
+            Version="2.9.8", Subject="Release 2.9.7 (abcdef123456)")).version, "2.9.7")
+
     def test_rejects_nonofficial_and_ambiguous_metadata(self):
         for mutation in (
             {"Ref": "app/com.prusa3d.PrusaSlicer/aarch64/stable"},
