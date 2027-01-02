@@ -24,6 +24,7 @@ function EngineReleasePicker({engine, releases, installedVersions, installed, di
     const origin = row.source==="community-anycubic-appimage"
       ? "community: "+(row.provider||"reviewed")
       : row.source==="official-anycubic-apt" ? "official Anycubic"
+      : row.source==="makervault-reviewed-prusa3" ? "MakerVault-reviewed Prusa beta"
       : row.source==="official-cura-signed" ? "official signed release" : "official release";
     return row.local ? (row.source && row.source!=="installed" ? "installed · "+origin : "installed") : origin;
   };
@@ -186,10 +187,12 @@ export default function SlicerEngineManager({engines = [], onChanged, onOperatio
         ? "Switch "+label+" to the already installed version "+version+"? Active slicing jobs must finish first."
         : action==="update"
           ? "Install "+label+" "+version+" from "+
-            (source==="community-anycubic-appimage" ? "a reviewed community source" : "the approved distribution")+
+            (source==="community-anycubic-appimage" ? "a reviewed community source" :
+             source==="makervault-reviewed-prusa3" ? "the experimental MakerVault-reviewed source build" : "the approved distribution")+
             " alongside the current version? Your active version stays selected until you explicitly switch. Existing jobs and versions are preserved."
           : "Install "+label+" "+version+"? MakerVault will verify the "+
-            (source==="community-anycubic-appimage" ? "reviewed community archive and native compatibility." : "official download and compatibility.");
+            (source==="community-anycubic-appimage" ? "reviewed community archive and native compatibility." :
+             source==="makervault-reviewed-prusa3" ? "reviewed experimental Prusa source-build archive and native compatibility." : "official download and compatibility.");
     if(!window.confirm(question))return;
     setBusy(true);setError("");setNotice("");
     try {

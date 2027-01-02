@@ -317,4 +317,5 @@ jobs:
             core.tests.test_slicer_prusa3_catalogue_api \
             core.tests.test_slicer_prusa3_job \
             core.tests.test_slicer_prusa3_job_lifecycle \
-            core.tests.test_slicer_prusa3_worker_client -v 2
+            core.tests.test_slicer_prusa3_worker_client \
+            core.tests.test_slicer_prusa3_release_policy -v 2

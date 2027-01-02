@@ -200,6 +200,7 @@ def verified_installation(*, diagnostic=None):
     a pinned image reference (registry digest or local image ID) and exact hashes.
     The API only reports an engine available when that exact entry is healthy.
     """
+    from .slicer_prusa3_release_policy import prusa3_runtime_admitted
     if diagnostic is not None:
         diagnostic["status"] = "configuration_invalid"
     image_ref, digest = approved_worker_image()
@@ -259,6 +260,8 @@ def verified_installation(*, diagnostic=None):
             if not (entry.get("ready") is True and isinstance(version, str)
                     and isinstance(checksum, str)):
                 continue
+            if not prusa3_runtime_admitted(engine,version,checksum):
+                continue
             candidate = {engine: {
                 "version": version, "enabled": True, "verified": True,
                 "image_digest": digest, "binary_sha256": checksum,
@@ -282,6 +285,8 @@ def verified_installation(*, diagnostic=None):
         if (not isinstance(worker_entry, dict) or worker_entry.get("ready") is not True
                 or worker_entry.get("version") != version
                 or worker_entry.get("binary_sha256") != checksum):
+            continue
+        if not prusa3_runtime_admitted(engine,version,checksum):
             continue
         candidate = {engine: {
             "version": version, "enabled": True, "verified": True,
