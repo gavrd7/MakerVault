@@ -167,6 +167,15 @@ test("mobile Slice button keeps its dropdown at 42px rather than stretching", ()
   assert.match(css, /width:42px;min-width:42px;max-width:42px/);
 });
 
+test("open Slice menu stacks above both viewport and container sticky tabs", () => {
+  const menu = css.match(/\.slicerSliceMenu\{[^}]*z-index:\s*(\d+)/);
+  const sticky = [...css.matchAll(/\.slicerMobilePaneTabs\s*\{[^}]*z-index:\s*(\d+)[^}]*\}/g)];
+  assert.ok(menu, "Slice popup declares an explicit stacking level");
+  assert.equal(sticky.length, 2, "viewport and narrow-container sticky tab rules");
+  for (const tabs of sticky)
+    assert.ok(Number(menu[1]) > Number(tabs[1]), "the popup must accept clicks over the sticky tabs");
+});
+
 test("mobile mesh operations share a scrollable viewport-safe inspector", () => {
   const plate = fs.readFileSync(path.join(base,"components/SlicerPlateEditor.jsx"),"utf8");
   for (const type of ["hollow","drill","cut","boolean"]) {
