@@ -2177,6 +2177,9 @@ def profiles(request):
                 ).first()
                 if profile is None:
                     return _error("Prusa printer profile was not found.", 404)
+                if profile.engine_version == "3.0.0-beta1":
+                    return JsonResponse({"printer_profile_id":str(profile.pk),"topology":None,
+                                         "stock_single_material_only":True})
                 from .slicer_prusa_native_resolution import resolved_prusa_profile
                 from .slicer_prusa_machine_topology import prusa_machine_topology
                 topology = prusa_machine_topology(resolved_prusa_profile(profile))
@@ -2561,6 +2564,22 @@ def profile_process_settings(request, profile_id):
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned native slicing process profile not found.", 404)
+    if profile.engine == "prusaslicer" and profile.engine_version == "3.0.0-beta1":
+        from .slicer_prusa3_catalogue_api import stock_process_schema
+        from .slicer_worker_client import SlicerWorkerError
+        try:
+            choices={}
+            for kind in ("printer","filament"):
+                row=SlicerProfile.objects.filter(owner=request.user,pk=_uuid(request.GET.get(kind+"_profile_id")),
+                    engine=profile.engine,engine_version=profile.engine_version,kind=kind).select_related("file_asset").first()
+                if row is None:
+                    raise ValueError("Select matching stock printer and filament profiles.")
+                choices[kind]=row
+            fields=stock_process_schema(profile,choices["printer"],choices["filament"])
+        except (SlicerWorkerError,ValueError,TypeError,KeyError,OSError):
+            return _error("Prusa 3 stock process settings could not be inspected. Choose matching stock profiles.",422)
+        return JsonResponse({"profile_id":str(profile.pk),"engine":profile.engine,
+                             "fields":fields,"scope":"global","native_profile_unchanged":True})
     try:
         resolved = resolved_native_profile(profile)
         if profile.engine == "prusaslicer":

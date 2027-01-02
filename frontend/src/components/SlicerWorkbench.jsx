@@ -30,7 +30,7 @@ import {ORCA_PLATE_TYPES, bedSliceBlock, hasNativePlateOptions, plateOptions, wo
 import { engineCompatibilityIssues } from "./slicerEngineCompatibility";
 import { slicerSpoolHex, recolorUnmodifiedPlate } from "./slicerSpoolColour";
 import SlicerSpoolPicker from "./SlicerSpoolPicker";
-import { isPrusa3Stock, stockSearchNeedsPrinter, stockSearchParams } from "./slicerPrusa3StockSearch.js";
+import { isPrusa3Stock, stockSearchNeedsPrinter, stockSearchParams, stockSliceBlock, stockProfileMatchesPrinter } from "./slicerPrusa3StockSearch.js";
 import { spoolMaterial, chooseSuggestedProfile, defaultOfficialSearch, suggestOfficialVendor, suggestOfficialModel, defaultOfficialModelFilter } from "./slicerProfileSuggestions";
 import { availableSlicerPrintConnections, preferredSlicerPrintConnection } from "./slicerPrintRouting";
 import { profilesForEngineVersion, isInternalNativeProfile, readableNativeProfile } from "./slicerSavedProfileFilter";
@@ -766,9 +766,12 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     return [profile.name, profile.provenance, profile.kind, facets.vendor, facets.model, facets.material]
       .some(value => String(value || "").toLowerCase().includes(term));
   });
+  const stockPrinterProfile = isPrusa3Stock(form.engine,form.engine_version) ?
+    profiles.find(row=>row.id===form.printer_profile_id && row.engine===form.engine &&
+      row.engine_version===form.engine_version && row.kind==="printer") : null;
   const forKind = kind => profiles.filter(profile =>
     profile.engine === form.engine && profile.engine_version === form.engine_version &&
-    profile.kind === kind && !isInternalNativeProfile(profile)
+    profile.kind === kind && !isInternalNativeProfile(profile) && stockProfileMatchesPrinter(profile,stockPrinterProfile)
   );
   const profileChoiceLabel = (profile, choices, fallback = readableNativeProfile(profile).name) => profile.engine === "cura" && profile.cura_source?.path &&
     choices.some(other => other.id !== profile.id && other.name === profile.name)
@@ -864,6 +867,18 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     form.engine_version,
   ].filter(Boolean))].sort((a,b) => b.localeCompare(a,undefined,{numeric:true}));
 
+  useEffect(() => {
+    if (!stockPrinterProfile) return;
+    const mismatched = ["process","filament"].filter(kind => {
+      const record=profiles.find(row=>row.id===form[kind+"_profile_id"]);
+      return record && !stockProfileMatchesPrinter(record,stockPrinterProfile);
+    });
+    if (!mismatched.length) return;
+    setForm(current=>({...current,...Object.fromEntries(mismatched.flatMap(kind=>
+      [[kind+"_profile_id",""],[kind+"_preset",""]]))}));
+    if (mismatched.includes("process")) setProcessOverrides({});
+  },[stockPrinterProfile,profiles,form.process_profile_id,form.filament_profile_id]);
+
   const selectNativeProfile = (kind, id) => {
     if (kind === "process") setProcessOverrides({});
     // Flushing depends on the exact verified machine, filament and process
@@ -932,7 +947,8 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     const reasons = {};
     for (const kind of ["printer", "filament", "process"]) {
       if (manuallyChosenProfiles.current.has(kind)) continue;
-      const suggestion = chooseSuggestedProfile(profiles.filter(profile => !isInternalNativeProfile(profile)), jobs, {
+      const suggestion = chooseSuggestedProfile(profiles.filter(profile => !isInternalNativeProfile(profile) &&
+        stockProfileMatchesPrinter(profile,stockPrinterProfile)), jobs, {
         engine: form.engine, version: form.engine_version, kind,
         printer: selectedPrinter, nozzle: form.nozzle_mm,
         material: kind === "filament" ? materialHint : "",
@@ -1032,7 +1048,13 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
   const availablePlateOptions = plateOptions(form.engine, bedTypes);
   const selectedPlateType = workbenchPlate(form.engine, bedTypes,
     form.printer_profile_id ? form.plate : "default");
-  const bedBlockReason = bedSliceBlock({
+  const stockBedBlock = isPrusa3Stock(form.engine,form.engine_version) && form.printer_profile_id
+    ? customBed.enabled ? "Prusa 3 requires the native stock bed; disable the custom bed override."
+      : currentNativePlate?.status !== "available" ? "Checking the exact Prusa 3 stock build volume…"
+      : Number(form.nozzle_mm) !== .4 ? "Prusa 3 beta is qualified only for the selected stock 0.4 mm nozzle."
+      : ""
+    : "";
+  const bedBlockReason = stockBedBlock || bedSliceBlock({
     engine: form.engine, bedTypes, selectedPlate: selectedPlateType,
     hasPrinterProfile: !!form.printer_profile_id,
     inspecting: nativePlate?.id !== form.printer_profile_id || nativePlate?.loading === true,
@@ -2099,6 +2121,13 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
     }
     const exportingProject=mode==="project"||mode==="export-project";
     const sliceNow = !["draft","project","export-project","native-material"].includes(mode);
+    if (isPrusa3Stock(form.engine,form.engine_version) && mode!=="draft") {
+      const reason = ["project","export-project","native-material","all"].includes(mode)
+        ? "Prusa 3 beta supports one stock slice only; project export and batch slicing are not yet qualified."
+        : stockSliceBlock({objects:plateObjects,plates:projectPlates,plateVolumes:activePlate?.volumes||[],
+            primeTower,flushSettings,slotFilamentProfiles,prusaNativeTools,processOverrides});
+      if (reason) {setError(reason);return;}
+    }
     if (sliceNow && bedBlockReason) {
       setError(bedBlockReason);
       return;
@@ -3084,7 +3113,7 @@ export default function SlicerWorkbench({ files = [], printers = [], printerCata
           return [imported];
         }
       }}
-      onSaveCustomProcessProfile={saveInteractiveProcessProfile}
+      onSaveCustomProcessProfile={isPrusa3Stock(form.engine,form.engine_version) ? undefined : saveInteractiveProcessProfile}
       curaProjectPending={!curaRecipe && form.engine === "cura"}
       onResumeCuraDraft={!curaRecipe && form.engine === "cura" && openedCuraDraft.current ? resumeSignedCuraDraft : undefined}
       curaPreviewMode={curaRecipe ? {version: curaRecipe.version, printer: curaRecipe.printerLabel,

@@ -59,3 +59,26 @@ class Prusa3StockCatalogueApiTests(TestCase):
         profile.content_sha256="0"*64
         profile.save(update_fields=["content_sha256"])
         self.assertEqual(self.client.get(url).status_code,422)
+
+    @patch("core.slicer_prusa3_catalogue_api.read_prusa3_stock_profiles")
+    def test_process_settings_require_matching_owned_stock_trio(self, query):
+        query.return_value={**self.catalogue,"process_values":{"layer_height":.2,"wall_loops":3,"sparse_infill_density":15}}
+        ids={}
+        for kind in ("printer","process","filament"):
+            result=self.client.get(self.url,{"engine":"prusaslicer","version":VERSION,
+                "kind":kind, **({"model":self.printer} if kind!="printer" else {})})
+            self.assertEqual(result.status_code,200,result.content)
+            row=result.json()["profiles"][0]
+            response=self.client.post(self.url,json.dumps({"engine":"prusaslicer",
+                "engine_version":VERSION,"kind":kind,**row}),content_type="application/json")
+            self.assertEqual(response.status_code,201,response.content)
+            ids[kind]=response.json()["profile"]["id"]
+        url=f"/api/printing/slicer/profiles/{ids['process']}/settings/"
+        self.assertEqual(self.client.get(url).status_code,422)
+        result=self.client.get(url,{"printer_profile_id":ids["printer"],"filament_profile_id":ids["filament"]})
+        self.assertEqual(result.status_code,200,result.content)
+        self.assertEqual(set(result.json()["fields"]),{"layer_height","wall_loops","sparse_infill_density"})
+        self.assertEqual(result.json()["fields"]["wall_loops"]["current"],3)
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(url,{"printer_profile_id":ids["printer"],
+            "filament_profile_id":ids["filament"]}).status_code,404)

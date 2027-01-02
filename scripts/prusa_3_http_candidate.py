@@ -44,6 +44,15 @@ def main():
         row = next(row for row in options["processes"] if row["name"] == job["prusa3_stock"]["process"])
         assert job["prusa3_stock"]["tool"] in row["tools"]
         assert job["prusa3_stock"]["material"] in row["materials"]
+        status, metadata = post({**query,"printer":printer,"stock":{
+            key:job["prusa3_stock"][key] for key in ("process","tool","material")
+        }},path="/v1/prusa3/profiles")
+        assert status==200,(status,metadata)
+        assert set(metadata["process_values"])=={"layer_height","wall_loops","sparse_infill_density"}
+        assert metadata["process_values"]["layer_height"]==0.20,metadata["process_values"]
+        assert post({**query,"printer":printer,"stock":{"process":"--help","tool":"no tool","material":"PLA"}},
+                    path="/v1/prusa3/profiles")[0]==422
+        print("Verified native stock process defaults:",metadata["process_values"])
         assert post({**query, "printer": "--help"}, path="/v1/prusa3/profiles")[0] == 422
         print("Authenticated native catalogue query passed:", len(catalogue["printers"]), "stock printers,", len(options["processes"]), "compatible processes")
         assert post(job, headers={})[0] == 403

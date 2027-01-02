@@ -25,3 +25,16 @@ test("printer search can browse every stock model without a filter",()=>{
   assert.equal(p.get("q"),"");
   assert.throws(()=>stockSearchParams({...base,kind:"printer",query:"x".repeat(81)}),/80 characters/);
 });
+
+test("stock beta permits unchanged centred model and blocks unsupported drafts before slicing", async()=>{
+  const {stockSliceBlock,stockProfileMatchesPrinter}=await import("../src/components/slicerPrusa3StockSearch.js");
+  const row={asset_id:"a",x_mm:0,y_mm:0,z_mm:0,rotation_deg:0,scale_percent:100};
+  assert.equal(stockSliceBlock({objects:[row],plates:[{}],processOverrides:{wall_loops:3}}),"");
+  for(const extra of [{objects:[{...row,x_mm:10}]},{objects:[{...row,material_slot:{}}]},
+    {objects:[{...row,colour_paint:{regions:[]}}]},{objects:[row,row]},
+    {plates:[{},{}]},{processOverrides:{outer_wall_speed:20}},{primeTower:{x_mm:10}}])
+    assert.notEqual(stockSliceBlock({objects:[row],...extra}),"");
+  assert.equal(stockProfileMatchesPrinter({kind:"process",source_scope:"printer1"},{source_scope:"printer1"}),true);
+  assert.equal(stockProfileMatchesPrinter({kind:"process",source_scope:"printer2"},{source_scope:"printer1"}),false);
+  assert.equal(stockProfileMatchesPrinter({kind:"printer",source_scope:"printer2"},{source_scope:"printer1"}),true);
+});

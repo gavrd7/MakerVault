@@ -747,11 +747,15 @@ def _stock_names(values):
     return [_stock_name(value) for value in values]
 
 
-def read_prusa3_stock_profiles(printer=None):
+def read_prusa3_stock_profiles(printer=None, stock=None):
     """Read a bounded catalogue from the active exact worker; no external requests."""
     payload = {"engine": "prusaslicer", "engine_version": PRUSA3_STOCK_VERSION}
     if printer is not None:
         payload["printer"] = _stock_name(printer)
+    if stock is not None:
+        if printer is None or not isinstance(stock,dict) or set(stock)!={"process","tool","material"}:
+            raise SlicerWorkerError("Invalid Prusa 3 stock process query.")
+        payload["stock"] = {key:_stock_name(value) for key,value in stock.items()}
     url, token = worker_settings()
     maximum = 8 * 1024 * 1024
     session = _session()
@@ -768,6 +772,8 @@ def read_prusa3_stock_profiles(printer=None):
                     raise SlicerWorkerError("Prusa 3 profile catalogue exceeds limits.")
         data = json.loads(buffer)
         expected = {"version", "printers"} | ({"printer", "processes", "bed_size_mm"} if printer is not None else set())
+        if stock is not None:
+            expected.add("process_values")
         if not isinstance(data, dict) or set(data) != expected or data["version"] != PRUSA3_STOCK_VERSION:
             raise SlicerWorkerError("Invalid Prusa 3 catalogue identity.")
         _stock_names(data["printers"])
@@ -787,6 +793,14 @@ def read_prusa3_stock_profiles(printer=None):
                 _stock_name(row["name"])
                 _stock_names(row["tools"])
                 _stock_names(row["materials"])
+        if stock is not None:
+            values = data["process_values"]
+            limits = {"layer_height":(.05,1),"wall_loops":(1,12),"sparse_infill_density":(0,100)}
+            if (not isinstance(values,dict) or set(values)!=set(limits)
+                    or any(type(v) not in ((int,) if key=="wall_loops" else (int,float))
+                           or not limits[key][0]<=v<=limits[key][1] or not math.isfinite(v)
+                           for key,v in values.items())):
+                raise SlicerWorkerError("Invalid Prusa 3 stock process metadata.")
         return data
     except (requests.RequestException, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise SlicerWorkerError("Prusa 3 profile catalogue request failed.") from exc

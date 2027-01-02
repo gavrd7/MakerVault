@@ -17,7 +17,8 @@ import uuid
 
 from .prusa3_candidate_identity import CandidateReceipt
 from .prusa3_candidate_staging import reviewed_prusa3_exec_prefix, BINARY, LOADER
-from .prusa3_stock_profiles import parse_stock_slice_request, read_native_json, run_stock_slice, _name
+from .prusa3_stock_profiles import (parse_stock_slice_request, read_native_json, run_stock_slice,
+    make_stock_json, StockSelection, _name)
 from .prusa_gcode_audit import audit_prusa_positive_e
 from .resource_budget import model_input_budget, gcode_output_budget
 from .runner import DEFAULT_TIMEOUT_SECONDS, MAX_NATIVE_SLICE_TIMEOUT_SECONDS, WorkerError
@@ -193,10 +194,30 @@ def stock_process_options(document):
         raise WorkerError("Invalid Prusa 3 process catalogue.") from None
 
 
+def stock_process_values(document):
+    """Return three bounded inert native defaults only, never raw configs or G-code."""
+    try:
+        process = document["configuration"]["print_settings"]
+        density = process["fill_density"]
+        if not isinstance(density, dict) or density.get("is_percent") is not True:
+            raise ValueError
+        values = {"layer_height":process["layer_height"], "wall_loops":process["perimeters"],
+                  "sparse_infill_density":density["value"]}
+        limits = {"layer_height":(.05,1), "wall_loops":(1,12), "sparse_infill_density":(0,100)}
+        for key, value in values.items():
+            lo,hi=limits[key]
+            if type(value) not in ((int,) if key=="wall_loops" else (int,float)) or not math.isfinite(value) or not lo<=value<=hi:
+                raise ValueError
+        return values
+    except (KeyError,TypeError,ValueError,OverflowError):
+        raise WorkerError("Unsupported Prusa 3 stock process metadata.") from None
+
+
 def query_prusa3_profiles(current, workdir, payload):
     """Read only selectable stock names using the active, exact runtime."""
     if (not isinstance(payload, dict)
-            or set(payload) not in ({"engine", "engine_version"}, {"engine", "engine_version", "printer"})
+            or set(payload) not in ({"engine", "engine_version"}, {"engine", "engine_version", "printer"},
+                                    {"engine", "engine_version", "printer", "stock"})
             or payload["engine"] != "prusaslicer" or payload["engine_version"] != REVIEWED.version):
         raise WorkerError("Invalid Prusa 3 profile query.")
     printer = _name(payload["printer"]) if "printer" in payload else None
@@ -215,8 +236,20 @@ def query_prusa3_profiles(current, workdir, payload):
         options = workdir / "profiles.json"
         run("--datadir", data, "--query-print-tool-filament-profiles",
             "--printer-profile", printer, "--output", options)
+        option_document = read_native_json(options)
         result.update({"printer": printer, "bed_size_mm": stock_bed_size(model_document, printer),
-                       "processes": stock_process_options(read_native_json(options))})
+                       "processes": stock_process_options(option_document)})
+        if "stock" in payload:
+            stock = payload["stock"]
+            if not isinstance(stock, dict) or set(stock) != {"process", "tool", "material"}:
+                raise WorkerError("Invalid Prusa 3 stock process query.")
+            selection = StockSelection(printer, *(_name(stock[key]) for key in ("process","tool","material")))
+            from .prusa_flatpak_native_acceptance import _cube
+            incoming = workdir / "metadata.stl"
+            incoming.write_bytes(_cube())
+            document = make_stock_json(run, data, incoming, workdir / "metadata.json",
+                                       model_document, option_document, selection)
+            result["process_values"] = stock_process_values(document)
     return result
 
 

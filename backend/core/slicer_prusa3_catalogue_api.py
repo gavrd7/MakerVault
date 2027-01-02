@@ -129,3 +129,22 @@ def stock_plate_geometry(profile):
             "polygon_mm":[[0,0],[x,0],[x,y],[0,y]],
             "bounds_mm":{"min":[0,0,0],"max":[x,y,z]},
             "fit_check":"not_performed"}
+
+def stock_process_schema(profile, printer, filament):
+    """Inspect exact selected stock trio using the native worker, not guessed INI values."""
+    from .slicer_prusa3_job import read_stock_reference
+    from .slicer_process_settings import PROCESS_FIELDS, BASIC_FIELDS, SECTION_FOR
+    process=read_stock_reference(profile,profile.owner_id,"process",profile.name)
+    machine=read_stock_reference(printer,profile.owner_id,"printer",printer.name)
+    material=read_stock_reference(filament,profile.owner_id,"filament",filament.name)
+    if not machine["printer"]==process["printer"]==material["printer"]:
+        raise ValueError("Choose matching stock printer, process and filament profiles.")
+    result=read_prusa3_stock_profiles(machine["name"],
+        {"process":process["name"],"tool":process["tool"],"material":material["name"]})
+    fields={}
+    for key,current in result["process_values"].items():
+        category,label,unit,lo,hi,integer=PROCESS_FIELDS[key]
+        fields[key]={"category":category,"label":label,"unit":unit,"minimum":lo,"maximum":hi,
+                     "integer":integer,"current":current,"level":"basic" if key in BASIC_FIELDS else "advanced",
+                     "section":SECTION_FOR.get(key,"Advanced")}
+    return fields

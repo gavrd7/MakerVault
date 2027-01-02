@@ -71,3 +71,16 @@ class Prusa3WorkerContractTests(unittest.TestCase):
                 stock_bed_size(other,profile["name"])
         with self.assertRaises(WorkerError):
             stock_bed_size(model,"unknown")
+
+    def test_stock_process_metadata_is_bounded_and_inert(self):
+        from slicer_worker.prusa3_worker_contract import stock_process_values
+        values={"layer_height":0.2,"perimeters":3,"fill_density":{"value":15,"is_percent":True},
+                "custom_gcode":"not returned"}
+        document={"configuration":{"print_settings":values}}
+        self.assertEqual(stock_process_values(document),
+                         {"layer_height":.2,"wall_loops":3,"sparse_infill_density":15})
+        for delta in ({"layer_height":float("nan")},{"perimeters":True},{"perimeters":20},
+                      {"fill_density":{"value":15,"is_percent":False}}):
+            other={"configuration":{"print_settings":{**values,**delta}}}
+            with self.assertRaises(WorkerError):
+                stock_process_values(other)

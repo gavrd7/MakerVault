@@ -25,6 +25,8 @@ class Prusa3WorkerClientTests(TestCase):
         requests = []
         def query(_current, _workdir, payload):
             requests.append(payload)
+            if "stock" in payload:
+                return {**catalogue,"process_values":{"layer_height":.2,"wall_loops":3,"sparse_infill_density":15}}
             return catalogue if "printer" in payload else {k: catalogue[k] for k in ("version", "printers")}
         def run(_current, _workdir, payload):
             self.assertEqual(base64.b64decode(payload["model"]), model)
@@ -44,7 +46,12 @@ class Prusa3WorkerClientTests(TestCase):
               patch("slicer_worker.prusa3_worker_contract.run_prusa3_job", side_effect=run)):
             self.assertEqual(read_prusa3_stock_profiles()["printers"], [printer])
             self.assertEqual(read_prusa3_stock_profiles(printer), catalogue)
+            stock={key:selection[key] for key in ("process","tool","material")}
+            result=read_prusa3_stock_profiles(printer,stock)
+            self.assertEqual(result["process_values"],{"layer_height":.2,"wall_loops":3,"sparse_infill_density":15})
+            with self.assertRaises(SlicerWorkerError):
+                read_prusa3_stock_profiles(None,stock)
             self.assertEqual(run_remote_prusa3_stock_job(job["job_id"], model, selection), output)
             with self.assertRaises(SlicerWorkerError):
                 run_remote_prusa3_stock_job(job["job_id"], model, {**selection, "printer":"--help"})
-        self.assertEqual(len(requests), 2)
+        self.assertEqual(len(requests), 3)
