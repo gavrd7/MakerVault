@@ -1,0 +1,141 @@
+name: Creality 8.0 upstream candidate (not reviewed)
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/native-creality-8-candidate.yml"
+      - "scripts/check_creality_8_candidate.py"
+      - "scripts/check_creality_8_cfs_candidate.py"
+      - "slicer_worker/Dockerfile.generic"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify exact upstream candidate
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 --max-time 240 \
+            "https://github.com/CrealityOfficial/CrealityPrint/releases/download/v8.0.0/CrealityPrint-V8.0.0.7764-x86_64-Release.AppImage" \
+            --output candidate.AppImage
+          echo "d947e33e993612fef1957eb62c30df22ebff8a9bc48808b9c6901a203fb987a4  candidate.AppImage" | sha256sum --check
+          chmod 755 candidate.AppImage
+          timeout 180s ./candidate.AppImage --appimage-extract >/dev/null
+          printf '%s  %s\n' "b5038d0cdf458dfb847f210cae8c8d957999c4454c50991da62bd4aad1ee29d4" squashfs-root/AppRun \
+            "3676f37102798ccce0e3799909691dea8961f91b7db95e41271a2fdbe1810b1d" squashfs-root/bin/CrealityPrint | sha256sum --check
+      - name: Install native runtime dependencies
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            libfuse2t64 libglib2.0-0t64 libgl1 libglu1-mesa libegl1 libopengl0 \
+            libdbus-1-3 libnss3 libfontconfig1 libfreetype6 libsm6 libice6 \
+            libx11-6 libxext6 libxrender1 libxi6 libxrandr2 libxkbcommon0 libxkbcommon-x11-0 \
+            libwayland-client0 libasound2t64 libgtk-3-0t64 libwebkit2gtk-4.1-0 \
+            libmspack0t64 libspeexdsp1 libxss1 libxtst6 libxcb-xinerama0 libxcb-cursor0
+          python3 -m venv "$RUNNER_TEMP/creality-venv"
+          "$RUNNER_TEMP/creality-venv/bin/pip" install 'defusedxml>=0.7.1,<0.8'
+      - name: Diagnose candidate linker dependencies
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/squashfs-root"
+          LD_LIBRARY_PATH="$root/bin:$root/usr/lib" ldd "$root/bin/CrealityPrint" >"$RUNNER_TEMP/creality-linker-before.txt" || true
+          cat "$RUNNER_TEMP/creality-linker-before.txt"
+          # These four external SONAMEs are explicit DT_NEEDED entries in the
+          # pinned .7764 ELF, not bundled by the candidate AppImage.
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
+            libatomic1 libva2 libva-drm2 libdeflate0
+          LD_LIBRARY_PATH="$root/bin:$root/usr/lib" ldd "$root/bin/CrealityPrint" | tee "$RUNNER_TEMP/creality-linker-after.txt"
+          if grep -Fq 'not found' "$RUNNER_TEMP/creality-linker-after.txt"; then
+            echo "Unresolved candidate runtime library" >&2
+            exit 1
+          fi
+          timeout 30s "$root/AppRun" --cli --help >/dev/null
+      - name: Native baseline STL on K1 and K2
+        env:
+          PYTHONPATH: backend:.
+        run: |
+          "$RUNNER_TEMP/creality-venv/bin/python" scripts/check_creality_8_candidate.py \
+            --binary "$RUNNER_TEMP/squashfs-root/AppRun"
+
+      - name: Direct candidate CFS 4 and 16 tool audit
+        env:
+          PYTHONPATH: backend:.
+        run: |
+          "$RUNNER_TEMP/creality-venv/bin/python" scripts/check_creality_8_cfs_candidate.py \
+            --binary "$RUNNER_TEMP/squashfs-root/AppRun"
+
+      - name: Verify exact candidate against real combined image runtime
+        run: |
+          set -euo pipefail
+          docker build --file slicer_worker/Dockerfile.generic --tag creality8-candidate:ci .
+          store="$RUNNER_TEMP/creality8-installed"
+          sudo install -d -m 0755 -o 10002 -g 10002 "$store"
+          # Use the actual installer publication path, with the exact already
+          # verified catalogue identity. Discovery is qualified in #287.
+          docker run --rm --network bridge --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --user 10002:10002 \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 --env HOME=/tmp \
+            --volume "$store:/opt/engine-store:rw" \
+            --entrypoint python3 creality8-candidate:ci -c '
+          from pathlib import Path
+          import hashlib, json
+          from slicer_worker import engine_installer_service as installer
+          release = {
+              "engine": "crealityprint", "version": "8.0.0",
+              "bundle_url": "https://github.com/CrealityOfficial/CrealityPrint/releases/download/v8.0.0/CrealityPrint-V8.0.0.7764-x86_64-Release.AppImage",
+              "bundle_sha256": "d947e33e993612fef1957eb62c30df22ebff8a9bc48808b9c6901a203fb987a4",
+              "binary_sha256": "d947e33e993612fef1957eb62c30df22ebff8a9bc48808b9c6901a203fb987a4",
+              "asset_size": 227850744, "architecture": "linux/amd64",
+          }
+          op = "candidate"
+          installer.OPERATIONS[op] = {"id": op, "engine": "crealityprint", "version": "8.0.0", "action": "install", "status": "queued", "progress": 0}
+          installer._install(op, release)
+          assert installer.OPERATIONS[op]["status"] == "completed", installer.OPERATIONS[op]
+          active = json.loads((installer.STORE / "active.json").read_text())["engines"]["crealityprint"]
+          assert active["version"] == "8.0.0"
+          binary = Path(active["binary"])
+          expected = {binary: "b5038d0cdf458dfb847f210cae8c8d957999c4454c50991da62bd4aad1ee29d4",
+                      binary.parent / "bin/CrealityPrint": "3676f37102798ccce0e3799909691dea8961f91b7db95e41271a2fdbe1810b1d"}
+          for path, digest in expected.items():
+              assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
+          from slicer_worker.creality_installed_profiles import read_installed_creality_catalogue
+          header = {"engine":"crealityprint","version":"8.0.0"}
+          vendors = read_installed_creality_catalogue(installer.STORE, {**header,"action":"vendors"})
+          assert "Creality" in vendors["vendors"]
+          import base64
+          reply = read_installed_creality_catalogue(installer.STORE,{**header,"action":"manifest","vendor":"Creality"})
+          index = json.loads(base64.b64decode(reply["base64"]))
+          for kind, key in (("printer","machine_list"),("filament","filament_list"),("process","process_list")):
+              row = next(r for r in index[key] if "K2" in r["name"])
+              result = read_installed_creality_catalogue(installer.STORE,{**header,"action":"preset","vendor":"Creality","kind":kind,"name":row["name"],"sub_path":row["sub_path"]})
+              assert json.loads(base64.b64decode(result["base64"]))
+          print("PASS: exact installed bundle profile catalogue and native preset retrieval")
+          print("PASS: exact candidate installed and activated under restricted UID 10002")
+          '
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 4g \
+            --user 10001:10001 --env HOME=/tmp --env TMPDIR=/tmp \
+            --env PYTHONDONTWRITEBYTECODE=1 \
+            --env PYTHONPATH=/candidate-src/backend:/opt/makervault-slicer:/candidate-src \
+            --tmpfs /tmp:rw,nosuid,nodev,size=1g,mode=1777 \
+            --volume "$store:/opt/engine-store:ro" \
+            --volume "$GITHUB_WORKSPACE:/candidate-src:ro" \
+            --entrypoint python3 creality8-candidate:ci \
+            /candidate-src/scripts/check_creality_8_candidate.py --binary /opt/engine-store/versions/crealityprint/8.0.0/squashfs-root/AppRun
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 4g \
+            --user 10001:10001 --env HOME=/tmp --env TMPDIR=/tmp \
+            --env PYTHONDONTWRITEBYTECODE=1 \
+            --env PYTHONPATH=/candidate-src/backend:/opt/makervault-slicer:/candidate-src \
+            --tmpfs /tmp:rw,nosuid,nodev,size=1g,mode=1777 \
+            --volume "$store:/opt/engine-store:ro" \
+            --volume "$GITHUB_WORKSPACE:/candidate-src:ro" \
+            --entrypoint python3 creality8-candidate:ci \
+            /candidate-src/scripts/check_creality_8_cfs_candidate.py --binary /opt/engine-store/versions/crealityprint/8.0.0/squashfs-root/AppRun

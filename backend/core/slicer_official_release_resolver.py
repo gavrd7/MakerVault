@@ -183,6 +183,12 @@ def resolve_official_release(engine, version):
     """Resolve only an exact approved engine/version pair, never a fallback."""
     if not isinstance(engine, str) or not isinstance(version, str):
         raise OfficialProfileError("Select an exact slicer engine and release.")
+    # The tagged source is not the Linux package. Only the authenticated
+    # installed provider may resolve this version; never substitute the tag.
+    if engine == "crealityprint" and version == "8.0.0":
+        from .slicer_creality_installed_profiles import installed_vendors, REF
+        installed_vendors()
+        return CatalogueRelease(engine, version, "CrealityOfficial/CrealityPrint", REF)
     source_ref = _RELEASES.get(engine, {}).get(version)
     if source_ref is None and engine == "orcaslicer":
         source_ref = _discover_orca_release(version)
