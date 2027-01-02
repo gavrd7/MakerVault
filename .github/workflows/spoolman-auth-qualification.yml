@@ -1,0 +1,182 @@
+name: Spoolman authenticated integration (real containers)
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/spoolman-auth-qualification.yml'
+      - 'backend/core/spoolman_client.py'
+      - 'backend/core/printing_integrations.py'
+      - 'backend/core/printing_sync.py'
+      - 'backend/core/tests/test_spoolman_real_container.py'
+      - 'scripts/spoolman_auth_oidc_fixture.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spoolman-auth-qualification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    timeout-minutes: 25
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18.6
+        ports:
+          - 5432:5432
+        env:
+          POSTGRES_DB: makervault
+          POSTGRES_USER: makervault
+          POSTGRES_PASSWORD: ci-only-password
+        options: >-
+          --health-cmd "pg_isready -U makervault -d makervault"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DJANGO_SECRET_KEY: ci-only-secret-key-for-makervault-tests-0123456789
+      POSTGRES_PASSWORD: ci-only-password
+      DATABASE_HOST: 127.0.0.1
+      DATABASE_PORT: "5432"
+      REDIS_URL: redis://127.0.0.1:6379/0
+      MAKERVAULT_STORAGE_KEY: "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+      PYTHONPATH: backend
+      MV_SPOOLMAN_REAL_TEST: "1"
+      DONKIE_IMAGE: ghcr.io/donkie/spoolman:0.27.1@sha256:1ebb4f6a62c2e72a07f18b07ebfdbd96322f5bc2eb72570af3088f68d7c393b1
+      NG_IMAGE: ghcr.io/sherrmann/spoolman-ng:2026.12.1@sha256:70a9a56dd45a2911a2cb49b3c4ef655073333f8da8d4e0661171a5adf192641e
+      KEYCLOAK_IMAGE: quay.io/keycloak/keycloak:26.4.7@sha256:9409c59bdfb65dbffa20b11e6f18b8abb9281d480c7ca402f51ed3d5977e6007
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install application test dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Generate disposable credentials and a local TLS trust anchor
+        shell: bash
+        run: |
+          set -eu
+          for key in MV_SPOOLMAN_MACHINE_TOKEN MV_SPOOLMAN_SIGNING_SECRET MV_SPOOLMAN_TEST_PASSWORD MV_SPOOLMAN_OAUTH_SECRET; do
+            value="$(openssl rand -hex 32)"
+            printf '::add-mask::%s\n' "$value"
+            printf '%s=%s\n' "$key" "$value" >> "$GITHUB_ENV"
+          done
+          cert_dir="$(mktemp -d "${RUNNER_TEMP}/spoolman-auth.XXXXXX")"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' \
+            -keyout "$cert_dir/local.key" -out "$cert_dir/local.crt" 2>/dev/null
+          # The directory is runner-private (0700). Its short-lived key must be
+          # readable by the non-root Keycloak container through a read-only bind.
+          chmod 0644 "$cert_dir/local.key"
+          printf 'MV_SPOOLMAN_CERT_DIR=%s\n' "$cert_dir" >> "$GITHUB_ENV"
+      - name: Launch exact released Spoolman variants and a disposable Keycloak realm
+        shell: bash
+        run: |
+          set -eu
+          docker run -d --name mv-ci-spoolman-original -p 127.0.0.1:17801:8000 \
+            -e SPOOLMAN_AUTOMATIC_BACKUP=FALSE "$DONKIE_IMAGE"
+          docker run -d --name mv-ci-spoolman-ng-open -p 127.0.0.1:17802:8000 \
+            -e SPOOLMAN_AUTOMATIC_BACKUP=FALSE -e SPOOLMAN_UPDATE_CHECK=FALSE "$NG_IMAGE"
+          docker run -d --name mv-ci-spoolman-ng-auth -p 127.0.0.1:17803:8000 \
+            -e SPOOLMAN_AUTOMATIC_BACKUP=FALSE -e SPOOLMAN_UPDATE_CHECK=FALSE \
+            -e SPOOLMAN_BASE_PATH=/ci-spoolman \
+            -e SPOOLMAN_API_TOKEN="$MV_SPOOLMAN_MACHINE_TOKEN" \
+            -e SPOOLMAN_AUTH_SECRET="$MV_SPOOLMAN_SIGNING_SECRET" "$NG_IMAGE"
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          folder = Path(os.environ["MV_SPOOLMAN_CERT_DIR"])
+          realm = {
+              "realm": "mv-spool-test",
+              "enabled": True,
+              "sslRequired": "all",
+              "accessTokenLifespan": 30,
+              "clients": [{
+                  "clientId": "makervault-test",
+                  "enabled": True,
+                  "protocol": "openid-connect",
+                  "publicClient": False,
+                  "clientAuthenticatorType": "client-secret",
+                  "secret": os.environ["MV_SPOOLMAN_OAUTH_SECRET"],
+                  "serviceAccountsEnabled": True,
+                  "standardFlowEnabled": False,
+                  "directAccessGrantsEnabled": False,
+                  "protocolMappers": [{
+                      "name": "Spoolman gateway audience",
+                      "protocol": "openid-connect",
+                      "protocolMapper": "oidc-audience-mapper",
+                      "config": {
+                          "included.custom.audience": "spoolman-test",
+                          "id.token.claim": "false",
+                          "access.token.claim": "true"
+                      }
+                  }]
+              }]
+          }
+          (folder / "realm.json").write_text(json.dumps(realm))
+          PY
+          docker run -d --name mv-ci-spoolman-keycloak -p 127.0.0.1:18443:8443 \
+            -e KC_HOSTNAME=https://localhost:18443 \
+            -e KC_HTTPS_CERTIFICATE_FILE=/fixture/local.crt \
+            -e KC_HTTPS_CERTIFICATE_KEY_FILE=/fixture/local.key \
+            --mount "type=bind,src=$MV_SPOOLMAN_CERT_DIR/local.crt,dst=/fixture/local.crt,readonly" \
+            --mount "type=bind,src=$MV_SPOOLMAN_CERT_DIR/local.key,dst=/fixture/local.key,readonly" \
+            --mount "type=bind,src=$MV_SPOOLMAN_CERT_DIR/realm.json,dst=/opt/keycloak/data/import/realm.json,readonly" \
+            "$KEYCLOAK_IMAGE" start-dev --import-realm
+      - name: Wait for public health / issuer discovery and launch TLS gateway
+        shell: bash
+        run: |
+          set -eu
+          wait_url() {
+            local url="$1"
+            for attempt in $(seq 1 90); do
+              if curl --cacert "$MV_SPOOLMAN_CERT_DIR/local.crt" --silent --fail --max-time 2 "$url" >/dev/null; then
+                return 0
+              fi
+              sleep 2
+            done
+            echo "Disposable service did not become ready: $url" >&2
+            return 1
+          }
+          wait_url http://127.0.0.1:17801/api/v1/health
+          wait_url http://127.0.0.1:17802/api/v1/health
+          wait_url http://127.0.0.1:17803/ci-spoolman/api/v1/health
+          wait_url https://localhost:18443/realms/mv-spool-test/.well-known/openid-configuration
+          python scripts/spoolman_auth_oidc_fixture.py > "$MV_SPOOLMAN_CERT_DIR/gateway.log" 2>&1 &
+          echo "$!" > "$MV_SPOOLMAN_CERT_DIR/gateway.pid"
+          for attempt in $(seq 1 30); do
+            status="$(curl -s --cacert "$MV_SPOOLMAN_CERT_DIR/local.crt" --max-time 2 -o /dev/null -w '%{http_code}' https://localhost:18444/protected/api/v1/spool || true)"
+            if [ "$status" = 401 ]; then exit 0; fi
+            sleep 1
+          done
+          echo 'Disposable TLS gateway failed to reject unauthenticated inventory access' >&2
+          exit 1
+      - name: Exercise real authenticated integration and scheduled task entry point
+        run: |
+          export REQUESTS_CA_BUNDLE="$MV_SPOOLMAN_CERT_DIR/local.crt"
+          python backend/manage.py test core.tests.test_spoolman_real_container -v 2
+      - name: Remove disposable fixtures
+        if: always()
+        shell: bash
+        run: |
+          if [ -n "${MV_SPOOLMAN_CERT_DIR:-}" ] && [ -f "$MV_SPOOLMAN_CERT_DIR/gateway.pid" ]; then
+            kill "$(cat "$MV_SPOOLMAN_CERT_DIR/gateway.pid")" 2>/dev/null || true
+          fi
+          docker rm -fv mv-ci-spoolman-original mv-ci-spoolman-ng-open mv-ci-spoolman-ng-auth mv-ci-spoolman-keycloak >/dev/null 2>&1 || true
+          if [ -n "${MV_SPOOLMAN_CERT_DIR:-}" ]; then rm -rf "$MV_SPOOLMAN_CERT_DIR"; fi

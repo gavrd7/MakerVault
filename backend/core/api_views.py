@@ -53,6 +53,7 @@ from .model_analysis import ModelAnalysisError, analyse_file_asset
 from .print_material_reporting import capture_material, gcode_report, material_summary
 from .file_library_visibility import library_visible_assets
 from .printing_integrations import PrintingIntegrationError, probe_simplyprint, probe_spoolman
+from .spoolman_client import SpoolmanError, auth_configured, update_auth_settings
 from .printer_connectivity import (
     ADAPTERS as PRINTER_ADAPTERS,
     ADAPTER_VALIDATION as PRINTER_ADAPTER_VALIDATION,
@@ -4313,6 +4314,14 @@ def _serialise_printing_integration(item):
             "pending_review_count": len(pending_reviews) if isinstance(pending_reviews, list) else 0,
             "ignored_import_count": len(ignored_ids) if isinstance(ignored_ids, list) else 0,
             "authority_policy": "makervault_primary",
+            "auth_method": item.auth_method,
+            "auth_options": {key: (item.auth_options or {}).get(key, "") for key in
+                             ("username", "issuer_url", "client_id", "scopes", "audience")},
+            "auth_secret_configured": bool(item.auth_secret),
+            "auth_configured": auth_configured(item),
+            "auth_status": ("None configured" if item.auth_method == "none" else
+                            "Inventory access verified" if item.status == "connected" else
+                            "Not verified" if auth_configured(item) else "Credential required"),
         }
     elif item.provider == "simplyprint":
         extra = {
@@ -4374,6 +4383,7 @@ def printing_integration_settings(request):
 
 @login_required
 @require_http_methods(["PATCH"])
+@transaction.atomic
 def printing_integration_detail(request, provider):
     if not can_manage_workspace_settings(request.user):
         return _error("Administrator access is required.", status=403)
@@ -4381,13 +4391,14 @@ def printing_integration_detail(request, provider):
         return _error("Use the dedicated Home Assistant power settings.", status=409)
     if provider not in dict(PrintingIntegrationSetting.PROVIDERS):
         return _error("Unknown printing integration.", status=404)
-    item, _ = PrintingIntegrationSetting.objects.get_or_create(
+    item, _ = PrintingIntegrationSetting.objects.select_for_update().get_or_create(
         owner=request.user,
         provider=provider,
         defaults=PRINTING_INTEGRATION_DEFAULTS.get(provider, {}),
     )
     try:
         payload = _read_json(request)
+        previous_url = item.endpoint_url
         if "enabled" in payload:
             item.enabled = bool(payload.get("enabled"))
         if "endpoint_url" in payload:
@@ -4407,6 +4418,13 @@ def printing_integration_detail(request, provider):
                     "sync_interval_minutes": "Enter a whole number of minutes."
                 }) from exc
 
+        if item.provider == "spoolman":
+            auth_changed = update_auth_settings(item, payload, previous_url)
+            if auth_changed:
+                item.status = "disconnected"
+                item.last_error = ""
+                item.last_checked_at = None
+                item.config = {k: v for k, v in (item.config or {}).items() if k != "server_info"}
         if item.provider == "simplyprint":
             config = dict(item.config or {})
             if "company_id" in payload:
@@ -4440,9 +4458,10 @@ def printing_integration_detail(request, provider):
             item.status = "disabled"
             item.last_error = ""
             item.next_sync_at = None
-        elif item.provider == "spoolman" and not item.endpoint_url:
+        elif item.provider == "spoolman" and not auth_configured(item):
             item.status = "not_configured"
             item.next_sync_at = None
+            item.last_error = "Save the required Spoolman connection and authentication settings."
         elif item.provider == "creality_cfs":
             configured = Printer.objects.filter(owner=request.user).filter(
                 is_active=True,
@@ -4468,7 +4487,7 @@ def printing_integration_detail(request, provider):
         elif item.status in {"disabled", "not_configured", "ready"}:
             item.status = "disconnected"
 
-        if item.enabled and item.auto_sync and item.provider in {"spoolman", "simplyprint", "creality_cfs"}:
+        if item.enabled and item.auto_sync and item.provider in {"spoolman", "simplyprint", "creality_cfs"} and (item.provider != "spoolman" or auth_configured(item)):
             item.next_sync_at = timezone.now() + timedelta(minutes=item.sync_interval_minutes)
         elif not item.auto_sync:
             item.next_sync_at = None
@@ -4476,12 +4495,15 @@ def printing_integration_detail(request, provider):
         item.full_clean()
         item.save()
         return JsonResponse({"item": _serialise_printing_integration(item)})
+    except SpoolmanError as exc:
+        return _error(str(exc))
     except ValidationError as exc:
         return _validation_response(exc)
 
 
 @login_required
 @require_http_methods(["POST"])
+@transaction.atomic
 def printing_integration_test(request, provider):
     if not can_manage_workspace_settings(request.user):
         return _error("Administrator access is required.", status=403)
@@ -4489,7 +4511,7 @@ def printing_integration_test(request, provider):
         return _error("Use the dedicated Home Assistant power settings.", status=409)
     if provider not in dict(PrintingIntegrationSetting.PROVIDERS):
         return _error("Unknown printing integration.", status=404)
-    item, _ = PrintingIntegrationSetting.objects.get_or_create(
+    item, _ = PrintingIntegrationSetting.objects.select_for_update().get_or_create(
         owner=request.user,
         provider=provider,
         defaults=PRINTING_INTEGRATION_DEFAULTS.get(provider, {}),
@@ -4497,7 +4519,7 @@ def printing_integration_test(request, provider):
 
     try:
         if provider == "spoolman":
-            result = probe_spoolman(item.endpoint_url)
+            result = probe_spoolman(item)
             item.endpoint_url = result["endpoint_url"]
             item.status = "connected"
             item.last_error = ""
@@ -4535,7 +4557,7 @@ def printing_integration_test(request, provider):
         return JsonResponse({"item": _serialise_printing_integration(item)})
     except (PrintingIntegrationError, PrintingSyncError) as exc:
         item.refresh_from_db()
-        if item.status not in {"disconnected", "error"}:
+        if provider == "spoolman" or item.status not in {"disconnected", "error"}:
             item.status = "disconnected"
             item.last_error = str(exc)
             item.last_checked_at = timezone.now()
