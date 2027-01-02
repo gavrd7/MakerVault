@@ -18,7 +18,7 @@ class DynamicUpstreamProfileVersionTests(SimpleTestCase):
     def test_release_source_uses_immutable_commit_not_other_version(self):
         sha = "b" * 40
         cases = [
-            ("snapmakerorca", "2.4.2", "Snapmaker/OrcaSlicer", "Snapmaker"),
+            ("snapmakerorca", "2.4.4", "Snapmaker/OrcaSlicer", "Snapmaker"),
             ("elegooslicer", "1.5.3.6", "elegooofficial/ElegooSlicer", "Elegoo"),
         ]
         for engine, version, repository, vendor in cases:
@@ -108,7 +108,7 @@ class DynamicUpstreamProfileVersionTests(SimpleTestCase):
     def test_snapmaker_and_elegoo_manifest_uses_selected_release(self):
         sha = "c" * 40
         for provider, engine, vendor, version in (
-            (snap, "snapmakerorca", "Snapmaker", "2.4.2"),
+            (snap, "snapmakerorca", "Snapmaker", "2.4.4"),
             (elegoo, "elegooslicer", "Elegoo", "1.5.3.4"),
         ):
             with self.subTest(engine=engine):

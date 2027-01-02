@@ -145,7 +145,7 @@ def _decode_payload(payload):
             not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", payload["engine_version"])):
         raise WorkerError("Unsupported Elegoo Slicer native runtime version.")
     if payload["engine"] == "snapmakerorca" and (not isinstance(payload["engine_version"], str) or
-            not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", payload["engine_version"])):
+            not re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(?:-(?:alpha|beta|rc)(?:[.-]?[0-9]{1,4})?)?", payload["engine_version"])):
         raise WorkerError("Unsupported Snapmaker Orca native runtime version.")
     if payload["engine"] != "anycubicslicernext" and any(key in payload for key in (
             "anycubic_native_project", "anycubic_region_seam_project",

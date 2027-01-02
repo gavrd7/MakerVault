@@ -36,6 +36,9 @@ class ExactOfficialCatalogueReleaseTests(SimpleTestCase):
             "snapmakerorca": {
                 "2.4.0": ("Snapmaker/OrcaSlicer", "b1831e5dcb464172de33783142425aafda834fbc"),
                 "2.4.1": ("Snapmaker/OrcaSlicer", "v2.4.1"),
+                "2.4.2": ("Snapmaker/OrcaSlicer", "e8f1aa06d6881c87083fcb79c674479dae22b6a7"),
+                "2.5.0-beta": ("Snapmaker/OrcaSlicer", "4f3c591d20b0ebb14640f67fcf2ce134facfd18f"),
+                "2.4.3": ("Snapmaker/OrcaSlicer", "4e2cec3ab81a332c18b27d05e69ddbc63438189a"),
             },
             "elegooslicer": {
                 "1.5.3.4": ("elegooofficial/ElegooSlicer", "06333543f6298edd7783ccf75b7507949b1797ab"),
