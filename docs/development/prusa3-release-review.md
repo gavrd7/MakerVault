@@ -155,3 +155,37 @@ redistribution obligations for the complete runtime. The manifests and
 recipe archives are strong provenance but are not a finished source
 delivery. The temporary candidate and both permanent admission pins remain
 unpublished/unset.
+
+## End-to-end qualification result
+
+[Hosted run 53252289076](https://github.com/gavrd7/MakerVault/actions/runs/53252289076)
+passed both the independent archive review and PostgreSQL application
+contract. The actual disposable app-to-native-worker route imported the
+exact stock printer/process/filament, displayed a 250 × 210 × 220 mm bed,
+read defaults (0.20 mm, 2 walls, 15% infill), queued the ordinary app job,
+and saved private G-code from the actual reviewed worker. The 20 mm cube
+with requested 0.24 mm, 3 walls, 20% infill generated 4,277 positive
+extrusion moves and 253 Z moves; stored private G-code was 301,127 bytes.
+Native wall placement and exact input/output identity were checked. Explicit
+rollback retained both installed versions. The test used the existing
+read-only worker on an internal-only Docker network, no external egress,
+and captured only Celery publish (one normal claim was driven synchronously).
+
+The broader notice scan in
+[artifact 18447217305](https://github.com/gavrd7/MakerVault/actions/runs/53252289076/artifacts/18447217305)
+(ZIP SHA-256 `f71129418a4d6ab816afda68bbf430bcaf02f396282075632a8288bdf3ec94b4`)
+found 3,041 notices and the same two exact manifests, with no unreadable
+notice paths. None of the named notices are under `app/`; the exact upstream
+Prusa license is therefore now retained separately at
+`docker/licenses/prusa3/PrusaSlicer-AGPL-3.0.txt`
+(SHA-256 `282751b8c98ee9e445346eb57a992c9ecbe25ed8dd554df046777313e19b10f9`).
+The companion distribution must still include applicable app/static dependency
+notices and exact corresponding-source access; do not treat the runtime-only
+notice inventory as sufficient or claim a completed source delivery.
+
+The locally combined #287 + #288 + #293 tree was reviewed separately; the
+single confirmation wording conflict was avoided without weakening either
+the stable-default/pre-release guard or reviewed-source warning. All 697
+frontend tests and build, and 50 focused native/installer contract tests,
+passed in that combined tree. Full required CI and publication remain
+independent gates.
