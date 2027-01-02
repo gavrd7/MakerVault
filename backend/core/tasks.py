@@ -376,6 +376,10 @@ def printing_integrations_tick():
             .order_by("provider")
         )
         for item in rows:
+            if item.provider == "spoolman":
+                from .spoolman_client import auth_configured
+                if not auth_configured(item):
+                    continue
             if item.next_sync_at and item.next_sync_at > now:
                 continue
             item.next_sync_at = now + timedelta(minutes=item.sync_interval_minutes)
