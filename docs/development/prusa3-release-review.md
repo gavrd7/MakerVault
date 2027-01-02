@@ -238,3 +238,21 @@ tree, could reduce distribution maintenance; it would require a new
 split-package receipt, source-delivery review for the app/data, and the
 same normal native lifecycle and rollback qualification. This is an
 option, not an approved replacement for the verified candidate.
+
+## Publisher-direct distribution feasibility (review only)
+
+The pinned upstream CMake copies the exact vendor matdb archive to
+`resources/matdb/matdb.zip`; the publisher recipe pins that archive by
+SHA-256. A separate review workflow compares the normalized runtime
+downloaded directly from the authenticated Flathub repository at the
+original exact GNOME Platform commit, its loader, and the independently
+retrieved vendor archive against every path, link, file digest, and
+executable bit of the already qualified compact candidate. It then runs
+the native smoke test under the unchanged restricted worker on the
+reassembled tree. No alternate production installer, release asset or
+publication pin is added. This diagnostic investigates keeping publisher
+runtime and vendor material data out of a future MakerVault binary
+distribution. Even exact equality does not resolve obligations for our
+built application and its dependencies; that source and notice delivery,
+a fully qualified atomic install path, and explicit approval remain
+necessary.

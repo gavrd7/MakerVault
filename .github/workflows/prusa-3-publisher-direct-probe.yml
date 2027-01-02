@@ -1,0 +1,122 @@
+name: Prusa 3 publisher-direct distribution probe (not admitted)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/prusa-3-publisher-direct-probe.yml'
+      - 'scripts/prusa3_split_distribution_probe.py'
+      - 'scripts/test_prusa3_split_distribution_probe.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact independently qualified reference (temporary review only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = gavrd7/MakerVault
+          gh api repos/gavrd7/MakerVault/actions/runs/53264459243 --jq '.head_sha + " " + .conclusion' | grep -Fx 'af07dc42c2a650c8c0241632ebaaae1acb6be65b success'
+          gh api repos/gavrd7/MakerVault/actions/artifacts/18451284862 --jq '.digest + " " + (.expired|tostring)' | grep -Fx 'sha256:929250aa1d0f3d9885bfbb0de2cc6014244ef6ca64b1c51977c51b444abc293a false'
+          curl --fail --silent --show-error --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H 'Accept: application/vnd.github+json' \
+            https://api.github.com/repos/gavrd7/MakerVault/actions/artifacts/18451284862/zip \
+            -o "$RUNNER_TEMP/reference.zip"
+          echo "929250aa1d0f3d9885bfbb0de2cc6014244ef6ca64b1c51977c51b444abc293a  $RUNNER_TEMP/reference.zip" | sha256sum -c
+          unzip -p "$RUNNER_TEMP/reference.zip" prusa3-compact-candidate.tar.gz > "$RUNNER_TEMP/reference.tar.gz"
+          PYTHONPATH=. python3 - <<'PY'
+          import os, tarfile
+          from pathlib import Path
+          from slicer_worker.prusa3_worker_contract import REVIEWED
+          root=Path(os.environ["RUNNER_TEMP"])
+          archive=root/"reference.tar.gz"
+          REVIEWED.verify_archive(archive,approved_digest=REVIEWED.archive_sha256)
+          reference=root/"reference"
+          reference.mkdir()
+          with tarfile.open(archive) as package:
+              package.extractall(reference,filter="data")
+          REVIEWED.verify_extracted_runtime(reference)
+          PY
+          rm "$RUNNER_TEMP/reference.zip" "$RUNNER_TEMP/reference.tar.gz"
+      - name: Retrieve exact official signed GNOME runtime without republishing it
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y flatpak dbus
+          PYTHONPATH=. python3 - <<'PY'
+          import os, subprocess
+          from pathlib import Path
+          from slicer_worker.prusa_flatpak_distribution import ensure_flathub, run_flatpak
+          from slicer_worker.prusa3_candidate_identity import RUNTIME
+          root=Path(os.environ["RUNNER_TEMP"])
+          store=root/"publisher-store"
+          store.mkdir(mode=0o700)
+          ensure_flathub(store)
+          ref="org.gnome.Platform/x86_64/51"
+          run_flatpak(store,["install","--noninteractive","--assumeyes","--no-related","flathub",ref],timeout=600)
+          run_flatpak(store,["update","--noninteractive","--assumeyes","--no-related","--commit="+RUNTIME,ref],timeout=600)
+          assert run_flatpak(store,["info","--show-commit",ref]).strip()==RUNTIME
+          assert run_flatpak(store,["info","--show-origin",ref]).strip()=="flathub"
+          location=Path(run_flatpak(store,["info","--show-location",ref]).strip())/"files"
+          assert location.is_dir() and not location.is_symlink()
+          # Apply the same reviewed path, link and mode normalization as the
+          # existing compact candidate, without carrying the runtime archive
+          # into any permanent MakerVault distribution.
+          staging=root/"runtime-input"
+          staging.mkdir()
+          import shutil
+          shutil.copytree(location,staging/"runtime",symlinks=True)
+          subprocess.run(["tar","-C",str(staging),"-czf",str(root/"runtime-raw.tar.gz"),"runtime"],check=True)
+          from slicer_worker.prusa3_candidate_repackage import repack
+          import tarfile
+          repack(root/"runtime-raw.tar.gz",root/"runtime-normalized.tar.gz")
+          normalized=root/"runtime-normalized"
+          normalized.mkdir()
+          with tarfile.open(root/"runtime-normalized.tar.gz") as archive:
+              archive.extractall(normalized,filter="data")
+          print("Exact signed runtime commit:",RUNTIME)
+          shutil.rmtree(staging)
+          (root/"runtime-raw.tar.gz").unlink()
+          (root/"runtime-normalized.tar.gz").unlink()
+          PY
+      - name: Independently fetch exact original vendor data and compare assembled tree
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 \
+            https://slicer-assets.prusa3d.com/versions/fa50dabd7db3809ee498f30628baa2c78713b2df56575c9a41afa0c84133e9be/matdb.zip \
+            -o "$RUNNER_TEMP/matdb.zip"
+          echo "fa50dabd7db3809ee498f30628baa2c78713b2df56575c9a41afa0c84133e9be  $RUNNER_TEMP/matdb.zip" | sha256sum -c
+          PYTHONPATH=. python3 -m unittest scripts.test_prusa3_split_distribution_probe -v
+          PYTHONPATH=. python3 scripts/prusa3_split_distribution_probe.py \
+            "$RUNNER_TEMP/reference" "$RUNNER_TEMP/runtime-normalized/runtime" \
+            "$RUNNER_TEMP/matdb.zip" "$RUNNER_TEMP/reassembled" | tee "$RUNNER_TEMP/publisher-direct-proof.txt"
+      - name: Exercise reassembled candidate in existing restricted worker
+        run: |
+          set -euo pipefail
+          docker build --file slicer_worker/Dockerfile.generic --tag prusa3-publisher-direct-ci .
+          mkdir "$RUNNER_TEMP/publisher-direct-work"
+          sudo chown 10001:10001 "$RUNNER_TEMP/publisher-direct-work"
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 4g \
+            --user 10001:10001 --env PYTHONPATH=/opt/makervault-slicer \
+            --env PRUSA3_RELOCATABLE_BUILD=1 --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$RUNNER_TEMP/reassembled:/candidate:ro" \
+            --volume "$RUNNER_TEMP/publisher-direct-work:/work:rw" \
+            --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
+            --entrypoint python3 prusa3-publisher-direct-ci /tmp/scripts/prusa_3_beta_candidate.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prusa3-publisher-direct-review-evidence
+          path: |
+            ${{ runner.temp }}/publisher-direct-proof.txt
+            ${{ runner.temp }}/publisher-direct-work/*.json
+          retention-days: 7
