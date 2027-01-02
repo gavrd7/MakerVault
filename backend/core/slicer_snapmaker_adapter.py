@@ -54,16 +54,19 @@ class SnapmakerMappingError(ValueError):
 
 def mapping_contract(engine, version):
     """Describe deterministic shared routes without advertising engine readiness."""
-    if engine != ENGINE or version != CATALOGUE_VERSION:
+    if engine != ENGINE or version not in {CATALOGUE_VERSION, "2.4.3"}:
         raise SnapmakerMappingError("Select the exact reviewed Snapmaker Orca profile catalogue.")
+    verified = (VERIFIED_OFFLINE_FIXTURES if version == CATALOGUE_VERSION else
+                frozenset({"slice_stl", "slice_3mf", "multi_object", "two_tool_deposition", "four_tool_deposition", "native_two_tool_prime_tower"}))
+    pending = PENDING_NATIVE_FIXTURES | (VERIFIED_OFFLINE_FIXTURES - verified)
     return {
         "engine": ENGINE,
         "version": version,
         "upstream": UPSTREAM,
         "profile_family": PROFILE_FAMILY,
         "shared_routes": dict(SHARED_MAPPINGS),
-        "pending_binary_fixtures": sorted(PENDING_NATIVE_FIXTURES),
-        "verified_offline_fixtures": sorted(VERIFIED_OFFLINE_FIXTURES),
+        "pending_binary_fixtures": sorted(pending),
+        "verified_offline_fixtures": sorted(verified),
         "native_execution_verified": True,
         "printer_submission_verified": False,
     }
