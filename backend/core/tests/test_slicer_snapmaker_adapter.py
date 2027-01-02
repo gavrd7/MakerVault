@@ -36,6 +36,15 @@ class SnapmakerMappingTests(SimpleTestCase):
         self.assertEqual(caps["seam_paint"]["status"], "test_only")
         # The same state contract feeds desktop and mobile via the Slicer API.
 
+    def test_new_stable_offline_proof_does_not_inherit_other_features(self):
+        contract = mapping_contract("snapmakerorca", "2.4.3")
+        self.assertTrue(contract["native_execution_verified"])
+        self.assertIn("four_tool_deposition", contract["verified_offline_fixtures"])
+        self.assertNotIn("single_model_variable_layers", contract["verified_offline_fixtures"])
+        self.assertIn("single_model_variable_layers", contract["pending_binary_fixtures"])
+        self.assertFalse(contract["printer_submission_verified"])
+        self.assertEqual(native_capabilities("snapmakerorca", "2.4.3")["variable_layer_profile"]["status"], "test_only")
+
     def test_independent_layer_schedules_only_disable_incompatible_tower(self):
         from core.slicer_snapmaker_adapter import independent_layer_schedules
         a = {"variable_layer_profile": {"version": 1, "bands": [{"from_mm": 2, "to_mm": 8, "layer_mm": .12}]}}
