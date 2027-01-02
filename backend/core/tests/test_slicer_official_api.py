@@ -491,6 +491,39 @@ class OfficialProfileApiTests(TestCase):
         chain.assert_not_called()
         self.assertIn("No approved official", str(response.content))
 
+    def test_snapmaker_243_import_retains_separate_exact_profile_provenance(self):
+        from core.slicer_snapmaker_official_profiles import BUNDLED_243_PROFILE_REF
+        from core.slicer_native_resolution import resolved_native_profile
+
+        self.client.force_login(self.user)
+        parent = "fdm_filament_u1_test"
+        child = "Snapmaker PLA Basic @U1 0.4 nozzle"
+        path = "filament/" + child + ".json"
+        chain = [
+            (parent, "filament/" + parent + ".json", json.dumps({
+                "name": parent, "type": "filament", "nozzle_temperature": ["220"],
+            }).encode()),
+            (child, path, json.dumps({
+                "name": child, "type": "filament", "inherits": parent, "filament_type": ["PLA"],
+            }).encode()),
+        ]
+        selection = {"engine": "snapmakerorca", "engine_version": "2.4.3",
+                     "kind": "filament", "vendor": "Snapmaker", "name": child, "sub_path": path}
+        with patch("core.slicer_api.official_profile_chain", return_value=chain) as fetch:
+            result = self.post(selection)
+        self.assertEqual(result.status_code, 201, result.content)
+        fetch.assert_called_once_with("snapmakerorca", "filament", child, path, "Snapmaker", version="2.4.3")
+        rows = list(SlicerProfile.objects.filter(owner=self.user, engine="snapmakerorca", engine_version="2.4.3"))
+        self.assertEqual(len(rows), 2)
+        scope = "Snapmaker/snapmaker-profiles@" + BUNDLED_243_PROFILE_REF + "/Snapmaker"
+        for profile in rows:
+            self.addCleanup(lambda asset=profile.file_asset: asset.file.delete(save=False))
+            self.assertEqual(profile.source_scope, scope)
+            self.assertTrue(profile.provenance.startswith(scope + "/filament/"))
+            self.assertEqual(profile.status, "candidate")
+        selected = SlicerProfile.objects.get(pk=result.json()["profile"]["id"])
+        self.assertEqual(json.loads(resolved_native_profile(selected))["nozzle_temperature"], ["220"])
+
     def test_all_catalogues_require_exact_selected_engine_release(self):
         self.client.force_login(self.user)
         supported = {

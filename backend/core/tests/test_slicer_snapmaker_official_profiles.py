@@ -52,3 +52,42 @@ class SnapmakerOfficialProfilesTests(SimpleTestCase):
                 "Creality", "2.4.1", machine, generic, "filament/" + generic + ".json"))
         unfiltered = search_snapmaker_profiles("Generic PLA", "filament", "Creality")
         self.assertEqual(unfiltered["total_matches"], 2)
+
+    @patch("core.slicer_snapmaker_official_profiles._get_json")
+    def test_243_uses_exact_separate_vendor_profile_revision(self, fetch):
+        from core.slicer_snapmaker_official_profiles import (
+            BUNDLED_243_PROFILE_REF, snapmaker_profile_source,
+        )
+        name = "Snapmaker PLA Basic @U1 0.4 nozzle"
+        path = "filament/" + name + ".json"
+        fetch.side_effect = [
+            ({"name": "Snapmaker", "machine_list": [], "process_list": [],
+              "filament_list": [{"name": name, "sub_path": path}]}, b""),
+            ({"type": "filament", "name": name}, b"fixture"),
+        ]
+        result = search_snapmaker_profiles("PLA Basic", "filament", version="2.4.3")
+        self.assertEqual(result["source"], "Snapmaker/snapmaker-profiles")
+        self.assertEqual(result["ref"], BUNDLED_243_PROFILE_REF)
+        self.assertEqual(fetch_snapmaker_profile("filament", name, path, version="2.4.3"), b"fixture")
+        for call in fetch.call_args_list:
+            self.assertIn("/Snapmaker/snapmaker-profiles/" + BUNDLED_243_PROFILE_REF + "/", call.args[0])
+            self.assertNotIn("resources/profiles", call.args[0])
+        self.assertEqual(snapmaker_profile_source("Creality", "2.4.3")[:2],
+                         ("Snapmaker/OrcaSlicer", "4e2cec3ab81a332c18b27d05e69ddbc63438189a"))
+        self.assertEqual(snapmaker_profile_source("Snapmaker", "2.4.1")[:2],
+                         ("Snapmaker/OrcaSlicer", "v2.4.1"))
+
+    def test_242_and_beta_profiles_resolve_immutable_publisher_sources(self):
+        from core.slicer_snapmaker_official_profiles import snapmaker_profile_source
+        for version, revision in (
+            ("2.4.2", "bcc264bdac86110bfe9a87b2bb5c65a1b5186177"),
+            ("2.5.0-beta", "1d1a3745a901408c9e816f9618bb1b169e247de6"),
+        ):
+            with self.subTest(version=version):
+                self.assertEqual(
+                    snapmaker_profile_source("Snapmaker", version),
+                    ("Snapmaker/snapmaker-profiles", revision,
+                     f"https://raw.githubusercontent.com/Snapmaker/snapmaker-profiles/{revision}"),
+                )
+        self.assertEqual(snapmaker_profile_source("Creality", "2.5.0-beta")[:2],
+                         ("Snapmaker/OrcaSlicer", "4f3c591d20b0ebb14640f67fcf2ce134facfd18f"))

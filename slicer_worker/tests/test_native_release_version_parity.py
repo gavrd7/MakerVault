@@ -25,11 +25,13 @@ class NativeReleaseVersionParityTests(unittest.TestCase):
             self.addCleanup(fixture.stop)
 
     def test_elegoo_and_snapmaker_discover_stable_versions(self):
+        # Use a synthetic, unpinned future version for the dynamic-discovery
+        # fixture. Exact 2.4.2 metadata is covered by the Snapmaker tests.
         publishers = {
             "elegooofficial/ElegooSlicer": (
                 "v1.5.3.4", "ElegooSlicer_Linux_V1.5.3.4.AppImage", "1.5.3.4"),
             "Snapmaker/OrcaSlicer": (
-                "v2.4.2", "Snapmaker_Orca_Linux_ubuntu_2404_V2.4.2.AppImage", "2.4.2"),
+                "v2.4.4", "Snapmaker_Orca_Linux_ubuntu_2404_V2.4.4.AppImage", "2.4.4"),
         }
 
         def official(url, **kwargs):

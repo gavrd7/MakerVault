@@ -117,7 +117,7 @@ def configured_engines():
             continue
         if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
             continue
-        if key == "snapmakerorca" and ((stored is None and version != "2.4.1") or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)):
+        if key == "snapmakerorca" and ((stored is None and version != "2.4.1") or not re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(?:-(?:alpha|beta|rc)(?:[.-]?[0-9]{1,4})?)?", version)):
             continue  # Legacy 2.4.1 remains supported; newer releases require installer provenance.
         if key == "anycubicslicernext" and (stored is None or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", version)):
             continue  # Only a separately verified managed store can admit the vendor runtime.
