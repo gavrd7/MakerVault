@@ -688,7 +688,7 @@ def _decode_payload(payload):
     if "creality_native_project" in payload:
         from .creality_project_validation import (
             EXPANDED_CONTRACT, EXPANDED_PALETTES, PLAIN_CONTRACT,
-            is_expanded_creality_version, validate_creality_project,
+            is_expanded_creality_version, is_plain_creality_version, validate_creality_project,
         )
         mode = payload["creality_native_project"]
         plain = mode == PLAIN_CONTRACT
@@ -698,7 +698,7 @@ def _decode_payload(payload):
         if (payload["engine"] != "crealityprint" or model_format != "3mf"
                 or "native_modifier_project" in payload
                 or "creality_model_stls" in payload or "creality_tool_ids" in payload
-                or (plain and (not is_expanded_creality_version(version) or "filament_profiles" in payload))
+                or (plain and (not is_plain_creality_version(version) or "filament_profiles" in payload))
                 or (expanded and (not is_expanded_creality_version(version) or count not in EXPANDED_PALETTES))
                 or (not plain and not expanded and (mode is not True or count != 2))):
             raise WorkerError("Invalid Creality project slicing contract.")
@@ -706,7 +706,8 @@ def _decode_payload(payload):
             files["model"], native_tool_count=1 if plain else count,
             expected_version=version if plain or expanded else None,
             expanded=expanded)
-        files["creality_native_project"] = f"{mode}:{count}:{version}" if expanded else mode
+        files["creality_native_project"] = (f"{mode}:{count}:{version}" if expanded else
+            "plain-v1:8.0.0" if plain and version == "8.0.0" else mode)
     elif model_format == "3mf" and payload["engine"] == "prusaslicer":
         if not (files.get("prusa_offline_mmu") or files.get("prusa_offline_xl") or files.get("prusa_offline_colour") or
                 files.get("prusa_offline_xl_colour") or

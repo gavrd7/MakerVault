@@ -13,6 +13,7 @@ from xml.etree import ElementTree as ET
 
 from backend.core.slicer_creality_qualification import (
     EXPANDED_MODEL_LIMIT, EXPANDED_PALETTES, is_expanded_creality_version,
+    is_plain_creality_version, reviewed_plain_creality_machine,
 )
 
 from .runner import WorkerError
@@ -120,6 +121,7 @@ def validate_creality_project(data, *, native_tool_count=2, expected_version=Non
     if not expanded and (type(native_tool_count) is not int or native_tool_count not in (1, 2)):
         raise WorkerError("Unrecognised Creality native project tool count.")
     plain = native_tool_count == 1
+    exact_plain_8 = plain and not expanded and expected_version == "8.0.0"
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             parts = archive.infolist()
@@ -139,7 +141,8 @@ def validate_creality_project(data, *, native_tool_count=2, expected_version=Non
             identity = {row.attrib.get("key"): row.attrib.get("value")
                         for row in xml if row.tag == "metadata" and not len(row)}
             if (identity.get("Application") != "Creality_Print" or
-                    not identity.get("AppVersion", "").startswith("7.3.")):
+                    (identity.get("AppVersion") != "8.0.0" if exact_plain_8 else
+                     not identity.get("AppVersion", "").startswith("7.3."))):
                 raise WorkerError("Unrecognised native Creality 3MF identity.")
             # CLI 7.3.x takes the project file version from the model
             # Application metadata, not only from creality.config.
@@ -168,14 +171,14 @@ def validate_creality_project(data, *, native_tool_count=2, expected_version=Non
                 if entry.get("name") == "Application"
             ]
             if len(generator) != 1 or not re.fullmatch(
-                    r"Creality_Print V7\.3\.[0-9]+", generator[0]):
+                    r"Creality_Print V8\.0\.0" if exact_plain_8 else r"Creality_Print V7\.3\.[0-9]+", generator[0]):
                 raise WorkerError("Creality project model generator version is missing or incompatible.")
             project = json.loads(archive.read(PROJECT_SETTINGS))
             if (not isinstance(project, dict) or len(project) > 4096 or
                     project.get("name") != "project_settings" or
                     project.get("from") != "project" or
                     not isinstance(project.get("version"), str) or
-                    not project["version"].startswith("7.3.")):
+                    (project["version"] != "8.0.0" if exact_plain_8 else not project["version"].startswith("7.3."))):
                 raise WorkerError("Creality native project settings are invalid.")
             extra_blocked = {"post_processing", "post_processing_scripts",
                              "printhost_password", "printhost_authorization_type",
@@ -183,7 +186,8 @@ def validate_creality_project(data, *, native_tool_count=2, expected_version=Non
             if any(key.lower() in BLOCKED | extra_blocked for key in project):
                 raise WorkerError("Creality native project contains blocked settings.")
             names = project.get("filament_settings_id")
-            if plain and (not is_expanded_creality_version(project["version"])
+            if plain and (not is_plain_creality_version(project["version"])
+                          or not reviewed_plain_creality_machine(project["version"], project)
                           or (expected_version is not None and project["version"] != expected_version)
                           or identity.get("AppVersion") != project["version"]
                           or generator != ["Creality_Print V" + project["version"]]
