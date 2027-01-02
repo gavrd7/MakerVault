@@ -24,7 +24,8 @@ ENGINE = "orcaslicer"
 ENGINE_VERSION = "2.4.2"  # Legacy default; explicit imports select a pinned engine version.
 APPROVED_REFS = {"2.4.2": "v2.4.2", "2.5.0": "v2.5.0",
                  "2.5.3": "40c05129f566f3aef354ef4f9a6b3761fc678365",
-                 "2.5.4": "74449c731fb5ebcbb13dd950aa2016feef83a76c"}
+                 "2.5.4": "74449c731fb5ebcbb13dd950aa2016feef83a76c",
+                 "2.5.5": "3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a"}
 APPROVED_VERSIONS = tuple(APPROVED_REFS)
 SOURCE = "OrcaSlicer/OrcaSlicer"
 REF = "v2.4.2"
@@ -32,9 +33,10 @@ BASE = f"https://raw.githubusercontent.com/{SOURCE}/{REF}/resources/profiles"
 FILAMENT_LIBRARY = "OrcaFilamentLibrary"
 
 def _ref(version):
-    if version not in APPROVED_VERSIONS:
-        raise OfficialProfileError("No reviewed OrcaSlicer profile source matches this release.")
-    return APPROVED_REFS[version]
+    if version in APPROVED_VERSIONS:
+        return APPROVED_REFS[version]
+    from .slicer_official_release_resolver import resolve_official_release
+    return resolve_official_release(ENGINE, version).ref
 
 def _base(version):
     return f"https://raw.githubusercontent.com/{SOURCE}/{_ref(version)}/resources/profiles"
