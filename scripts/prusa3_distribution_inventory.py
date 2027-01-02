@@ -41,8 +41,7 @@ def inventory(stage, output):
                 parts=name.lower().split("/")
                 basename=parts[-1]
                 notice=any(part in {"license","licenses","licence","licences"} for part in parts[:-1]) or (
-                    any(basename.startswith(prefix) for prefix in ("license","licence","copying","copyright","notice"))
-                    and ("share" in parts or len(parts)<=3))
+                    any(basename.startswith(prefix) for prefix in ("license","licence","copying","copyright","notice")))
                 manifest=name in MANIFESTS
                 if not (notice or manifest):
                     continue

@@ -99,3 +99,59 @@ draft/start, private G-code storage and placement checks. It captures the
 Celery publish call and drives the normal claimed job synchronously. It does
 not publish a permanent release, deploy to a user installation, approve
 hardware or replace the normal required full application CI.
+
+## Verified source inventory (2 January)
+
+The actual compact-package review artifact
+[18444218735](https://github.com/gavrd7/MakerVault/actions/runs/53246236491/artifacts/18444218735)
+was independently downloaded and matched its GitHub ZIP SHA-256
+`932c0a2062434cb4a6db56f811b8b160b8e9d1dd655000b7414ed4441e13dd70`.
+It records 22,772 files/links, 3,035 notice files, no unreadable notice/manifest
+paths, and the two actual embedded manifests:
+
+| Manifest | SHA-256 |
+| --- | --- |
+| `app/manifest.json` | `ba6302d1ad63ce35c324fdb006795c3712eb164e059419136e69b29a70ae3821` |
+| `runtime/manifest.json` | `5fcbbb3219f30d6f7aefab554c6eccb49b1bb0f820ccba98ea116ef8914d4c9a` |
+
+The app manifest independently identifies the frozen SDK and Platform commits
+above. It lists 5 modules, 72 source records, 61 remote records (60 unique
+URL/digest or commit identities) and 11 local/inline records. The runtime
+manifest lists 389 modules, 3,091 source records, 2,970 remote records (1,814
+unique identities) and 121 local records. Every remote record in both
+manifests uses HTTPS and has an exact 64-hex archive digest or a full
+40-hex Git commit (including BuildStream tag-plus-commit references). This
+establishes an exact source inventory, not proof all remote sources remain
+retrievable or that the source distribution is complete.
+
+The installed runtime and SDK's actual signed Flatpak metadata both name
+GNOME build `51.2-2-g8e34f9849`. The exact commit and junction refs were
+resolved at the original publisher repositories, and the four pinned
+recipe archives were downloaded and inspected:
+
+| Recipe | Exact source commit | Downloaded archive SHA-256 |
+| --- | --- | --- |
+| [Prusa Flatpak recipe](https://github.com/flathub/com.prusa3d.PrusaSlicer/tree/5bc156ff320708c09ec622edd8c48527050b9aa6) | `5bc156ff320708c09ec622edd8c48527050b9aa6` | `0721df544c1a87234233d6ad27e63e903308f9e99c8de317893dd63d05a7b1bb` |
+| [GNOME build metadata](https://gitlab.gnome.org/GNOME/gnome-build-meta/-/tree/8e34f984977d9dc8843b407649ea6dcc8b881c3c) | `8e34f984977d9dc8843b407649ea6dcc8b881c3c` | `7c064fb286f578774dd16ea25d618ef8e0d8786dc1001cdb7530a0691c883529` |
+| [Freedesktop SDK](https://gitlab.com/freedesktop-sdk/freedesktop-sdk/-/tree/c5c56bafc5ffd18a979e91622533d0b6bc1b9406) | `c5c56bafc5ffd18a979e91622533d0b6bc1b9406` | `c016cd9d0d23809eb0e0d3edf9d1c8c44fec0b933c70eb1ea526942d7249ccb1` |
+| [Freedesktop SDK Extra](https://gitlab.com/freedesktop-sdk/freedesktop-sdk-extra/-/tree/23076a8ce59c26c385561a21bd5e4ec06f55253a) | `23076a8ce59c26c385561a21bd5e4ec06f55253a` | `cfc89ae77916be2e0c532ec3b984c07a146dcdef635b41b31ea0448726eaa0b7` |
+
+The Freedesktop commits are the exact junction pins in that GNOME build-meta
+commit. All 10 app-manifest local paths and 121 runtime-manifest local
+paths were located in the pinned archives. The only duplicate path,
+`files/geoclue/sysusers.conf`, is associated with
+`components/_private/geoclue-base.bst` in the Freedesktop SDK recipe; the
+GNOME copy differs, so the exact module's source must be retained. The
+app's remaining local source record is an inline shell source in the
+manifest.
+
+The current notice inventory was dominated by the runtime; it did not
+identify a top-level Prusa application notice. Before release, broaden
+the notice search (including non-share resource paths), verify and include
+the exact upstream AGPL license and all applicable app/static dependency
+notices in the accompanying distribution. Obtain and independently verify
+the required exact source bytes, preserve durable access and review
+redistribution obligations for the complete runtime. The manifests and
+recipe archives are strong provenance but are not a finished source
+delivery. The temporary candidate and both permanent admission pins remain
+unpublished/unset.

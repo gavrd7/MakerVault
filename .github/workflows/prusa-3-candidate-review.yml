@@ -298,6 +298,7 @@ jobs:
             --env DJANGO_SECRET_KEY=ci-only-secret-key-for-makervault-tests-0123456789 \
             --env MAKERVAULT_STORAGE_KEY=00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff \
             --env POSTGRES_PASSWORD=ci-only-password --env DATABASE_HOST=postgres --env DATABASE_PORT=5432 \
+            --env MAKERVAULT_BACKUP_ROOT=/tmp/prusa3-ci-backups \
             --env REDIS_URL=redis://redis:6379/0 --env PYTHONPATH=backend:. \
             --env MAKERVAULT_PRUSA3_DISPOSABLE_LIVE_TEST=1 \
             --env MAKERVAULT_SLICER_WORKER_URL=http://slicer-worker:8088 \
