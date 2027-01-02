@@ -1,4 +1,5 @@
 import { supportSetting } from "./slicerPrintability.js";
+import { isPrusa3Stock, stockSliceBlock } from "./slicerPrusa3StockSearch.js";
 import {curaPlateProcess, CURA_PLATE_PROCESS, CURA_EXTERIOR_SURFACES, CURA_SPARSE_INFILL_PATTERNS} from "./slicerCuraNozzle.js";
 import {CURA_COLOUR_SWATCHES, curaPaintedSwatches} from "./slicerCuraColour.js";
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -229,6 +230,7 @@ export default function SlicerPrepareWorkspace({
       setSavingCustomProfile(false);
     }
   };
+  const stockPrusa3 = isPrusa3Stock(...String(engine || "").split(" "));
   useEffect(() => {
     const id = selectedProfiles?.process_id;
     if (!id || !["orcaslicer", "crealityprint", "prusaslicer", "snapmakerorca"].includes(String(engine || "").split(" ")[0])) {
@@ -236,11 +238,20 @@ export default function SlicerPrepareWorkspace({
       setNativeProcessError("");
       return undefined;
     }
+    if (stockPrusa3 && (!selectedProfiles?.printer_id || !selectedProfiles?.filament_id)) {
+      setNativeProcessFields({});
+      setNativeProcessLoading(false);
+      setNativeProcessError("");
+      return undefined;
+    }
     let live = true;
     setNativeFieldDrafts({});
     setNativeProcessLoading(true);
     setNativeProcessError("");
-    apiFetch("/api/printing/slicer/profiles/" + id + "/settings/")
+    const query = stockPrusa3 ? "?" + new URLSearchParams({
+      printer_profile_id:selectedProfiles.printer_id,filament_profile_id:selectedProfiles.filament_id
+    }) : "";
+    apiFetch("/api/printing/slicer/profiles/" + id + "/settings/" + query)
       .then(result => { if (live) setNativeProcessFields(result.fields || {}); })
       .catch(err => {
         if (live) {
@@ -250,7 +261,8 @@ export default function SlicerPrepareWorkspace({
       })
       .finally(() => { if (live) setNativeProcessLoading(false); });
     return () => { live = false; };
-  }, [engine, selectedProfiles?.process_id]);
+  }, [engine, selectedProfiles?.process_id, stockPrusa3,
+      stockPrusa3 ? selectedProfiles?.printer_id : null, stockPrusa3 ? selectedProfiles?.filament_id : null]);
   const selectedObject = objects.find(row => row.instance_id === selectedId) || null;
   // Native modifier region drafts are child metadata, not printable plate objects.
   // A separate real-binary acceptance gate controls when execution may use them.
@@ -1659,7 +1671,10 @@ export default function SlicerPrepareWorkspace({
     : "";
   const elegooRuntimeUnavailable = activeEngine === "elegooslicer" &&
     nativeToolTopology?.native_runtime_unavailable === true;
+  const stockBlockReason = stockPrusa3 ? stockSliceBlock({objects,plates,plateVolumes,primeTower,
+    flushSettings,slotFilamentProfiles,prusaNativeTools,processOverrides}) : "";
   const sliceBlockReason = draftBlockReason ||
+    stockBlockReason ||
     (elegooRuntimeUnavailable ? nativeToolTopology.reason : "") ||
     bedBlockReason ||
     prusaNativeBlockReason ||
@@ -2158,7 +2173,7 @@ export default function SlicerPrepareWorkspace({
             {Object.keys(editingOverrides).length > 0 && <div className="slicerNativeSettingsActions">
               <span>{Object.keys(editingOverrides).length} {editingObject ? "object" : "global"} draft override(s) · Original profile unchanged</span>
               <div className="slicerNativeSettingsButtons">
-                {!editingObject && <button type="button" disabled={!canEdit || busy || savingCustomProfile || !onSaveCustomProcessProfile}
+                {!editingObject && !stockPrusa3 && <button type="button" disabled={!canEdit || busy || savingCustomProfile || !onSaveCustomProcessProfile}
                   onClick={event => {
                     setCustomProfileName((selectedProfiles?.process || "Custom process") + " - Custom");
                     setCustomProfileError("");
@@ -2660,10 +2675,10 @@ export default function SlicerPrepareWorkspace({
   const sliceDisabled = busy || !!curaProjectPending || (curaPreviewMode
     ? curaPreviewMode.nozzleBlocked || curaPreviewMode.objectOverridesBlocked || !activePlateReady ||
       conflictsBlockSlice || objects.length > 12 || !curaToolsReady || (curaPreviewMode.towerEnabled && !primeTower)
-    : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending ||
+    : !activePlateReady || !profilesReady || !workerConfigured || conflictsBlockSlice || objectSettingsPending || !!stockBlockReason ||
       !!bedBlockReason || elegooRuntimeUnavailable || !!crealityImportedMaterialLimit || crealityExpandedSettingsBlocked ||
       (hasPaintedColours && !paintedNativeReady) || prusaMaterialRoutingPending || materialRoutingPending);
-  const hasSliceMenu = !curaProjectPending && (!curaPreviewMode || curaPreviewMode.batchAvailable);
+  const hasSliceMenu = !curaProjectPending && (!curaPreviewMode || curaPreviewMode.batchAvailable) && !stockPrusa3;
   const sliceMenuDisabled = busy || (curaPreviewMode ? !projectHasModels
     : !!bedBlockReason || !plateReady || !profilesReady || !workerConfigured);
   const batchSliceDisabled = busy || (curaPreviewMode ? !projectHasModels
@@ -2709,6 +2724,7 @@ export default function SlicerPrepareWorkspace({
         <h3>Interactive model editor</h3>
         <p>Engine: {engine || "Not selected"} · Printer: {printer || "Not selected"} ·
           Native profiles remain engine-specific.</p>
+        {stockPrusa3 && <p role="status">Experimental stock-only slicing: one centred STL, stock 0.4 mm nozzle, private G-code preview. Physical printer submission is not qualified.</p>}
       </div>
       <div className="slicerPrepareHeaderActions">
         <button type="button" className="slicerChangeProfiles" onClick={onChangeProfiles}>
@@ -3180,7 +3196,7 @@ export default function SlicerPrepareWorkspace({
             processProfileId={selectedProfiles?.process_id} engine={activeEngine}
             assignedSlotIds={requiredMultiSlots}
             onChange={onFlushSettingsChange} disabled={!canEdit || busy} />}
-          {activeEngine==="prusaslicer" && <PrusaNativeToolEditor
+          {activeEngine==="prusaslicer" && !stockPrusa3 && <PrusaNativeToolEditor
             value={prusaNativeTools} onChange={onPrusaNativeToolsChange}
             printerTopology={prusaProfileTopology}
             models={objects.map(object=>({...object,label:itemName(object)}))}

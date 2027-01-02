@@ -775,6 +775,13 @@ def _refresh_release_catalogue():
                 failed_engines.discard(engine)
             continue
         if engine == "prusaslicer":
+            from .prusa3_release_policy import reviewed_release
+            try:
+                beta = reviewed_release(_request)
+                if beta is not None:
+                    releases.append(beta)
+            except (OSError, ValueError, urllib.error.URLError):
+                failed_engines.add(engine)
             # Show reviewed fallback choices before slow independent history.
             if time.time() < GITHUB_RETRY_AT:
                 identities = {(row["engine"], row["version"]) for row in releases}
@@ -1211,6 +1218,10 @@ def _install(op_id, release):
             return _install_community_anycubic(op_id, release)
         return _install_official_anycubic(op_id, release)
     if engine == "prusaslicer":
+        from .prusa3_release_policy import SOURCE
+        if release.get("source") == SOURCE:
+            with PRUSA_FLATPAK_LOCK:
+                return _install_reviewed_prusa3(op_id, release)
         # Existing legacy installations remain active through engine_store
         # identity and version management. New installations use only the
         # publisher's GPG-verified Flathub content; never download the
@@ -1361,6 +1372,9 @@ def _install(op_id, release):
             raise ValueError("Bambu native runtime differs from the reviewed exact release.")
         if not HEX.fullmatch(binary_hash):
             raise ValueError("Engine runtime digest unavailable.")
+        if engine == "crealityprint" and version == "8.0.0":
+            from .creality_installed_profiles import publish_profile_receipt
+            publish_profile_receipt(stage, release)
         (stage / IDENTITY).write_text(json.dumps({
             "engine": engine, "version": version,
             "binary": str(target / "squashfs-root" / "AppRun"),
@@ -1738,6 +1752,50 @@ def _install_official_anycubic(op_id, release):
             shutil.rmtree(stage, ignore_errors=True)
 
 
+def _install_reviewed_prusa3(op_id, release):
+    """Install only the independently reviewed permanent prerelease asset.
+
+    No download is possible while the code-owned permanent asset pin is
+    unset. Never activate a beta automatically, even on a first install.
+    """
+    from .prusa3_release_policy import reviewed_release, reviewed_split_package
+    from .prusa3_worker_contract import REVIEWED, verify_staged_prusa3
+    from .prusa3_candidate_staging import stage_reviewed_prusa3
+    try:
+        approved = reviewed_release(_request)
+        if approved is None or release != approved:
+            raise ValueError("Reviewed Prusa 3 release is not available or approved.")
+        _write_operation(op_id, status="downloading", progress=2,
+                         message="Downloading reviewed Prusa 3 beta package")
+        if STORE.is_symlink() or not STORE.is_dir():
+            raise ValueError("Unsafe Prusa 3 engine store.")
+        with tempfile.TemporaryDirectory(prefix=".prusa3-download-", dir=STORE) as tmp:
+            archive = Path(tmp) / "candidate.tar.gz"
+            _download(approved, archive, lambda percent: _write_operation(
+                op_id, status="downloading", progress=percent))
+            _write_operation(op_id, status="verifying", progress=70,
+                             message="Checking exact Prusa 3 package and native CLI")
+            split = reviewed_split_package()
+            if split is not None:
+                from .prusa3_split_distribution import stage_split_prusa3
+                _write_operation(op_id, status="verifying", progress=70,
+                                 message="Fetching exact publisher runtime and material data")
+                stage_split_prusa3(STORE, archive, REVIEWED, app_digest=split[0],
+                                   app_size=split[1], full_tree_digest=split[2],
+                                   qualify=verify_staged_prusa3)
+            else:
+                stage_reviewed_prusa3(STORE, archive, REVIEWED, approved_digest=REVIEWED.archive_sha256,
+                                      qualify=verify_staged_prusa3)
+        _write_operation(op_id, status="completed", progress=100,
+                         message="Experimental Prusa 3 installed; select explicitly to activate",
+                         binary_sha256=REVIEWED.binary_sha256)
+    except Exception as exc:
+        reason = str(exc) if isinstance(exc, ValueError) else (
+            "Reviewed Prusa 3 installation failed (" + type(exc).__name__ + ").")
+        LOGGER.error("Reviewed Prusa 3 installation failed: %s", reason[:180])
+        _write_operation(op_id, status="failed", progress=0, message=reason[:180])
+
+
 def _install_official_prusa(op_id, release):
     """Install unmodified upstream Prusa app+GNOME files into the shared store.
 
@@ -1903,7 +1961,7 @@ def start_cura_preview(version):
 def start_install(engine, version, digest):
     version_ok = (isinstance(version, str) and bool(ELEGOO_RELEASE_VERSION.fullmatch(version)) if engine in {"elegooslicer", "anycubicslicernext"}
                   else isinstance(version, str) and bool(BAMBU_RELEASE_VERSION.fullmatch(version)) if engine == "bambustudio"
-                  else isinstance(version, str) and bool(VERSION.fullmatch(version)) if engine == "prusaslicer"
+                  else isinstance(version, str) and (bool(VERSION.fullmatch(version)) or version == "3.0.0-beta1") if engine == "prusaslicer"
                   else isinstance(version, str) and bool(VERSION.fullmatch(version)))
     if engine not in SUPPORTED or not version_ok or version.startswith("v") or not isinstance(digest, str) or not HEX.fullmatch(digest):
         raise ValueError("Unknown engine release.")
@@ -2010,6 +2068,7 @@ def start_lifecycle(engine, version, action):
     if action not in {"activate", "uninstall"} or engine not in INSTALLED_ENGINE_TYPES:
         raise ValueError("Unsupported engine operation.")
     if not isinstance(version, str) or (action == "activate" and not (VERSION.fullmatch(version) or (engine == "bambustudio" and BAMBU_RELEASE_VERSION.fullmatch(version))
+                                                                          or (engine == "prusaslicer" and version == "3.0.0-beta1")
                                                                           or (engine in {"elegooslicer", "anycubicslicernext"} and ELEGOO_RELEASE_VERSION.fullmatch(version)))):
         raise ValueError("Invalid installed engine version.")
     if action == "uninstall" and version != "all":
@@ -2162,26 +2221,11 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Invalid native catalogue request size.")
                 data = json.loads(self.rfile.read(length))
                 from .anycubic_profile_service import read_installed_anycubic_catalogue
-                from .anycubic_profile_bundle import AnycubicBundleError
-                result = read_installed_anycubic_catalogue(STORE, data)
-                encoded = json.dumps(result, separators=(",", ":")).encode()
-                if len(encoded) > 6 * 1024 * 1024:
-                    raise ValueError("Native catalogue response exceeds its size limit.")
-                return self.respond(200, result)
-            except (ValueError, TypeError, OSError, UnicodeError):
-                return self.respond(422, {"error": "Native installed profile selection unavailable."})
-        if self.path == "/native-profiles":
-            # Read-only, auth-protected native-profile IPC. Browser clients
-            # supply only exact typed selectors, never paths or URLs; the
-            # approved engine store owns the source identity.
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-                if not 0 < length <= 2048:
-                    raise ValueError("Invalid native catalogue request size.")
-                data = json.loads(self.rfile.read(length))
-                from .anycubic_profile_service import read_installed_anycubic_catalogue
-                from .anycubic_profile_bundle import AnycubicBundleError
-                result = read_installed_anycubic_catalogue(STORE, data)
+                if isinstance(data, dict) and data.get("engine") == "crealityprint":
+                    from .creality_installed_profiles import read_installed_creality_catalogue
+                    result = read_installed_creality_catalogue(STORE, data)
+                else:
+                    result = read_installed_anycubic_catalogue(STORE, data)
                 encoded = json.dumps(result, separators=(",", ":")).encode()
                 if len(encoded) > 6 * 1024 * 1024:
                     raise ValueError("Native catalogue response exceeds its size limit.")

@@ -24,6 +24,7 @@ function EngineReleasePicker({engine, releases, installedVersions, installed, di
     const origin = row.source==="community-anycubic-appimage"
       ? "community: "+(row.provider||"reviewed")
       : row.source==="official-anycubic-apt" ? "official Anycubic"
+      : row.source==="makervault-reviewed-prusa3" ? "MakerVault-reviewed Prusa beta"
       : row.source==="official-cura-signed" ? "official signed release" : "official release";
     return row.local ? (row.source && row.source!=="installed" ? "installed · "+origin : "installed") : origin;
   };
@@ -188,7 +189,9 @@ export default function SlicerEngineManager({engines = [], onChanged, onOperatio
     const curaSelect = engine === "cura" && ["activate", "rollback"].includes(action);
     if(!canOperate || (curaPreview ? !state?.cura_preview_install_available : curaSelect ? !state?.cura_preview_can_select : (action!=="activate" && action!=="uninstall" && !releaseCatalogue.installation_available)))return;
     const label=engines.find(row=>row.key===engine)?.label||engine;
-    const question=curaPreview
+    const question=source==="makervault-reviewed-prusa3" && ["install","update"].includes(action)
+      ? "Install "+label+" "+version+" from the experimental MakerVault-reviewed source build? MakerVault will verify its exact archive and native CLI. Existing versions remain installed and any active version stays selected until you explicitly switch. Physical printer submission is not qualified."
+      : curaPreview
       ? "Download and check the signed Cura "+version+" preview? This will not enable production slicing or change other engines."
       : curaSelect
       ? "Select signed Cura "+version+" for preview? This does not enable production slicing."

@@ -1,0 +1,153 @@
+name: Prusa 3.0 beta signed JSON CLI readiness diagnostics
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/prusa-3-beta-json-cli.yml'
+      - 'scripts/prusa_3_beta_candidate.py'
+      - 'slicer_worker/prusa3_stock_profiles.py'
+      - 'slicer_worker/tests/test_prusa3_stock_profiles.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-beta:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build existing restricted installer and worker
+        run: docker build --file slicer_worker/Dockerfile.generic --tag prusa3-candidate .
+      - name: Check bounded stock selection and typed controls
+        run: python3 -m unittest slicer_worker.tests.test_prusa3_stock_profiles
+      - name: Authenticate exact official beta and stage publisher files outside engine store
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/prusa-private" "$RUNNER_TEMP/prusa-candidate" "$RUNNER_TEMP/prusa-output"
+          sudo chown 10002:10002 "$RUNNER_TEMP/prusa-private" "$RUNNER_TEMP/prusa-candidate"
+          sudo chown 10001:10001 "$RUNNER_TEMP/prusa-output"
+          docker run --rm -i --network bridge --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 3g \
+            --user 10002:10002 --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --tmpfs /var/tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$RUNNER_TEMP/prusa-private:/opt/engine-store:rw" \
+            --volume "$RUNNER_TEMP/prusa-candidate:/candidate:rw" \
+            --entrypoint python3 prusa3-candidate - <<'PY'
+          from pathlib import Path
+          import os, shutil
+          from slicer_worker.prusa_flatpak_distribution import run_flatpak, ensure_flathub
+          from slicer_worker.prusa_flatpak_staging import _checked_upstream_tree
+          from slicer_worker.engine_store_permissions import make_runtime_worker_readable
+          store = Path("/opt/engine-store")
+          ensure_flathub(store)
+          run_flatpak(store, ["remote-add", "--if-not-exists", "flathub-beta",
+                      "https://flathub.org/beta-repo/flathub-beta.flatpakrepo"], timeout=120)
+          remotes = run_flatpak(store, ["remotes", "--columns=name,url,options"])
+          rows = [line.split() for line in remotes.splitlines() if line.split() and line.split()[0] == "flathub-beta"]
+          assert len(rows) == 1 and rows[0][1] in ("https://dl.flathub.org/beta-repo/", "https://flathub.org/beta-repo/")
+          assert not any(x in " ".join(rows[0][2:]).lower() for x in ("no-gpg-verify","disabled","oci"))
+          ref="app/com.prusa3d.PrusaSlicer/x86_64/beta"
+          expected="b6d95f3df679f1bea9345d1e55e912c9e6a4c8ca712d98149fe79e4d7a9390bb"
+          run_flatpak(store, ["update","--appstream","flathub-beta"],timeout=180)
+          run_flatpak(store, ["install","--noninteractive","--assumeyes","flathub-beta",ref],timeout=1000)
+          run_flatpak(store, ["update","--noninteractive","--assumeyes","--commit="+expected,ref],timeout=1000)
+          info=run_flatpak(store,["info",ref])
+          def field(raw,key):
+              values=[l.split(":",1)[1].strip() for l in raw.splitlines() if l.strip().startswith(key+":")]
+              assert len(values)==1 and values[0]; return values[0]
+          assert field(info,"Ref")==ref and field(info,"Origin")=="flathub-beta"
+          assert field(info,"Collection")=="org.flathub.Beta" and field(info,"Commit")==expected
+          assert field(info,"Subject")=="Release 3.0.0-beta1 (5bc156ff3207)"
+          print(info,flush=True)
+          runtime=run_flatpak(store,["info","--show-runtime",ref]).strip()
+          assert runtime=="org.gnome.Platform/x86_64/51",runtime
+          runtime_ref="runtime/"+runtime
+          runtime_info=run_flatpak(store,["info",runtime_ref])
+          assert field(runtime_info,"Ref")==runtime_ref and field(runtime_info,"Origin")=="flathub"
+          assert field(runtime_info,"Collection")=="org.flathub.Stable"
+          print(runtime_info,flush=True)
+          candidate=Path("/candidate")
+          for source_ref,name in [(ref,"app"),(runtime_ref,"runtime")]:
+              source=Path(run_flatpak(store,["info","--show-location",source_ref]).strip())/"files"
+              assert source.resolve().is_relative_to((store/".prusa-flatpak-installer").resolve())
+              _checked_upstream_tree(source)
+              shutil.copytree(source,candidate/name,symlinks=True)
+          make_runtime_worker_readable(candidate, required_executables=("app/bin/slic3r-app-launcher",))
+          assert not (store/"manifest.json").exists()
+          PY
+      - name: Query stock profiles and slice via canonical JSON under networkless worker UID
+        id: direct
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 4g \
+            --user 10001:10001 --env PYTHONPATH=/opt/makervault-slicer --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$RUNNER_TEMP/prusa-candidate:/candidate:ro" \
+            --volume "$RUNNER_TEMP/prusa-output:/work:rw" \
+            --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
+            --entrypoint python3 prusa3-candidate /tmp/scripts/prusa_3_beta_candidate.py 2>&1 | tee "$RUNNER_TEMP/direct.log"
+      - name: Diagnose publisher absolute /app path with read-only mount
+        if: steps.direct.outcome == 'failure'
+        id: absolute
+        continue-on-error: true
+        run: |
+          mkdir "$RUNNER_TEMP/prusa-output-mounted"
+          sudo chown 10001:10001 "$RUNNER_TEMP/prusa-output-mounted"
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 4g \
+            --user 10001:10001 --env PYTHONPATH=/opt/makervault-slicer --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$RUNNER_TEMP/prusa-candidate:/candidate:ro" \
+            --volume "$RUNNER_TEMP/prusa-candidate/app:/app:ro" \
+            --volume "$RUNNER_TEMP/prusa-output-mounted:/work:rw" \
+            --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
+            --entrypoint python3 prusa3-candidate /tmp/scripts/prusa_3_beta_candidate.py
+      - name: Assert exact expected blocker and independently successful diagnostic
+        if: always()
+        run: |
+          set -euo pipefail
+          echo "Direct candidate: ${{ steps.direct.outcome }}; diagnostic mount: ${{ steps.absolute.outcome }}"
+          test "${{ steps.direct.outcome }}" = failure
+          grep -F 'Copying the system presets failed at "/app/share/PrusaSlicer/presets": No such file or directory' "$RUNNER_TEMP/direct.log"
+          test "${{ steps.absolute.outcome }}" = success
+          echo 'PASS: known direct-path incompatibility reproduced; read-only mount diagnostic passed. NOT production admission.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Evaluate userspace per-process resource mapping without privileges
+        id: proot
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/proot-build"
+          cat > "$RUNNER_TEMP/proot-build/Dockerfile" <<'DOCKER'
+          FROM prusa3-candidate
+          USER root
+          RUN apt-get -o Acquire::Retries=3 update && apt-get install -y --no-install-recommends proot && rm -rf /var/lib/apt/lists/*
+          DOCKER
+          docker build --file "$RUNNER_TEMP/proot-build/Dockerfile" --tag prusa3-proot-candidate "$RUNNER_TEMP/proot-build"
+          mkdir "$RUNNER_TEMP/prusa-output-proot"
+          sudo chown 10001:10001 "$RUNNER_TEMP/prusa-output-proot"
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 4g \
+            --user 10001:10001 --env PYTHONPATH=/opt/makervault-slicer \
+            --env PRUSA3_DIAGNOSTIC_PROOT=1 --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$RUNNER_TEMP/prusa-candidate:/candidate:ro" \
+            --volume "$RUNNER_TEMP/prusa-output-proot:/work:rw" \
+            --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
+            --entrypoint python3 prusa3-proot-candidate /tmp/scripts/prusa_3_beta_candidate.py
+      - name: Summarize userspace mapping experiment
+        if: always()
+        run: echo 'Per-process PRoot candidate outcome ${{ steps.proot.outcome }} (not production admission)' >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload bounded native evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: prusa-3-beta-json-candidate
+          path: |
+            ${{ runner.temp }}/prusa-output/*.json
+            ${{ runner.temp }}/prusa-output/*.gcode
+            ${{ runner.temp }}/prusa-output-mounted/*.json
+            ${{ runner.temp }}/prusa-output-mounted/*.gcode
+            ${{ runner.temp }}/prusa-output-proot/*.json
+            ${{ runner.temp }}/prusa-output-proot/*.gcode
+            ${{ runner.temp }}/direct.log
+          if-no-files-found: ignore

@@ -1793,6 +1793,10 @@ def _profile_summary(profile):
 @require_http_methods(["GET", "POST"])
 def official_profiles(request):
     """Search/import native candidates from pinned official engine catalogues."""
+    if (request.method == "GET" and request.GET.get("engine") == "prusaslicer"
+            and request.GET.get("version") == "3.0.0-beta1"):
+        from .slicer_prusa3_catalogue_api import installed_prusa3_profiles
+        return installed_prusa3_profiles(request)
     if request.method == "GET" and request.GET.get("engine") == "cura":
         from .slicer_cura_official_api import official_cura_profiles
         return official_cura_profiles(request)
@@ -1804,6 +1808,10 @@ def official_profiles(request):
             selection = json.loads(request.body.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             selection = None
+        if (isinstance(selection, dict) and selection.get("engine") == "prusaslicer"
+                and selection.get("engine_version") == "3.0.0-beta1"):
+            from .slicer_prusa3_catalogue_api import installed_prusa3_profiles
+            return installed_prusa3_profiles(request)
         if isinstance(selection, dict) and selection.get("engine") == "cura":
             from .slicer_cura_official_api import official_cura_profiles
             return official_cura_profiles(request)
@@ -2173,6 +2181,9 @@ def profiles(request):
                 ).first()
                 if profile is None:
                     return _error("Prusa printer profile was not found.", 404)
+                if profile.engine_version == "3.0.0-beta1":
+                    return JsonResponse({"printer_profile_id":str(profile.pk),"topology":None,
+                                         "stock_single_material_only":True})
                 from .slicer_prusa_native_resolution import resolved_prusa_profile
                 from .slicer_prusa_machine_topology import prusa_machine_topology
                 topology = prusa_machine_topology(resolved_prusa_profile(profile))
@@ -2207,6 +2218,8 @@ def profiles(request):
             raise ValueError("Invalid native profile registration fields.")
         engine = get_engine(data.get("engine"))
         version = _preset(data, "engine_version", 80)
+        if engine.key == "prusaslicer" and version == "3.0.0-beta1":
+            raise ValueError("Prusa 3 beta accepts installed stock references only.")
         kind = data.get("kind")
         if kind not in dict(SlicerProfile.KINDS):
             raise ValueError("Select a printer, filament or process profile.")
@@ -2555,6 +2568,22 @@ def profile_process_settings(request, profile_id):
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned native slicing process profile not found.", 404)
+    if profile.engine == "prusaslicer" and profile.engine_version == "3.0.0-beta1":
+        from .slicer_prusa3_catalogue_api import stock_process_schema
+        from .slicer_worker_client import SlicerWorkerError
+        try:
+            choices={}
+            for kind in ("printer","filament"):
+                row=SlicerProfile.objects.filter(owner=request.user,pk=_uuid(request.GET.get(kind+"_profile_id")),
+                    engine=profile.engine,engine_version=profile.engine_version,kind=kind).select_related("file_asset").first()
+                if row is None:
+                    raise ValueError("Select matching stock printer and filament profiles.")
+                choices[kind]=row
+            fields=stock_process_schema(profile,choices["printer"],choices["filament"])
+        except (SlicerWorkerError,ValueError,TypeError,KeyError,OSError):
+            return _error("Prusa 3 stock process settings could not be inspected. Choose matching stock profiles.",422)
+        return JsonResponse({"profile_id":str(profile.pk),"engine":profile.engine,
+                             "fields":fields,"scope":"global","native_profile_unchanged":True})
     try:
         resolved = resolved_native_profile(profile)
         if profile.engine == "prusaslicer":
@@ -2628,6 +2657,14 @@ def profile_plate(request, profile_id):
     ).select_related("file_asset").first()
     if not profile:
         return _error("Owned native machine profile not found.", 404)
+    if profile.engine == "prusaslicer" and profile.engine_version == "3.0.0-beta1":
+        from .slicer_prusa3_catalogue_api import stock_plate_geometry
+        from .slicer_worker_client import SlicerWorkerError
+        try:
+            geometry = stock_plate_geometry(profile)
+        except (SlicerWorkerError, ValueError, TypeError, KeyError, OSError):
+            return _error("Prusa 3 stock printer geometry is unavailable.", 422)
+        return JsonResponse({"profile_id": str(profile.pk), "plate": geometry})
     if profile.engine in NATIVE_PLATE_ENGINES:
         try:
             geometry = (inspect_creality_plate(profile) if profile.engine == "crealityprint"

@@ -88,6 +88,29 @@ def is_expanded_creality_version(version):
     return isinstance(version, str) and version in _REVIEWED_RELEASES
 
 
+# The unmodified 8.0.0.7764 binary passed the existing seven-object
+# placement/exclusion audit for K1 and K2. This is NOT expanded CFS admission.
+_PLAIN_8_ASSET = ReviewedCrealityAsset(
+    "7764", "d947e33e993612fef1957eb62c30df22ebff8a9bc48808b9c6901a203fb987a4",
+    _CRE_73_LAUNCHER, "3676f37102798ccce0e3799909691dea8961f91b7db95e41271a2fdbe1810b1d")
+
+
+def is_plain_creality_version(version):
+    return is_expanded_creality_version(version) or version == "8.0.0"
+
+
+def reviewed_plain_creality_assets(version):
+    return (_PLAIN_8_ASSET,) if version == "8.0.0" else reviewed_creality_assets(version)
+
+
+def reviewed_plain_creality_machine(version, machine):
+    if version != "8.0.0":
+        return is_expanded_creality_version(version)
+    return (isinstance(machine, dict)
+            and machine.get("printer_model") in {"Creality K1", "Creality K2"}
+            and machine.get("nozzle_diameter") in (["0.4"], [0.4]))
+
+
 def reviewed_creality_assets(version):
     return _REVIEWED_RELEASES[version][1] if is_expanded_creality_version(version) else ()
 

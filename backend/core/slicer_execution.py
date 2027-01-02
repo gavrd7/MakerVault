@@ -200,6 +200,7 @@ def verified_installation(*, diagnostic=None):
     a pinned image reference (registry digest or local image ID) and exact hashes.
     The API only reports an engine available when that exact entry is healthy.
     """
+    from .slicer_prusa3_release_policy import prusa3_runtime_admitted
     if diagnostic is not None:
         diagnostic["status"] = "configuration_invalid"
     image_ref, digest = approved_worker_image()
@@ -259,6 +260,8 @@ def verified_installation(*, diagnostic=None):
             if not (entry.get("ready") is True and isinstance(version, str)
                     and isinstance(checksum, str)):
                 continue
+            if not prusa3_runtime_admitted(engine,version,checksum):
+                continue
             candidate = {engine: {
                 "version": version, "enabled": True, "verified": True,
                 "image_digest": digest, "binary_sha256": checksum,
@@ -282,6 +285,8 @@ def verified_installation(*, diagnostic=None):
         if (not isinstance(worker_entry, dict) or worker_entry.get("ready") is not True
                 or worker_entry.get("version") != version
                 or worker_entry.get("binary_sha256") != checksum):
+            continue
+        if not prusa3_runtime_admitted(engine,version,checksum):
             continue
         candidate = {engine: {
             "version": version, "enabled": True, "verified": True,
@@ -1098,6 +1103,15 @@ def validate_scheduling(job, installed=None):
             raise SlicerExecutionError("Only unscheduled slice drafts can be queued.")
         validate_cura_job(job)
         return True
+    from .slicer_prusa3_job import is_stock_job, validate_stock_job
+    if is_stock_job(job):
+        if job.status != "draft":
+            raise SlicerExecutionError("Only unscheduled slice drafts can be queued.")
+        try:
+            validate_stock_job(job, installed)
+        except (ValueError, OSError) as exc:
+            raise SlicerExecutionError(str(exc)) from None
+        return True
     _validate_plate_execution(job)
     if job.status != "draft" or job.output_asset_id:
         raise SlicerExecutionError("Only unscheduled slice drafts can be queued.")
@@ -1300,6 +1314,16 @@ def process_queued_job(job_id):
             from .slicer_cura_jobs import execute_cura_job
             stage = "qualifying and saving the private Cura slice"
             asset = execute_cura_job(job)
+            try:
+                from .tasks import warm_gcode_preview_task
+                warm_gcode_preview_task.delay(str(asset.pk))
+            except Exception:
+                logger.warning("Preview warming could not be queued for %s", asset.pk, exc_info=True)
+            return {"status": "completed", "asset_id": str(asset.pk)}
+        from .slicer_prusa3_job import is_stock_job, execute_stock_job
+        if is_stock_job(job):
+            stage = "qualifying and saving the private Prusa 3 stock slice"
+            asset = execute_stock_job(job, installed)
             try:
                 from .tasks import warm_gcode_preview_task
                 warm_gcode_preview_task.delay(str(asset.pk))
@@ -1884,9 +1908,9 @@ def process_queued_job(job_id):
             width, depth = trusted_plate_dimensions(job.printer_profile)
             native_machine = json.loads(profiles[0])
             if native_machine.get("gcode_flavor") == "klipper":
-                from .slicer_creality_qualification import is_expanded_creality_version
+                from .slicer_creality_qualification import reviewed_plain_creality_machine
 
-                if not is_expanded_creality_version(job.engine_version):
+                if not reviewed_plain_creality_machine(job.engine_version, native_machine):
                     raise SlicerExecutionError(
                         "Placed Creality Klipper plates need a reviewed Creality Print version. "
                         "Other versions have not passed placement verification.")
@@ -2574,6 +2598,13 @@ def validate_scheduling_for_worker(job, installed):
     if job.engine == "cura":
         from .slicer_cura_jobs import validate_cura_job
         validate_cura_job(job)
+        return
+    from .slicer_prusa3_job import is_stock_job, validate_stock_job
+    if is_stock_job(job):
+        try:
+            validate_stock_job(job, installed)
+        except (ValueError, OSError) as exc:
+            raise SlicerExecutionError(str(exc)) from None
         return
     if not installed:
         raise SlicerExecutionError("Isolated slicing worker is no longer approved.")

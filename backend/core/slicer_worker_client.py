@@ -523,14 +523,14 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
             raise SlicerWorkerError("Unsupported native Elegoo combined colour/support transport.")
         payload["elegoo_colour_support_project"] = True
     if creality_native_project:
-        from .slicer_creality_qualification import EXPANDED_PALETTES, is_expanded_creality_version
+        from .slicer_creality_qualification import EXPANDED_PALETTES, is_expanded_creality_version, is_plain_creality_version
 
         plain = creality_native_project == "plain-v1"
         expanded = creality_native_project == "expanded-v1"
         if (engine != "crealityprint" or model_format != "3mf"
                 or native_modifier_project or creality_model_stls is not None
                 or creality_tool_ids is not None
-                or (plain and (not is_expanded_creality_version(version) or filament_profiles is not None))
+                or (plain and (not is_plain_creality_version(version) or filament_profiles is not None))
                 or (expanded and (not is_expanded_creality_version(version) or filament_profiles is None
                                   or len(filament_profiles) not in EXPANDED_PALETTES))
                 or (not plain and not expanded and (
@@ -561,6 +561,13 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
     else:
         payload["model"] = base64.b64encode(model_wire).decode("ascii")
         body = json.dumps(payload, separators=(",", ":")).encode()
+    return _send_slice_request(url, token, body, engine, timeout_seconds, native_timeout_seconds,
+                               orca_streamed_plate=orca_streamed_plate)
+
+
+def _send_slice_request(url, token, body, engine, timeout_seconds, native_timeout_seconds,
+                        *, orca_streamed_plate=False):
+    """Shared bounded, authenticated transport and exact G-code receipt checks."""
     session = _session()
     response = None
     try:
@@ -685,4 +692,117 @@ def run_remote_job(job_id, engine, version, model, printer_profile, filament_pro
     finally:
         if response is not None:
             response.close()
+        session.close()
+
+
+PRUSA3_STOCK_VERSION = "3.0.0-beta1"
+
+
+def run_remote_prusa3_stock_job(job_id, model, stock, *, timeout_seconds=900, native_timeout_seconds=300):
+    """Send typed stock selection through the same result-verifying worker transport."""
+    if (type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 900
+            or type(native_timeout_seconds) is not int or not 1 <= native_timeout_seconds <= 10800):
+        raise SlicerWorkerError("Invalid slicing timeout.")
+    try:
+        canonical_id = str(uuid.UUID(str(job_id)))
+        if (not isinstance(stock, dict) or set(stock) != {
+                "version", "printer", "process", "tool", "material", "controls"}
+                or stock["version"] != PRUSA3_STOCK_VERSION
+                or not isinstance(stock["controls"], dict)
+                or set(stock["controls"]) - {"layer_height", "perimeters", "fill_density"}):
+            raise ValueError
+        for name in ("printer", "process", "tool", "material"):
+            _stock_name(stock[name])
+        for key, value in stock["controls"].items():
+            if value is None:
+                continue
+            low, high = {"layer_height": (0.05, 1.0), "perimeters": (1, 15), "fill_density": (0, 100)}[key]
+            if (type(value) not in ((int,) if key == "perimeters" else (int, float))
+                    or not low <= value <= high):
+                raise ValueError
+    except (TypeError, ValueError):
+        raise SlicerWorkerError("Invalid Prusa 3 stock request.") from None
+    _validate_input(model, input_model_budget())
+    payload = {"job_id": canonical_id, "engine": "prusaslicer", "engine_version": PRUSA3_STOCK_VERSION,
+               "model_format": "stl", "prusa3_stock": stock, "slice_timeout_seconds": native_timeout_seconds}
+    if len(model) >= _STREAM_MODEL_THRESHOLD:
+        body = _StreamedModelRequest(payload, model)
+    else:
+        payload["model"] = base64.b64encode(model).decode("ascii")
+        body = json.dumps(payload, separators=(",", ":")).encode()
+    url, token = worker_settings()
+    return _send_slice_request(url, token, body, "prusaslicer", timeout_seconds, native_timeout_seconds)
+
+
+def _stock_name(value):
+    if (not isinstance(value, str) or not 1 <= len(value) <= 299 or value.startswith("-")
+            or "," in value or any(ord(ch) < 32 or ord(ch) == 127 for ch in value)):
+        raise SlicerWorkerError("Invalid Prusa 3 stock profile name.")
+    return value
+
+
+def _stock_names(values):
+    if not isinstance(values, list) or len(values) > 10000:
+        raise SlicerWorkerError("Invalid Prusa 3 stock catalogue.")
+    return [_stock_name(value) for value in values]
+
+
+def read_prusa3_stock_profiles(printer=None, stock=None):
+    """Read a bounded catalogue from the active exact worker; no external requests."""
+    payload = {"engine": "prusaslicer", "engine_version": PRUSA3_STOCK_VERSION}
+    if printer is not None:
+        payload["printer"] = _stock_name(printer)
+    if stock is not None:
+        if printer is None or not isinstance(stock,dict) or set(stock)!={"process","tool","material"}:
+            raise SlicerWorkerError("Invalid Prusa 3 stock process query.")
+        payload["stock"] = {key:_stock_name(value) for key,value in stock.items()}
+    url, token = worker_settings()
+    maximum = 8 * 1024 * 1024
+    session = _session()
+    try:
+        with session.post(url + "/v1/prusa3/profiles", json=payload,
+                          headers={"Authorization": "Bearer " + token}, stream=True,
+                          timeout=(3, 70), allow_redirects=False) as response:
+            if response.status_code != 200:
+                raise SlicerWorkerError("Prusa 3 stock profiles are unavailable.")
+            buffer = bytearray()
+            for chunk in response.iter_content(chunk_size=65536):
+                buffer.extend(chunk)
+                if len(buffer) > maximum:
+                    raise SlicerWorkerError("Prusa 3 profile catalogue exceeds limits.")
+        data = json.loads(buffer)
+        expected = {"version", "printers"} | ({"printer", "processes", "bed_size_mm"} if printer is not None else set())
+        if stock is not None:
+            expected.add("process_values")
+        if not isinstance(data, dict) or set(data) != expected or data["version"] != PRUSA3_STOCK_VERSION:
+            raise SlicerWorkerError("Invalid Prusa 3 catalogue identity.")
+        _stock_names(data["printers"])
+        if printer is not None:
+            if data["printer"] != printer or printer not in data["printers"]:
+                raise SlicerWorkerError("Invalid Prusa 3 printer identity.")
+            size = data["bed_size_mm"]
+            if (not isinstance(size, list) or len(size) != 3
+                    or not all(type(v) in (int, float) and 0 < v <= 1000 and math.isfinite(v) for v in size)):
+                raise SlicerWorkerError("Invalid Prusa 3 stock bed geometry.")
+            rows = data["processes"]
+            if not isinstance(rows, list) or len(rows) > 10000:
+                raise SlicerWorkerError("Invalid Prusa 3 process catalogue.")
+            for row in rows:
+                if not isinstance(row, dict) or set(row) != {"name", "tools", "materials"}:
+                    raise SlicerWorkerError("Invalid Prusa 3 process record.")
+                _stock_name(row["name"])
+                _stock_names(row["tools"])
+                _stock_names(row["materials"])
+        if stock is not None:
+            values = data["process_values"]
+            limits = {"layer_height":(.05,1),"wall_loops":(1,12),"sparse_infill_density":(0,100)}
+            if (not isinstance(values,dict) or set(values)!=set(limits)
+                    or any(type(v) not in ((int,) if key=="wall_loops" else (int,float))
+                           or not limits[key][0]<=v<=limits[key][1] or not math.isfinite(v)
+                           for key,v in values.items())):
+                raise SlicerWorkerError("Invalid Prusa 3 stock process metadata.")
+        return data
+    except (requests.RequestException, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise SlicerWorkerError("Prusa 3 profile catalogue request failed.") from exc
+    finally:
         session.close()

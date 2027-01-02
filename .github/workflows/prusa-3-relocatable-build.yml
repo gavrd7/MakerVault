@@ -1,0 +1,197 @@
+name: Prusa 3.0 exact-source relocatable build candidate (not admitted)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/prusa-3-relocatable-build.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: prusa3-relocatable-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  candidate-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install official build tools
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends flatpak flatpak-builder dbus-x11 elfutils
+      - name: Verify exact upstream source and publisher build recipe
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch version_3.0.0-beta1 https://github.com/prusa3d/PrusaSlicer.git "$RUNNER_TEMP/prusa-source"
+          test "$(git -C "$RUNNER_TEMP/prusa-source" rev-parse HEAD)" = e45e1e9d08781ef3aac1bfaed6af4be1e14b23fb
+          git init "$RUNNER_TEMP/prusa-recipe"
+          git -C "$RUNNER_TEMP/prusa-recipe" remote add origin https://github.com/flathub/com.prusa3d.PrusaSlicer.git
+          git -C "$RUNNER_TEMP/prusa-recipe" fetch --depth 1 origin 5bc156ff320708c09ec622edd8c48527050b9aa6
+          git -C "$RUNNER_TEMP/prusa-recipe" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/prusa-recipe" rev-parse HEAD)" = 5bc156ff320708c09ec622edd8c48527050b9aa6
+          cd "$RUNNER_TEMP/prusa-recipe"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("com.prusa3d.PrusaSlicer.yml")
+          source=p.read_text()
+          assert source.count("tag: version_3.0.0-beta1")==2
+          assert source.count("-DSLIC3R_FHS=ON")==1
+          source=source.replace("tag: version_3.0.0-beta1","commit: e45e1e9d08781ef3aac1bfaed6af4be1e14b23fb")
+          source=source.replace("-DSLIC3R_FHS=ON","-DSLIC3R_FHS=OFF")
+          # This is a relocatable headless tarball, not a desktop Flatpak export.
+          # Desktop AppStream catalogue composition failed after successful compilation.
+          # Keep the actual publisher build/test steps and all native qualification.
+          assert source.count("separate-locales: false")==1
+          assert "appstream-compose:" not in source
+          source=source.replace("separate-locales: false","separate-locales: false\nappstream-compose: false")
+          # Bound compiler and test concurrency explicitly in the publisher recipe.
+          assert source.count("/app/cmake/bin/cmake --build .")==3
+          assert source.count("ctest --verbose -j")==1
+          source=source.replace("/app/cmake/bin/cmake --build .","/app/cmake/bin/cmake --build . --parallel 4")
+          source=source.replace("ctest --verbose -j","ctest --verbose -j4 --output-junit /app/makervault-upstream-ctest.xml")
+          source=source.replace("/app/share/PrusaSlicer/localization","/app/resources/localization")
+          # Candidate is headless, offline; no crash-reporting endpoint.
+          source="\n".join(line for line in source.splitlines() if "-DSLIC3R_SENTRY_DSN=" not in line)+"\n"
+          p.write_text(source)
+          PY
+          git diff --check
+          git diff > "$RUNNER_TEMP/prusa-recipe.patch"
+      - name: Install signed build SDK and exact qualified runtime
+        run: |
+          set -euo pipefail
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive -y flathub org.gnome.Sdk/x86_64/51 org.gnome.Platform/x86_64/51
+          flatpak update --user --noninteractive -y --commit=18d6cb3c63a9e3578f1ae8607f67c8889bce00df7d7b57b60b282a9947a3bc1a org.gnome.Platform/x86_64/51
+          flatpak update --user --noninteractive -y --commit=a85a0c893626c65b93e03268a8e869fc179315687d179f8d6807660f1cadc23f org.gnome.Sdk/x86_64/51
+          test "$(flatpak info --user --show-commit org.gnome.Sdk/x86_64/51)" = a85a0c893626c65b93e03268a8e869fc179315687d179f8d6807660f1cadc23f
+          test "$(flatpak info --user --show-commit org.gnome.Platform/x86_64/51)" = 18d6cb3c63a9e3578f1ae8607f67c8889bce00df7d7b57b60b282a9947a3bc1a
+          flatpak info --user org.gnome.Platform/x86_64/51 > "$RUNNER_TEMP/prusa-build-provenance.txt"
+          flatpak info --user org.gnome.Sdk/x86_64/51 >> "$RUNNER_TEMP/prusa-build-provenance.txt"
+          flatpak info --user --show-commit org.gnome.Sdk/x86_64/51 > "$RUNNER_TEMP/prusa-sdk-commit"
+          printf '%s\n' 'Source e45e1e9d08781ef3aac1bfaed6af4be1e14b23fb' 'Recipe 5bc156ff320708c09ec622edd8c48527050b9aa6 (modified FHS OFF, pinned source, no sentry DSN, headless no AppStream compose)' >> "$RUNNER_TEMP/prusa-build-provenance.txt"
+      - name: Build candidate from pinned publisher recipe
+        timeout-minutes: 280
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/prusa-recipe"
+          log="$RUNNER_TEMP/prusa-build-full.log"
+          touch "$log"
+          # Keep the Actions job log bounded; retain the relevant failure tail even
+          # when the connector cannot read very large compiler logs.
+          (
+            while sleep 180; do
+              date -u
+              df -h "$RUNNER_TEMP"
+              tail -n 10 "$log" || true
+            done
+          ) &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true' EXIT
+          status=0
+          flatpak-builder --user --force-clean --disable-rofiles-fuse --jobs=4 "$RUNNER_TEMP/prusa-built" com.prusa3d.PrusaSlicer.yml >"$log" 2>&1 || status=$?
+          tail -n 140 "$log"
+          echo "flatpak-builder exit status: $status"
+          test "$status" -eq 0
+          # A machine-readable test receipt avoids relying on the formatting of
+          # nested Flatpak builder stdout. Every upstream suite must have run.
+          cp "$RUNNER_TEMP/prusa-built/files/makervault-upstream-ctest.xml" "$RUNNER_TEMP/prusa-upstream-ctest.xml"
+          python3 - <<'PY' | tee -a "$RUNNER_TEMP/prusa-build-provenance.txt"
+          import os
+          from pathlib import Path
+          from xml.etree import ElementTree as ET
+          root=ET.parse(Path(os.environ["RUNNER_TEMP"])/"prusa-upstream-ctest.xml").getroot()
+          assert root.tag == "testsuite"
+          assert int(root.attrib["tests"]) == 18
+          assert int(root.attrib["failures"]) == 0
+          assert int(root.attrib.get("errors","0")) == 0
+          assert int(root.attrib.get("disabled","0")) == 0
+          assert int(root.attrib.get("skipped","0")) == 0
+          cases=list(root.iter("testcase"))
+          assert len(cases) == 18 and len({case.attrib["name"] for case in cases}) == 18
+          assert all(not list(case.iter("failure")) and not list(case.iter("error")) and not list(case.iter("skipped")) for case in cases)
+          print("Upstream CTest: 18/18 suites passed, 0 unexpected failures")
+          PY
+          rm "$RUNNER_TEMP/prusa-built/files/makervault-upstream-ctest.xml"
+      - name: Retain bounded source-build diagnostics
+        if: always()
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/prusa-build-full.log"
+          if test -f "$log"; then
+            {
+              echo "=== Last matched build errors ==="
+              grep -Ei 'fatal error|error:|FAILED|CMake Error|no space left|killed|failed to build|test.*failed' "$log" | tail -n 100 || true
+              echo "=== CTest summary ==="
+              grep -Ei "tests passed|tests failed|Test #[0-9]+:|flatpak-builder exit status" "$log" | tail -n 40 || true
+              echo "=== Last 220 build lines ==="
+              tail -n 220 "$log"
+              echo "=== Disk and memory ==="
+              df -h "$RUNNER_TEMP"
+              free -h
+            } > "$RUNNER_TEMP/prusa-build-diagnostics.txt"
+          fi
+      - name: Stage exact source build and signed runtime for isolated worker
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/relocatable" "$RUNNER_TEMP/relocatable-work"
+          cp -a "$RUNNER_TEMP/prusa-built/files" "$RUNNER_TEMP/relocatable/app"
+          cp -a "$(flatpak info --user --show-location org.gnome.Platform/x86_64/51)/files" "$RUNNER_TEMP/relocatable/runtime"
+          test -d "$RUNNER_TEMP/relocatable/app/resources/presets"
+          test -x "$RUNNER_TEMP/relocatable/app/bin/slic3r-app-launcher"
+          # Direct dynamic loader is placed alongside the binary, ensuring
+          # boost program_location's ../resources lookup remains relocatable.
+          loader="$(find "$RUNNER_TEMP/relocatable/runtime" -type f -name ld-linux-x86-64.so.2 | sort | head -n1)"
+          test -n "$loader"
+          install -m0755 "$loader" "$RUNNER_TEMP/relocatable/app/bin/ld-linux-x86-64.so.2"
+          chmod -R a+rX "$RUNNER_TEMP/relocatable"
+          sudo chown 10001:10001 "$RUNNER_TEMP/relocatable-work"
+          sha256sum "$RUNNER_TEMP/relocatable/app/bin/slic3r-app-launcher" "$RUNNER_TEMP/relocatable/app/bin/ld-linux-x86-64.so.2" >> "$RUNNER_TEMP/prusa-build-provenance.txt"
+      - name: Prepare review-only candidate archive before worker qualification (no release or admission)
+        run: |
+          tar -C "$RUNNER_TEMP/relocatable" -czf "$RUNNER_TEMP/prusa3-relocatable-candidate.tar.gz" app runtime
+          sha256sum "$RUNNER_TEMP/prusa3-relocatable-candidate.tar.gz" >> "$RUNNER_TEMP/prusa-build-provenance.txt"
+          python3 - <<'PY'
+          from pathlib import Path
+          import json,os
+          from dataclasses import asdict
+          from slicer_worker.prusa3_candidate_identity import CandidateReceipt,sha256_file,VERSION,SOURCE,RECIPE,RUNTIME
+          root=Path(os.environ["RUNNER_TEMP"])
+          archive,size=sha256_file(root/"prusa3-relocatable-candidate.tar.gz")
+          receipt=CandidateReceipt.parse(dict(version=VERSION,source_commit=SOURCE,recipe_commit=RECIPE,
+              runtime_commit=RUNTIME,sdk_commit=(root/"prusa-sdk-commit").read_text().strip(),
+              recipe_patch_sha256=sha256_file(root/"prusa-recipe.patch")[0],
+              binary_sha256=sha256_file(root/"relocatable/app/bin/slic3r-app-launcher")[0],
+              loader_sha256=sha256_file(root/"relocatable/app/bin/ld-linux-x86-64.so.2")[0],
+              archive_sha256=archive,archive_size=size))
+          receipt.verify_extracted_runtime(root/"relocatable")
+          (root/"prusa3-candidate-receipt.json").write_text(json.dumps(asdict(receipt),indent=2)+"\n")
+          PY
+      - name: Exercise real relocated source build in existing restricted worker with no /app mount
+        run: |
+          set -euo pipefail
+          docker build --file slicer_worker/Dockerfile.generic --tag prusa3-relocatable-ci .
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 4g \
+            --user 10001:10001 --env PYTHONPATH=/opt/makervault-slicer \
+            --env PRUSA3_RELOCATABLE_BUILD=1 --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$RUNNER_TEMP/relocatable:/candidate:ro" \
+            --volume "$RUNNER_TEMP/relocatable-work:/work:rw" \
+            --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
+            --entrypoint python3 prusa3-relocatable-ci /tmp/scripts/prusa_3_beta_candidate.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prusa3-unsigned-relocatable-source-review
+          path: |
+            ${{ runner.temp }}/prusa-build-diagnostics.txt
+            ${{ runner.temp }}/prusa-upstream-ctest.xml
+            ${{ runner.temp }}/prusa-recipe.patch
+            ${{ runner.temp }}/prusa-build-provenance.txt
+            ${{ runner.temp }}/prusa3-relocatable-candidate.tar.gz
+            ${{ runner.temp }}/prusa3-candidate-receipt.json
+            ${{ runner.temp }}/relocatable-work/*.json
+            ${{ runner.temp }}/relocatable-work/*.gcode
+          if-no-files-found: ignore
+          retention-days: 7
