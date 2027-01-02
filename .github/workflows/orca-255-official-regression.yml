@@ -1,0 +1,63 @@
+name: OrcaSlicer 2.5.5 official native regression
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/probe_orca_255_official.py'
+      - '.github/workflows/orca-255-official-regression.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orca-255-official-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact official AppImage
+        run: |
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' \
+            --output /tmp/orca255.AppImage \
+            https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.5/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.5.AppImage
+          echo '9b54233d2d9bea7f670a5a80db4b4c27c8368e9f07950832caf476ea811586d6  /tmp/orca255.AppImage' | sha256sum --check
+          chmod 555 /tmp/orca255.AppImage
+      - name: Prepare pinned stock profile and original geometry fixtures
+        run: |
+          python3 -m venv /tmp/orca255-fixtures-venv
+          /tmp/orca255-fixtures-venv/bin/python -m pip install --disable-pip-version-check 'defusedxml==0.7.1'
+          /tmp/orca255-fixtures-venv/bin/python scripts/probe_orca_255_official.py prepare /tmp/mv-orca255-fixtures
+      - name: Build Ubuntu native worker runtime
+        run: |
+          python3 -m slicer_worker.stage_engines --engine orcaslicer 2.5.5 \
+            /tmp/orca255.AppImage \
+            9b54233d2d9bea7f670a5a80db4b4c27c8368e9f07950832caf476ea811586d6 \
+            --destination slicer-engine-assets
+          docker build -f slicer_worker/Dockerfile.bundle -t mv-orca255-acceptance:ci .
+      - name: Slice stock K1 and K2 with two-tool prime tower offline
+        run: |
+          docker run --rm --network none --read-only --user 10001:10001 \
+            --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 128 \
+            --memory 3g --cpus 2 \
+            --tmpfs /tmp:rw,exec,nosuid,nodev,size=2g,mode=1777 \
+            --mount type=bind,src=/tmp/mv-orca255-fixtures,dst=/fixtures,readonly \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/acceptance,readonly" \
+            --env PYTHONPATH=/acceptance --env PYTHONDONTWRITEBYTECODE=1 \
+            --entrypoint python3 mv-orca255-acceptance:ci \
+            /acceptance/scripts/probe_orca_255_official.py run /fixtures /opt/engines/orcaslicer.AppImage
+      - name: Test admission and rollback contracts
+        run: |
+          python3 -m unittest slicer_worker.tests.test_engine_installer_service \
+            slicer_worker.tests.test_engine_store_lifecycle \
+            slicer_worker.tests.test_native_release_version_parity -v
+      - name: Record scope
+        run: |
+          echo 'Official 2.5.5, stock K1/K2 (30 mm cut retraction), and distinct-colour K2 two-tool/prime-tower changeover.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Offline native acceptance only, not physical printer or CFS qualification.' >> "$GITHUB_STEP_SUMMARY"
