@@ -32,12 +32,15 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends flatpak dbus-x11
-      - name: Install the official Flathub stable PrusaSlicer distribution
+      - name: Install the exact reviewed official PrusaSlicer 2.9.7 distribution
         run: |
           set -euo pipefail
           flatpak remote-add --user --if-not-exists flathub \
             https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user --noninteractive --assumeyes flathub \
+            com.prusa3d.PrusaSlicer
+          flatpak update --user --noninteractive --assumeyes \
+            --commit=22caa5995fef8170cbed1d404f993996e5552e47159391666a7b096a85d8f641 \
             com.prusa3d.PrusaSlicer
       - name: Record publisher app version and immutable source commit
         run: |
@@ -51,8 +54,9 @@ jobs:
           from slicer_worker.prusa_flatpak_identity import parse_official_prusa_info
           metadata = parse_official_prusa_info(
               Path(os.environ["PRUSA_FLATPAK_INFO"]).read_text(encoding="utf-8"))
-          if metadata.version != "2.9.7":
-              raise SystemExit("Official stable Flatpak is no longer the 2.9.7 acceptance target")
+          if (metadata.version != "2.9.7" or metadata.ostree_commit !=
+                  "22caa5995fef8170cbed1d404f993996e5552e47159391666a7b096a85d8f641"):
+              raise SystemExit("Official signed 2.9.7 acceptance target unavailable")
           print("Qualified upstream Prusa version:", metadata.version)
           print("Official Flathub OSTree commit:", metadata.ostree_commit)
           PY
@@ -62,15 +66,20 @@ jobs:
           python3 - <<'PY'
           from tempfile import TemporaryDirectory
           from pathlib import Path
-          from slicer_worker.prusa_flatpak_distribution import discover_official_prusa
+          from slicer_worker.prusa_flatpak_distribution import discover_official_prusa, run_flatpak, parse_official_prusa_release
           with TemporaryDirectory(prefix="prusa-official-catalogue-") as temporary:
               item = discover_official_prusa(Path(temporary))
-              if (item["engine"] != "prusaslicer" or item["version"] != "2.9.7"
+              if (item["engine"] != "prusaslicer"
                       or item["source"] != "official-flathub"
                       or len(item["bundle_sha256"]) != 64):
                   raise SystemExit("Flathub did not supply the approved native Prusa release")
               print("PASS: official signed Prusa catalogue resolved dynamic release",
                     item["version"],"commit",item["bundle_sha256"])
+              old_commit = "22caa5995fef8170cbed1d404f993996e5552e47159391666a7b096a85d8f641"
+              historical = parse_official_prusa_release(run_flatpak(Path(temporary),
+                  ["remote-info", "--commit=" + old_commit, "flathub", "com.prusa3d.PrusaSlicer"]),
+                  historical=True)
+              assert historical["version"] == "2.9.7" and historical["bundle_sha256"] == old_commit, historical
           PY
       - name: Locate publisher's native Prusa vendor profiles inside official Flatpak
         run: |
@@ -301,7 +310,7 @@ jobs:
               raise
           assert released["engine"] == "prusaslicer", released
           assert released["source"] == "official-flathub", released
-          assert released["version"] == "2.9.7", released
+          assert released["version"], released
           assert len(released["bundle_sha256"]) == 64, released
           print("PASS: real installer UID securely discovered official Prusa commit")
           '

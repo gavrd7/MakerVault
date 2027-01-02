@@ -40,6 +40,9 @@ def native_filament_manufacturers(engine, version):
         "snapmakerorca": SNAPMAKER,
         "elegooslicer": ELEGOO,
     }[engine])
+    if engine == "crealityprint" and version == "8.0.0":
+        from .slicer_creality_installed_profiles import installed_vendors
+        vendors.intersection_update(installed_vendors())
     if engine in {"elegooslicer", "snapmakerorca"}:
         from .slicer_elegoo_official_profiles import _entries as elegoo_entries
         from .slicer_snapmaker_official_profiles import _entries as snapmaker_entries

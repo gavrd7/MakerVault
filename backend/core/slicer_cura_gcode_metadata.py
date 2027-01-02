@@ -6,6 +6,9 @@ _GENERATOR = re.compile(r"^;\s*(?:Generated with Cura_SteamEngine [\w.+-]+|GENER
 _TIME = re.compile(r"^;\s*(?:TIME|PRINT\.TIME):\s*(\d{1,10})$", re.I)
 _METRES = r"[0-9]{1,7}(?:\.[0-9]{1,10})?m"
 _LENGTH = re.compile(rf"^;\s*Filament used:\s*({_METRES}(?:[ \t]*,[ \t]*{_METRES}){{0,15}})$", re.I)
+# CuraEngine gcodeExport.cpp writes a per-extruder list for Marlin Volumetric.
+_MM3 = r"[0-9]{1,10}(?:\.[0-9]{1,10})?(?:[eE][+-]?[0-9]{1,2})?mm3"
+_VOLUMES = re.compile(rf"^;\s*Filament used:\s*({_MM3}(?:[ \t]*,[ \t]*{_MM3}){{0,15}})$", re.I)
 _VOLUME = re.compile(r"^;\s*EXTRUDER_TRAIN\.(\d{1,2})\.MATERIAL\.VOLUME_USED:\s*(\d{1,10})$", re.I)
 _THUMBNAIL = re.compile(r"^;\s*thumbnail (begin \d{1,5}x\d{1,5} \d{1,8}|end)$", re.I)
 _MAX_HEADER = 1024 * 1024
@@ -21,6 +24,7 @@ class CuraGcodeHeader:
         self.lengths = None
         self.volumes = {}
         self.ambiguous_volumes = False
+        self.volumetric_list = False
         self._bytes = self._lines = 0
         self._thumbnail = False
 
@@ -52,11 +56,20 @@ class CuraGcodeHeader:
                 self.time = seconds
         if self.lengths is None and (match := _LENGTH.fullmatch(line)):
             lengths = [float(part.strip()[:-1]) * 1000 for part in match.group(1).split(",")]
-            if sum(lengths) <= 100_000_000:
+            if self.volumetric_list:
+                self.ambiguous_volumes = True
+            elif sum(lengths) <= 100_000_000:
                 self.lengths = lengths
+        if match := _VOLUMES.fullmatch(line):
+            values = [float(part.strip()[:-3]) for part in match.group(1).split(",")]
+            if self.volumes or self.lengths is not None or max(values) > 1_000_000_000:
+                self.ambiguous_volumes = True
+            else:
+                self.volumes = dict(enumerate(values))
+            self.volumetric_list = True
         if match := _VOLUME.fullmatch(line):
             tool, volume = map(int, match.groups())
-            if tool >= 16 or tool in self.volumes or volume > 1_000_000_000:
+            if self.volumetric_list or tool >= 16 or tool in self.volumes or volume > 1_000_000_000:
                 self.ambiguous_volumes = True
             else:
                 self.volumes[tool] = volume
@@ -68,7 +81,7 @@ class CuraGcodeHeader:
         if self.time is not None:
             result["estimated_time_seconds"] = self.time
         lengths = ({tool: value for tool, value in enumerate(self.lengths) if value > 0}
-                   if self.lengths is not None else None)
+                   if self.lengths is not None and not self.volumetric_list else None)
         if lengths is not None:
             result["filament_mm"] = round(sum(lengths.values()), 2)
         volumes = self.volumes if self.volumes and not self.ambiguous_volumes else None

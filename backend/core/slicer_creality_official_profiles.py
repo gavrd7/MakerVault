@@ -40,7 +40,7 @@ MAX_PRESET = 1024 * 1024
 
 
 @lru_cache(maxsize=128)
-def _manifest(vendor="Creality", version=ENGINE_VERSION):
+def _remote_manifest(vendor="Creality", version=ENGINE_VERSION):
     if vendor not in VENDORS:
         raise OfficialProfileError("Unsupported pinned Creality Print manufacturer catalogue.")
     index, _raw = _get_json(_base(version) + "/" + vendor + ".json", MAX_INDEX)
@@ -52,9 +52,19 @@ def _manifest(vendor="Creality", version=ENGINE_VERSION):
     return index
 
 
+def _manifest(vendor="Creality", version=ENGINE_VERSION):
+    if version == "8.0.0":
+        from .slicer_creality_installed_profiles import installed_manifest
+        return installed_manifest(vendor)
+    return _remote_manifest(vendor, version)
+
+
 def available_creality_vendors(version=ENGINE_VERSION):
     """Pinned native Creality Print profile sources; not printer compatibility claims."""
     _release(version)
+    if version == "8.0.0":
+        from .slicer_creality_installed_profiles import installed_vendors
+        return [{"id": vendor, "label": vendor} for vendor in installed_vendors() if vendor in VENDORS]
     return [{"id": vendor, "label": vendor} for vendor in VENDORS]
 
 
@@ -104,7 +114,11 @@ def search_creality_profiles(query, kind, vendor="Creality", printer_model=None,
 def fetch_creality_profile(kind, name, subpath, vendor="Creality", version=ENGINE_VERSION):
     if vendor not in VENDORS or (name, subpath) not in _entries(kind, vendor, version):
         raise OfficialProfileError("Native preset is not in the pinned engine catalogue.")
-    obj, raw = _get_json(_base(version) + "/" + vendor + "/" + subpath, MAX_PRESET)
+    if version == "8.0.0":
+        from .slicer_creality_installed_profiles import installed_preset
+        obj, raw = installed_preset(kind, name, subpath, vendor)
+    else:
+        obj, raw = _get_json(_base(version) + "/" + vendor + "/" + subpath, MAX_PRESET)
     expected = "machine" if kind == "printer" else kind
     if obj.get("type") != expected:
         raise OfficialProfileError("Creality preset type does not match.")

@@ -16,13 +16,15 @@ from .slicer_engine_installer_client import installer_request, EngineInstallerUn
 from .slicer_engines import get_engine
 from .slicer_official_release_resolver import resolve_official_release
 from .slicer_official_profiles import OfficialProfileError
+from .slicer_prusa3_release_policy import (approved_prusa3_release, approved_url as prusa3_approved_url,
+                                          is_prusa3_version, VERSION as PRUSA3_VERSION, approved_archive_identity)
 
 
 def _catalogue_available(engine, version):
     # Polling the modal must not repeatedly resolve failed upstream tags.
     if len(engine) > 48 or len(version) > 80:
         return False
-    key = f"slicer-profile-admission-v1:{engine}:{version}"
+    key = f"slicer-profile-admission-v2:{engine}:{version}"
     result = cache.get(key)
     if isinstance(result, bool):
         return result
@@ -70,6 +72,8 @@ def _approved_anycubic_release(row):
 def _release_has_profile_source(row):
     if row.get("engine") == _ANYCUBIC:
         return _approved_anycubic_release(row)
+    if is_prusa3_version(row.get("engine"),row.get("version")):
+        return approved_prusa3_release(row)
     return _catalogue_available(row["engine"], row["version"])
 
 
@@ -120,11 +124,11 @@ def _sync_operations(rows):
                 completed_at=now if status not in ACTIVE else None, updated_at=now)
 
 
-def _engine_release_catalogue(enabled):
+def _engine_release_catalogue(enabled, *, refresh=False):
     releases, catalogue_status, github_retry_at = [], "not_checked", None
     if enabled:
         try:
-            catalogue = installer_request("GET", "/catalog")
+            catalogue = installer_request("GET", "/catalog?refresh=1" if refresh else "/catalog")
             releases = catalogue.get("releases", [])
             reset = catalogue.get("github_retry_at")
             if type(reset) is int and 0 < reset < 4102444800:
@@ -177,7 +181,7 @@ def engine_operations(request):
     if request.method == "GET":
         view = request.GET.get("view")
         if view == "releases":
-            return JsonResponse(_engine_release_catalogue(enabled))
+            return JsonResponse(_engine_release_catalogue(enabled, refresh=request.GET.get("refresh") == "1"))
         connected, rollback_available = False, False
         installed = {}
         github_token_configured = False
@@ -289,7 +293,23 @@ def engine_operations(request):
         return JsonResponse({"error": "Unsupported slicing engine."}, status=400)
     if not enabled:
         return JsonResponse({"error": "Engine installer is not configured."}, status=503)
-    if not cura_preview and action in {"install", "update"}:
+    if is_prusa3_version(engine,version) and action in {"install","update","activate"}:
+        if version != PRUSA3_VERSION or prusa3_approved_url() is None:
+            return JsonResponse({"error":"This Prusa 3 pre-release is not yet approved for installation."},status=409)
+        if action in {"install","update"}:
+            identity = approved_archive_identity()
+            if identity is None or digest != identity[0]:
+                return JsonResponse({"error":"Invalid reviewed Prusa 3 release selection."},status=400)
+            try:
+                catalogue=installer_request("GET","/catalog")
+                candidates=catalogue.get("releases") if isinstance(catalogue,dict) else None
+            except EngineInstallerUnavailable:
+                candidates=None
+            if not isinstance(candidates,list):
+                return JsonResponse({"error":"The installer release catalogue is unavailable."},status=503)
+            if not any(approved_prusa3_release(row) for row in candidates):
+                return JsonResponse({"error":"The exact reviewed Prusa 3 package is no longer available. Refresh the catalogue."},status=409)
+    elif not cura_preview and action in {"install", "update"}:
         if engine == _ANYCUBIC:
             if not _anycubic_release_identity(version, digest):
                 return JsonResponse({"error": "Invalid Anycubic release selection."}, status=400)

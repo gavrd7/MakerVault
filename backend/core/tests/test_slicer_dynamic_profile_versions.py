@@ -18,7 +18,7 @@ class DynamicUpstreamProfileVersionTests(SimpleTestCase):
     def test_release_source_uses_immutable_commit_not_other_version(self):
         sha = "b" * 40
         cases = [
-            ("snapmakerorca", "2.4.2", "Snapmaker/OrcaSlicer", "Snapmaker"),
+            ("snapmakerorca", "2.4.4", "Snapmaker/OrcaSlicer", "Snapmaker"),
             ("elegooslicer", "1.5.3.6", "elegooofficial/ElegooSlicer", "Elegoo"),
         ]
         for engine, version, repository, vendor in cases:
@@ -48,6 +48,42 @@ class DynamicUpstreamProfileVersionTests(SimpleTestCase):
                 self.assertTrue(any("/" + sha + "/resources/profiles/" in url
                                     for url in visited))
 
+    def test_explicit_prereleases_keep_exact_tag_and_commit(self):
+        # Creality uses a numeric tag marked prerelease; other providers can
+        # include an explicit beta/rc suffix. Neither changes the default.
+        for engine, version in (("crealityprint", "7.3.4"), ("elegooslicer", "1.5.3.6-beta1")):
+            with self.subTest(engine=engine):
+                releases._discover_release.cache_clear()
+                tag = "v" + version
+                sha = "a" * 40
+                with patch.object(releases, "_get_json", side_effect=[
+                    ({"tag_name": tag, "draft": False, "prerelease": True}, b""),
+                    ({"object": {"type": "commit", "sha": sha}}, b""),
+                    ({key: [{"name": "Example", "sub_path": "example.json"}]
+                      for key in ("machine_list", "process_list", "filament_list")}, b""),
+                ]) as get:
+                    resolved = releases.resolve_official_release(engine, version)
+                self.assertEqual(resolved.ref, sha)
+                self.assertTrue(get.call_args_list[0].args[0].endswith("/" + tag))
+                self.assertTrue(get.call_args_list[1].args[0].endswith("/" + tag))
+                self.assertNotEqual(releases.default_catalogue_version(engine), version)
+
+    def test_beta_requires_exact_published_identity(self):
+        for changes in ({"tag_name": "v1.5.3.6"}, {"prerelease": False}, {"draft": True}):
+            with self.subTest(changes=changes):
+                releases._discover_release.cache_clear()
+                release = {"tag_name": "v1.5.3.6-beta1", "draft": False, "prerelease": True}
+                release.update(changes)
+                with patch.object(releases, "_get_json", return_value=(release, b"")) as get:
+                    with self.assertRaises(OfficialProfileError):
+                        releases.resolve_official_release("elegooslicer", "1.5.3.6-beta1")
+                    self.assertEqual(get.call_count, 1)
+        for version in ("1.5.3.6-beta1/../latest", "1.5.3.6-nightly", "1.5.3.6-beta1?x=1"):
+            with patch.object(releases, "_get_json") as get:
+                with self.assertRaises(OfficialProfileError):
+                    releases.resolve_official_release("elegooslicer", version)
+                get.assert_not_called()
+
     def test_reviewed_elegoo_release_does_not_require_live_github(self):
         with patch.object(releases, "_get_json", side_effect=OfficialProfileError("Rate limited")) as get:
             resolved = releases.resolve_official_release("elegooslicer", "1.5.3.4")
@@ -72,7 +108,7 @@ class DynamicUpstreamProfileVersionTests(SimpleTestCase):
     def test_snapmaker_and_elegoo_manifest_uses_selected_release(self):
         sha = "c" * 40
         for provider, engine, vendor, version in (
-            (snap, "snapmakerorca", "Snapmaker", "2.4.2"),
+            (snap, "snapmakerorca", "Snapmaker", "2.4.4"),
             (elegoo, "elegooslicer", "Elegoo", "1.5.3.4"),
         ):
             with self.subTest(engine=engine):

@@ -133,9 +133,9 @@ def _check_native_json(path):
                         encoding="utf-8")
 
 
-def _require_reviewed_expanded_runtime(binary, version):
+def _require_reviewed_expanded_runtime(binary, version, *, plain=False):
     """Tie the expanded contract to a reviewed launcher/native ELF pair."""
-    from backend.core.slicer_creality_qualification import reviewed_creality_assets
+    from backend.core.slicer_creality_qualification import reviewed_creality_assets, reviewed_plain_creality_assets
     from .engine_registry import _hash_binary
 
     def digest(path):
@@ -151,7 +151,7 @@ def _require_reviewed_expanded_runtime(binary, version):
             raise ValueError("Unverified Creality runtime path.")
         identity = digest(parent / binary.name), digest(elf)
         if any(identity == (asset.launcher_sha256, asset.native_sha256)
-               for asset in reviewed_creality_assets(version)):
+               for asset in (reviewed_plain_creality_assets(version) if plain else reviewed_creality_assets(version))):
             return
     except (OSError, ValueError, RuntimeError):
         pass
@@ -178,7 +178,8 @@ def creality_command(binary: Path, workdir: Path):
         counts = {str(value): value for value in EXPANDED_PALETTES}
         if count in counts and is_expanded_creality_version(version):
             expanded, expanded_version = counts[count], version
-    if (project_mode not in (None, "v1", "plain-v1") and not expanded
+    exact_plain_8 = project_mode == "plain-v1:8.0.0"
+    if (project_mode not in (None, "v1", "plain-v1", "plain-v1:8.0.0") and not expanded
             or native_project and not is_project):
         raise WorkerError("Invalid Creality native project marker.")
     native_modifiers = (workdir / "native-modifier-project.marker").exists()
@@ -196,9 +197,11 @@ def creality_command(binary: Path, workdir: Path):
     elif is_project and native_project:
         if expanded:
             _require_reviewed_expanded_runtime(binary, expanded_version)
+        if exact_plain_8:
+            _require_reviewed_expanded_runtime(binary, "8.0.0", plain=True)
         validate_creality_project(
-            model.read_bytes(), native_tool_count=expanded or (1 if project_mode == "plain-v1" else 2),
-            expected_version=expanded_version, expanded=bool(expanded))
+            model.read_bytes(), native_tool_count=expanded or (1 if project_mode == "plain-v1" or exact_plain_8 else 2),
+            expected_version="8.0.0" if exact_plain_8 else expanded_version, expanded=bool(expanded))
     elif is_project:
         validate_worker_3mf(model.read_bytes())
     else:

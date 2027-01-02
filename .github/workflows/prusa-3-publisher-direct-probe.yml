@@ -1,0 +1,165 @@
+name: Prusa 3 published package native installation and rollback
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/prusa-3-publisher-direct-probe.yml'
+      - 'scripts/prusa3_split_distribution_probe.py'
+      - 'scripts/test_prusa3_split_distribution_probe.py'
+      - 'slicer_worker/prusa3_split_distribution.py'
+      - 'slicer_worker/tests/test_prusa3_split_distribution.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact independently qualified reference (temporary review only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = gavrd7/MakerVault
+          gh api repos/gavrd7/MakerVault/actions/runs/53264459243 --jq '.head_sha + " " + .conclusion' | grep -Fx 'af07dc42c2a650c8c0241632ebaaae1acb6be65b success'
+          gh api repos/gavrd7/MakerVault/actions/artifacts/18451284862 --jq '.digest + " " + (.expired|tostring)' | grep -Fx 'sha256:929250aa1d0f3d9885bfbb0de2cc6014244ef6ca64b1c51977c51b444abc293a false'
+          curl --fail --silent --show-error --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H 'Accept: application/vnd.github+json' \
+            https://api.github.com/repos/gavrd7/MakerVault/actions/artifacts/18451284862/zip \
+            -o "$RUNNER_TEMP/reference.zip"
+          echo "929250aa1d0f3d9885bfbb0de2cc6014244ef6ca64b1c51977c51b444abc293a  $RUNNER_TEMP/reference.zip" | sha256sum -c
+          unzip -p "$RUNNER_TEMP/reference.zip" prusa3-compact-candidate.tar.gz > "$RUNNER_TEMP/reference.tar.gz"
+          PYTHONPATH=. python3 - <<'PY'
+          import os, tarfile
+          from pathlib import Path
+          from slicer_worker.prusa3_worker_contract import REVIEWED
+          root=Path(os.environ["RUNNER_TEMP"])
+          archive=root/"reference.tar.gz"
+          REVIEWED.verify_archive(archive,approved_digest=REVIEWED.archive_sha256)
+          reference=root/"reference"
+          reference.mkdir()
+          with tarfile.open(archive) as package:
+              package.extractall(reference,filter="data")
+          REVIEWED.verify_extracted_runtime(reference)
+          PY
+          rm "$RUNNER_TEMP/reference.zip" "$RUNNER_TEMP/reference.tar.gz"
+      - name: Build deterministic application-only review package
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. python3 -m unittest slicer_worker.tests.test_prusa3_split_distribution slicer_worker.tests.test_prusa3_candidate_staging slicer_worker.tests.test_prusa3_release_policy -v
+          mkdir "$RUNNER_TEMP/input" "$RUNNER_TEMP/store" "$RUNNER_TEMP/worker-work"
+          PYTHONPATH=. python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          from slicer_worker.prusa3_split_distribution import pack_application
+          from slicer_worker.prusa3_worker_contract import REVIEWED
+          root=Path(os.environ["RUNNER_TEMP"])
+          result=pack_application(root/"reference",root/"input/prusa3-app-only.tar.gz",REVIEWED)
+          (root/"input/split-review-identity.json").write_text(json.dumps(result,sort_keys=True))
+          print("Application-only review identity:",json.dumps(result,sort_keys=True),flush=True)
+          assert result["app_size"] < REVIEWED.archive_size
+          PY
+          chmod 644 "$RUNNER_TEMP/input/"*
+          sudo chown 10002:10002 "$RUNNER_TEMP/store"
+          sudo chown 10001:10001 "$RUNNER_TEMP/worker-work"
+      - name: Normal installer operation as unprivileged UID with actual public release and publisher downloads
+        run: |
+          set -euo pipefail
+          docker build --file slicer_worker/Dockerfile.generic --tag prusa3-publisher-direct-ci .
+          docker run -i --rm --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --user 10002:10002 --env PYTHONPATH=/opt/makervault-slicer \
+            --volume "$RUNNER_TEMP/store:/opt/engine-store:rw" --volume "$RUNNER_TEMP/input:/input:ro" \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 --entrypoint python3 prusa3-publisher-direct-ci - <<'PY'
+          import json,time
+          from pathlib import Path
+          from unittest.mock import patch
+          from slicer_worker import engine_installer_service as installer, prusa3_release_policy as policy
+          from slicer_worker.engine_store_admin import _manifest,_write
+          from slicer_worker.engine_store_lifecycle import installed_versions
+          from slicer_worker.prusa3_candidate_identity import sha256_file
+          from slicer_worker.prusa3_worker_contract import REVIEWED
+          store=Path("/opt/engine-store")
+          old=store/"versions/prusaslicer/2.9.8/prusa-slicer"
+          old.parent.mkdir(parents=True)
+          old.write_bytes(b"synthetic historical selection")
+          old.chmod(0o755)
+          active={"schema_version":1,"engines":{"prusaslicer":{"version":"2.9.8","binary":str(old),"binary_sha256":sha256_file(old)[0]}}}
+          _write(store,active)
+          proof=json.loads(Path("/input/split-review-identity.json").read_text())
+          digest,size,tree=proof["app_sha256"],proof["app_size"],proof["tree_sha256"]
+          assert (digest,size,tree)==policy.REVIEWED_SPLIT_PACKAGE
+          assert policy.SPLIT_PACKAGE==policy.REVIEWED_SPLIT_PACKAGE
+          row=policy.reviewed_release(installer._request)
+          assert row and row["prerelease"] is True
+          assert (row["bundle_sha256"],row["asset_size"])==(digest,size)
+          # Exercise real Prusa catalogue discovery and real release transfer;
+          # other unrelated engine publishers are not part of this fixture.
+          with patch.dict(installer.SUPPORTED,{"prusaslicer":"prusa3d/PrusaSlicer"},clear=True):
+              rows=installer.release_catalogue()
+              assert row in rows, rows
+              assert any(r["engine"]=="prusaslicer" and r["version"].startswith("2.") for r in rows),rows
+              assert row in installer.catalogue_response()["releases"]
+              queued=installer.start_install("prusaslicer",REVIEWED.version,digest)
+              deadline=time.monotonic()+1200
+              while installer.OPERATIONS[queued["id"]]["status"] not in {"completed","failed"} and time.monotonic()<deadline:
+                  time.sleep(1)
+              assert installer.OPERATIONS[queued["id"]]["status"]=="completed",installer.OPERATIONS[queued["id"]]
+          assert _manifest(store)==active
+          assert {r["version"]:r["active"] for r in installed_versions(store)["prusaslicer"]}=={"2.9.8":True,REVIEWED.version:False}
+          installed=store/"versions/prusaslicer"/REVIEWED.version
+          evidence=json.loads((installed/"prusa3-split-source-receipt.json").read_text())
+          assert evidence["tree_sha256"]==tree
+          assert not list(store.glob(".prusa3-publisher-*"))
+          print("Normal installer real publisher-direct reconstruction and native acceptance passed:",json.dumps(evidence,sort_keys=True))
+          queued=installer.start_lifecycle("prusaslicer",REVIEWED.version,"activate")
+          deadline=time.monotonic()+60
+          while installer.OPERATIONS[queued["id"]]["status"] not in {"completed","failed"} and time.monotonic()<deadline:
+              time.sleep(.25)
+          assert installer.OPERATIONS[queued["id"]]["status"]=="completed",installer.OPERATIONS[queued["id"]]
+          assert _manifest(store)["engines"]["prusaslicer"]["version"]==REVIEWED.version
+          PY
+      - name: Native authenticated worker proof and explicit rollback
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 4g \
+            --user 10001:10001 --env PYTHONPATH=/opt/makervault-slicer \
+            --env SLICER_WORKER_TOKEN=ci-test-token-only-not-secret-1234567890 \
+            --env PRUSA3_STAGE_REVIEW=1 --env PRUSA3_RELOCATABLE_BUILD=1 \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$RUNNER_TEMP/store:/opt/engine-store:ro" \
+            --volume "$RUNNER_TEMP/worker-work:/work:rw" \
+            --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
+            --entrypoint python3 prusa3-publisher-direct-ci /tmp/scripts/prusa_3_beta_candidate.py
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 256 --memory 4g \
+            --user 10001:10001 --env PYTHONPATH=/opt/makervault-slicer \
+            --env SLICER_WORKER_TOKEN=ci-test-token-only-not-secret-1234567890 \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --volume "$RUNNER_TEMP/store:/opt/engine-store:ro" \
+            --volume "$GITHUB_WORKSPACE/scripts:/tmp/scripts:ro" \
+            --entrypoint python3 prusa3-publisher-direct-ci /tmp/scripts/prusa_3_http_candidate.py
+          docker run -i --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --user 10002:10002 --env PYTHONPATH=/opt/makervault-slicer \
+            --volume "$RUNNER_TEMP/store:/opt/engine-store:rw" --entrypoint python3 prusa3-publisher-direct-ci - <<'PY'
+          from pathlib import Path
+          from slicer_worker.engine_store_lifecycle import installed_versions, activate_installed
+          store=Path("/opt/engine-store")
+          activate_installed(store,"prusaslicer","2.9.8")
+          assert {r["version"]:r["active"] for r in installed_versions(store)["prusaslicer"]}=={"2.9.8":True,"3.0.0-beta1":False}
+          print("Explicit rollback retained both versions.")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prusa3-app-only-review-not-admitted
+          path: |
+            ${{ runner.temp }}/input/prusa3-app-only.tar.gz
+            ${{ runner.temp }}/input/split-review-identity.json
+            ${{ runner.temp }}/worker-work/*.json
+          retention-days: 7

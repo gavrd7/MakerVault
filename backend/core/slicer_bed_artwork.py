@@ -22,7 +22,9 @@ from django.core.files.storage import default_storage
 from .slicer_official_profiles import VENDORS as ORCA_VENDORS
 from .slicer_creality_official_profiles import VENDORS as CREALITY_VENDORS
 from .slicer_elegoo_official_profiles import SOURCE as ELEGOO_SOURCE, VENDORS as ELEGOO_VENDORS
-from .slicer_snapmaker_official_profiles import VENDORS as SNAPMAKER_VENDORS
+from .slicer_snapmaker_official_profiles import (
+    VENDORS as SNAPMAKER_VENDORS, snapmaker_profile_source, BUNDLED_PROFILE_REFS,
+)
 from .slicer_prusa_official_profiles import VENDORS as PRUSA_VENDORS, _native_sections
 from .slicer_official_release_resolver import resolve_official_release
 from .slicer_mesh import inspect_stl, MeshInspectionError
@@ -91,9 +93,9 @@ def _owned_profile_data(profile):
 
 
 @lru_cache(maxsize=64)
-def _official_machine_model(source, ref, vendor, model):
+def _official_machine_model(source, ref, vendor, model, *, profile_root=None):
     """Inspect the exact upstream model entry indexed by a versioned vendor manifest."""
-    root = f"https://raw.githubusercontent.com/{source}/{ref}/resources/profiles"
+    root = profile_root or f"https://raw.githubusercontent.com/{source}/{ref}/resources/profiles"
     try:
         index, _ = _get_json(f"{root}/{vendor}.json", 1024 * 1024)
     except OfficialProfileError:
@@ -129,6 +131,9 @@ def official_asset_source(profile, kind="texture"):
         return None
     if profile.engine == "anycubicslicernext":
         return _installed_anycubic_source(profile, kind)
+    if profile.engine == "crealityprint" and profile.engine_version == "8.0.0":
+        # No remote tagged artwork may be attached to installed-bundle provenance.
+        return None
     provider = SOURCES.get(profile.engine)
     if provider is None:
         return None
@@ -140,6 +145,13 @@ def official_asset_source(profile, kind="texture"):
     if release.source != source:
         return None
     ref = release.ref
+    provenance_source, provenance_ref, profile_root = source, ref, None
+    if profile.engine == "snapmakerorca" and release.version in BUNDLED_PROFILE_REFS:
+        # The machine-model metadata is in the matching publisher profile
+        # repository; artwork files are still in the engine source tree.
+        ps, pr, root = snapmaker_profile_source("Snapmaker", release.version)
+        if str(profile.provenance or "").startswith(f"{ps}@{pr}/Snapmaker/"):
+            provenance_source, provenance_ref, profile_root = ps, pr, root
     if profile.engine == "prusaslicer":
         provenance = re.fullmatch(
             re.escape(source) + "@" + re.escape(ref) +
@@ -148,13 +160,15 @@ def official_asset_source(profile, kind="texture"):
         )
     else:
         provenance = re.fullmatch(
-            re.escape(source) + "@" + re.escape(ref) +
+            re.escape(provenance_source) + "@" + re.escape(provenance_ref) +
             r"/([A-Za-z0-9_ -]+)/machine/((?:[A-Za-z0-9_ +()-]+/){0,2}[A-Za-z0-9_. +()-]+\.json)",
             str(profile.provenance or ""),
         )
     if not provenance or provenance.group(1) not in vendors:
         return None
     vendor = provenance.group(1)
+    if profile.engine == "snapmakerorca" and release.version in BUNDLED_PROFILE_REFS and vendor == "Snapmaker" and profile_root is None:
+        return None  # The app source does not define these bundled presets.
     key = "bed_texture" if kind == "texture" else "bed_model"
     try:
         if profile.engine in ("orcaslicer", "snapmakerorca"):
@@ -170,7 +184,8 @@ def official_asset_source(profile, kind="texture"):
         if not filename and isinstance(model, str) and 0 < len(model) <= 200:
             model_data = (_native_sections(vendor, release.version).get("printer_model:" + model)
                           if profile.engine == "prusaslicer"
-                          else _official_machine_model(source, ref, vendor, model))
+                          else (_official_machine_model(source, ref, vendor, model, profile_root=profile_root)
+                                if profile_root else _official_machine_model(source, ref, vendor, model)))
             if model_data is not None:
                 filename = model_data.get(key)
     except (SlicerProfileError, OfficialProfileError, ValueError, UnicodeDecodeError, OSError, AttributeError):

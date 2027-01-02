@@ -621,6 +621,12 @@ class PrintingIntegrationSetting(TimeStampedModel):
     last_sync_result = models.JSONField(default=dict, blank=True)
     last_error = models.TextField(blank=True)
     config = models.JSONField(default=dict, blank=True)
+    auth_method = models.CharField(max_length=12, default="none", choices=[
+        ("none", "None"), ("bearer", "API key / Bearer token"),
+        ("password", "Username and password"), ("oauth", "OIDC / OAuth 2.0"),
+    ])
+    auth_options = models.JSONField(default=dict, blank=True)
+    auth_secret = models.TextField(blank=True, default="", editable=False)
 
     def clean(self):
         super().clean()

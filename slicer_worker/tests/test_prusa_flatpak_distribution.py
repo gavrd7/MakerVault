@@ -76,11 +76,24 @@ class OfficialPrusaCatalogueTests(unittest.TestCase):
                        return_value=current), patch(
                        "slicer_worker.prusa_flatpak_distribution.run_flatpak") as invoke:
                 invoke.side_effect = [
-                    history, info(Version="2.9.6", Commit=old_commit)]
+                    history, info(Version="2.9.7", Commit=old_commit, Subject="Release 2.9.6 (abcdef123456)")]
                 rows = discover_official_prusa_versions(Path(temporary))
         self.assertEqual([row["version"] for row in rows], ["2.9.7", "2.9.6"])
         self.assertEqual(rows[1]["bundle_sha256"], old_commit)
         self.assertEqual(invoke.call_count, 2)
+
+    def test_historical_without_commit_release_subject_is_not_advertised(self):
+        with self.assertRaises(ValueError):
+            parse_official_prusa_release(info(), historical=True)
+
+    def test_historical_commit_subject_must_be_stable_and_unambiguous(self):
+        for subject in ("Release 3.0.0-beta1 (abcdef123456)", "Unrelated rebuild",
+                        "Release ../../evil (abcdef123456)"):
+            with self.subTest(subject=subject), self.assertRaises(ValueError):
+                parse_official_prusa_release(info(Subject=subject), historical=True)
+        with self.assertRaises(ValueError):
+            parse_official_prusa_release(info(Subject="Release 2.9.6 (abcdef123456)")
+                + "\nSubject: Release 2.9.5 (abcdef123456)", historical=True)
 
     def test_missing_historical_commits_never_block_verified_current_version(self):
         current = parse_official_prusa_release(info())

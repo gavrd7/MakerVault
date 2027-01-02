@@ -47,3 +47,33 @@ test("different sources stay available until their matching version is installed
   assert.equal(installed[1].source, community.source);
   assert.deepEqual(buildEngineVersionOptions([], releases), before);
 });
+
+test("withdrawn download does not hide an installed Bambu version or silently switch it",()=>{
+  const installed = [{version:"02.08.02.61",active:true},{version:"02.09.01.70"}];
+  const withdrawn = release("02.08.02.61");
+  const latest = release("02.09.02.65");
+  const before = buildEngineVersionOptions(installed,[withdrawn,latest],"02.08.02.61");
+  const pending = before.find(row=>row.version===latest.version);
+  const after = buildEngineVersionOptions(installed,[],"02.08.02.61");
+  assert.deepEqual(after.map(row=>row.id),["local:02.09.01.70","local:02.08.02.61"]);
+  assert.equal(chooseEngineVersionOption(after,pending,"02.08.02.61",true).id,"local:02.08.02.61");
+});
+
+test("pre-releases are explicitly selectable but stable remains the default",()=>{
+  const beta = {...release("3.0.0-beta1"),prerelease:true};
+  const numericBeta = {...release("02.10.00.01"),prerelease:true};
+  const stable = release("2.9.8");
+  const options = buildEngineVersionOptions([], [beta,numericBeta,stable]);
+  assert.equal(chooseEngineVersionOption(options,null,null,false).version,stable.version);
+  const selected = options.find(row=>row.version===beta.version);
+  assert.equal(chooseEngineVersionOption(options,selected,null,false).id, selected.id);
+  assert.equal(chooseEngineVersionOption(buildEngineVersionOptions([], [beta]),null,null,false),undefined);
+  const installed = buildEngineVersionOptions([{version:beta.version,active:true}],[stable],beta.version);
+  assert.equal(chooseEngineVersionOption(installed,null,beta.version,true).prerelease,true);
+});
+
+test("exact Creality download build identity is preserved separately from profile version",()=>{
+  const options=buildEngineVersionOptions([], [{...release("8.0.0"),build:7764}]);
+  assert.equal(options[0].version,"8.0.0");
+  assert.equal(options[0].build,7764);
+});

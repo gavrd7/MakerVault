@@ -145,7 +145,7 @@ def _decode_payload(payload):
             not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+", payload["engine_version"])):
         raise WorkerError("Unsupported Elegoo Slicer native runtime version.")
     if payload["engine"] == "snapmakerorca" and (not isinstance(payload["engine_version"], str) or
-            not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", payload["engine_version"])):
+            not re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(?:-(?:alpha|beta|rc)(?:[.-]?[0-9]{1,4})?)?", payload["engine_version"])):
         raise WorkerError("Unsupported Snapmaker Orca native runtime version.")
     if payload["engine"] != "anycubicslicernext" and any(key in payload for key in (
             "anycubic_native_project", "anycubic_region_seam_project",
@@ -688,7 +688,7 @@ def _decode_payload(payload):
     if "creality_native_project" in payload:
         from .creality_project_validation import (
             EXPANDED_CONTRACT, EXPANDED_PALETTES, PLAIN_CONTRACT,
-            is_expanded_creality_version, validate_creality_project,
+            is_expanded_creality_version, is_plain_creality_version, validate_creality_project,
         )
         mode = payload["creality_native_project"]
         plain = mode == PLAIN_CONTRACT
@@ -698,7 +698,7 @@ def _decode_payload(payload):
         if (payload["engine"] != "crealityprint" or model_format != "3mf"
                 or "native_modifier_project" in payload
                 or "creality_model_stls" in payload or "creality_tool_ids" in payload
-                or (plain and (not is_expanded_creality_version(version) or "filament_profiles" in payload))
+                or (plain and (not is_plain_creality_version(version) or "filament_profiles" in payload))
                 or (expanded and (not is_expanded_creality_version(version) or count not in EXPANDED_PALETTES))
                 or (not plain and not expanded and (mode is not True or count != 2))):
             raise WorkerError("Invalid Creality project slicing contract.")
@@ -706,7 +706,8 @@ def _decode_payload(payload):
             files["model"], native_tool_count=1 if plain else count,
             expected_version=version if plain or expanded else None,
             expanded=expanded)
-        files["creality_native_project"] = f"{mode}:{count}:{version}" if expanded else mode
+        files["creality_native_project"] = (f"{mode}:{count}:{version}" if expanded else
+            "plain-v1:8.0.0" if plain and version == "8.0.0" else mode)
     elif model_format == "3mf" and payload["engine"] == "prusaslicer":
         if not (files.get("prusa_offline_mmu") or files.get("prusa_offline_xl") or files.get("prusa_offline_colour") or
                 files.get("prusa_offline_xl_colour") or
@@ -910,7 +911,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(404, {"error": "Cura preview is not enabled."})
             from .cura_preview_service import serve_cura_preview
             return serve_cura_preview(self, SLICE_SLOT)
-        if self.path != "/v1/slice":
+        if self.path not in {"/v1/slice", "/v1/prusa3/profiles"}:
             return self._json(404, {"error": "Not found."})
         engines = configured_engines()
         if not engines:
@@ -927,6 +928,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("X-MakerVault-Streamed-Orca") == "v1":
             from .streamed_orca_validation import streamed_orca_memory_budget
             request_limit = max(0, streamed_orca_memory_budget() // 6 + 4 * 1024 * 1024)
+        if self.path == "/v1/prusa3/profiles":
+            request_limit = 4096
         if not 0 < length <= request_limit:
             return self._json(413, {"error": "Invalid or oversized request."})
         if not SLICE_SLOT.acquire(blocking=False):
@@ -941,6 +944,22 @@ class Handler(BaseHTTPRequestHandler):
             if not current or request.get("engine_version") != current["version"]:
                 raise WorkerError("Requested engine/version is unavailable.")
             stage = "validating model and profile payloads"
+            if self.path == "/v1/prusa3/profiles":
+                from .prusa3_worker_contract import query_prusa3_profiles
+                if current["engine"] != "prusaslicer" or not current["version"].startswith("3."):
+                    raise WorkerError("Requested Prusa 3 profile catalogue is unavailable.")
+                with tempfile.TemporaryDirectory(prefix="makervault-prusa3-profiles-") as tmp:
+                    result = query_prusa3_profiles(current, Path(tmp), request)
+                if len(json.dumps(result, separators=(",", ":")).encode()) > 8 * 1024 * 1024:
+                    raise WorkerError("Prusa 3 profile catalogue exceeds limits.")
+                return self._json(200, result)
+            if current["engine"] == "prusaslicer" and current["version"].startswith("3."):
+                from .prusa3_worker_contract import run_prusa3_job
+                if self.headers.get("X-MakerVault-Streamed-Orca"):
+                    raise WorkerError("Invalid Prusa 3 request envelope.")
+                with tempfile.TemporaryDirectory(prefix="makervault-prusa3-") as tmp:
+                    data = run_prusa3_job(current, Path(tmp), request)
+                return self._slice_result(data, len(data))
             files = _decode_payload(request)
             if ((self.headers.get("X-MakerVault-Streamed-Orca") == "v1")
                     != bool(files.get("orca_streamed_plate"))):

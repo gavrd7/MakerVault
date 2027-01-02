@@ -7,6 +7,7 @@ queried, and the GitHub release API SHA-256 digest is mandatory.
 
 No arbitrary paths, URLs, archives, commands or arguments come from clients.
 """
+import errno
 import hashlib
 import io
 import hmac
@@ -83,6 +84,25 @@ SNAPMAKER_VERSION = "2.4.1"
 SNAPMAKER_ASSET = "Snapmaker_Orca_Linux_AppImage_Ubuntu2404_V2.4.1.AppImage"
 SNAPMAKER_SHA256 = "2b5117e22d04a3a27bcdfc5a873c55d28ff3b7ce9721946de1f134fa97d2cc06"
 SNAPMAKER_SIZE = 137423352
+# Publisher changed the Ubuntu AppImage name in 2.4.3. Keep both reviewed
+# releases and bind the new exact asset identity, including its size.
+SNAPMAKER_243_VERSION = "2.4.3"
+SNAPMAKER_243_ASSET = "Snapmaker_Orca_Linux_ubuntu_V2.4.3_x86_64.AppImage"
+SNAPMAKER_243_SHA256 = "6d87682e140862ebbcbb223d7854f3cc5919ba57d73f12ceeb57668d21407d94"
+SNAPMAKER_243_SIZE = 137730552
+SNAPMAKER_242_ASSET = "Snapmaker_Orca_Linux_ubuntu_2404_V2.4.2.AppImage"
+SNAPMAKER_242_SHA256 = "aa0a0fd603f8070911edd6346dafc388daf75e1d3fe08cff8f8c910e36f07b58"
+SNAPMAKER_242_SIZE = 137746936
+SNAPMAKER_BETA_ASSET = "Snapmaker_Orca_linux_x86_x64_AppImage_Ubuntu2404_v2.5.0-beta.AppImage"
+SNAPMAKER_BETA_SHA256 = "263a0e99dc0389733a9bb4041122d03a9be534e2641195df2f2ffa700f57298e"
+SNAPMAKER_BETA_SIZE = 143628792
+SNAPMAKER_RELEASE_VERSION = re.compile(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(?:-(?:alpha|beta|rc)(?:[.-]?[0-9]{1,4})?)?")
+SNAPMAKER_REVIEWED_IDENTITIES = {
+    "2.4.1": (SNAPMAKER_ASSET, SNAPMAKER_SHA256, SNAPMAKER_SIZE),
+    "2.4.2": (SNAPMAKER_242_ASSET, SNAPMAKER_242_SHA256, SNAPMAKER_242_SIZE),
+    "2.4.3": (SNAPMAKER_243_ASSET, SNAPMAKER_243_SHA256, SNAPMAKER_243_SIZE),
+    "2.5.0-beta": (SNAPMAKER_BETA_ASSET, SNAPMAKER_BETA_SHA256, SNAPMAKER_BETA_SIZE),
+}
 # The official v2.4.1 U1 native STL fixture now passes through the
 # extracted AppRun AND MakerVault's existing Orca worker (real extrusion G-code).
 # The process preset receives the printer's exact nozzle vector transiently;
@@ -97,8 +117,15 @@ BAMBU_ASSET = "BambuStudio_ubu24-v02.09.01.70-20261103183404.AppImage"
 # official executable caps it at 18 mm. Never substitute the stock AppImage
 # for the independently reviewed, source-patched MakerVault build.
 # 2.4.2 is an upstream-only version, with NO K2 compatibility approval.
+# Stock 2.5.5 includes the upstream CLI cut-retraction and Arachne fixes.
+# Keep older patched versions separate; never relabel an upstream build.
+ORCA_255_VERSION = "2.5.5"
+ORCA_255_SHA256 = "9b54233d2d9bea7f670a5a80db4b4c27c8368e9f07950832caf476ea811586d6"
+ORCA_255_ASSET = "OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.5.AppImage"
+ORCA_255_SIZE = 202275320
 APPROVED_ORCA = {
     "2.4.2": "d12fb8c8eac1aecd2dfb6377acd48f994f8fa439ed5292fa532dd82880f029fd",
+    ORCA_255_VERSION: ORCA_255_SHA256,
 }
 REVIEWED_ORCA_VERSION = "2.5.0"
 REVIEWED_ORCA_SHA256 = EXPECTED_ORCA_SHA
@@ -148,7 +175,8 @@ def _reviewed_orca_release():
     }
 
 MAX_BYTES = 650 * 1024 * 1024
-VERSION = re.compile(r"^v?(\d+\.\d+\.\d+)$")
+PRERELEASE_SUFFIX = r"(?:-(?:alpha|beta|rc)(?:[.-]?[0-9]{1,4})?)?"
+VERSION = re.compile(r"^v?([0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}" + PRERELEASE_SUFFIX + r")$")
 BAMBU_RELEASE_VERSION = re.compile(r"[0-9]{2}\.[0-9]{2}\.[0-9]{2}\.[0-9]{2}")
 ELEGOO_RELEASE_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+")
 HEX = re.compile(r"^[a-f0-9]{64}$")
@@ -156,8 +184,17 @@ OPERATIONS = {}
 LOCK = Lock()
 MAX_OPERATIONS = 50
 RELEASE_CACHE = {"time": 0.0, "items": []}
-RELEASE_CACHE_SECONDS = 6 * 60 * 60
+RELEASE_CACHE_SECONDS = 60 * 60
+# Explicit refresh is bounded globally and still respects upstream backoff.
+LAST_FORCED_REFRESH = 0.0
+FORCED_METADATA_AFTER = 0.0
 RELEASE_FAILURE_CACHE_SECONDS = 15 * 60
+# A missing asset can outlive cached publisher metadata or be re-uploaded.
+# Temporarily suppress only its exact approved identity, never its installed
+# runtime or a legitimate replacement digest.
+MISSING_DOWNLOADS = {}
+MISSING_DOWNLOAD_SECONDS = RELEASE_FAILURE_CACHE_SECONDS
+MAX_MISSING_DOWNLOADS = 100
 APPIMAGE_EXTRACTION_TIMEOUT = 900
 ENGINE_CLI_TIMEOUT = 180
 CATALOGUE_REFRESH_LOCK = Lock()
@@ -363,7 +400,8 @@ def _cached_request(url, *, timeout=12):
                 json.loads(cached)
             except ValueError:
                 cached = None
-            if cached is not None and time.time() - path.stat().st_mtime < RELEASE_CACHE_SECONDS:
+            if (cached is not None and path.stat().st_mtime >= FORCED_METADATA_AFTER
+                    and time.time() - path.stat().st_mtime < RELEASE_CACHE_SECONDS):
                 return io.BytesIO(cached)
     except OSError:
         cached = None
@@ -405,7 +443,7 @@ def _profile_metadata(source, resource):
     if not isinstance(source, str) or source not in SUPPORTED.values() or not isinstance(resource, str) or len(resource) > 100:
         raise ValueError("Unsupported profile metadata source.")
     if not re.fullmatch(
-            r"(?:releases/tags/|git/ref/tags/)(?:v|version_)[0-9]+(?:\.[0-9]+){2,3}|git/tags/[a-f0-9]{40}",
+            r"(?:releases/tags/|git/ref/tags/)(?:[vV]|version_)(?:[0-9]{1,4}\.){2,3}[0-9]{1,4}(?:-(?:[aA][lL][pP][hH][aA]|[bB][eE][tT][aA]|[rR][cC])(?:[.-]?[0-9]{1,4})?)?|git/tags/[a-f0-9]{40}",
             resource):
         raise ValueError("Unsupported profile metadata resource.")
     with _request(f"https://api.github.com/repos/{source}/{resource}") as response:
@@ -465,13 +503,47 @@ def _catalogue_recovery_loop():
         time.sleep(CATALOGUE_RECOVERY_INTERVAL)
 
 
-def catalogue_response():
+def _download_identity(release):
+    return (release.get("engine"), release.get("version"), release.get("bundle_sha256"),
+            release.get("bundle_url"))
+
+
+def _available_downloads(rows):
+    """Filter confirmed missing archives, including stale/partial catalogues.
+
+    Caller holds LOCK. Expiry permits legitimate publisher re-uploads to be
+    retried; the normal URL, size, hash and native compatibility gates remain.
+    """
+    now = time.monotonic()
+    for identity, expires in list(MISSING_DOWNLOADS.items()):
+        if expires <= now:
+            MISSING_DOWNLOADS.pop(identity, None)
+    return [row for row in rows if _download_identity(row) not in MISSING_DOWNLOADS]
+
+
+def _mark_download_missing(release):
+    # No installed-version, receipt, or manifest changes. Keep the tally
+    # bounded and in memory; release metadata may be valid again after expiry.
+    with LOCK:
+        MISSING_DOWNLOADS[_download_identity(release)] = time.monotonic() + MISSING_DOWNLOAD_SECONDS
+        if len(MISSING_DOWNLOADS) > MAX_MISSING_DOWNLOADS:
+            oldest = min(MISSING_DOWNLOADS, key=MISSING_DOWNLOADS.get)
+            MISSING_DOWNLOADS.pop(oldest)
+        RELEASE_CACHE["time"] = 0
+        RELEASE_CACHE["retry_at"] = 0
+
+
+def catalogue_response(*, force=False):
     """Serve verified results immediately while upstream discovery runs."""
-    global CATALOGUE_REFRESHING, CATALOGUE_REFRESH_FAILED
+    global CATALOGUE_REFRESHING, CATALOGUE_REFRESH_FAILED, LAST_FORCED_REFRESH, FORCED_METADATA_AFTER
     with CATALOGUE_HTTP_LOCK:
         with LOCK:
+            now = time.time()
+            if force and not CATALOGUE_REFRESHING and now >= GITHUB_RETRY_AT and now - LAST_FORCED_REFRESH >= 60:
+                LAST_FORCED_REFRESH = FORCED_METADATA_AFTER = now
+                RELEASE_CACHE["time"] = 0
             fresh = _catalogue_is_fresh()
-            rows = list(RELEASE_CACHE["items"])
+            rows = _available_downloads(RELEASE_CACHE["items"])
             failed = RELEASE_CACHE.get("failed", False)
         if not fresh and not CATALOGUE_REFRESHING:
             CATALOGUE_PARTIAL[:] = rows
@@ -481,8 +553,9 @@ def catalogue_response():
         status = ("refreshing" if CATALOGUE_REFRESHING else
                   "available" if rows else
                   "unavailable" if CATALOGUE_REFRESH_FAILED or failed else "empty")
-        result = {"releases": list(CATALOGUE_PARTIAL) if CATALOGUE_REFRESHING else rows,
-                  "status": status}
+        with LOCK:
+            visible = _available_downloads(CATALOGUE_PARTIAL if CATALOGUE_REFRESHING else rows)
+        result = {"releases": visible, "status": status}
         if GITHUB_RETRY_AT > time.time():
             result["github_retry_at"] = int(GITHUB_RETRY_AT)
         return result
@@ -509,17 +582,19 @@ def _reviewed_rate_limit_fallback():
         ("crealityprint", "7.3.2", "v7.3.2",
          "CrealityPrint-V7.3.2.6412-x86_64-Release.AppImage",
          "8bb5dc45a8dc5a3cbc8def89cfb8e36fcd19c839b77e9e8b622d97624b0ff05a", 194304504),
-        ("bambustudio", "02.08.02.61", "v02.08.02.61",
-         "BambuStudio_ubuntu24.04-v02.08.02.61-20260820225108.AppImage",
-         "d501b103fac5424513ec0e8d6bc145fb30719de2c7d94d7320d723740c81a7fd", 230025720),
         ("bambustudio", "02.09.02.62", "v02.09.02.62",
          "BambuStudio_ubu24-v02.09.02.62-20261124164959.AppImage",
          "01a9d25179df6495ecb3d402628232b31a10cff1f8991f052988383adf680eea", 188738040),
+        ("bambustudio", "02.09.02.65", "v02.09.02.65",
+         "BambuStudio_ubuntu24.04-v02.09.02.65-20261208142859.AppImage",
+         "7a94fed5e851157dd6ec18877a7657dd6d6407284c592736d3144555ed5bc04c", 188738040),
         ("bambustudio", BAMBU_VERSION, "v" + BAMBU_VERSION,
          BAMBU_ASSET, BAMBU_APPIMAGE_SHA256, 255822328),
         ("orcaslicer", "2.4.2", "v2.4.2",
          "OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.4.2.AppImage",
          APPROVED_ORCA["2.4.2"], 137759224),
+        ("orcaslicer", ORCA_255_VERSION, "v" + ORCA_255_VERSION,
+         ORCA_255_ASSET, ORCA_255_SHA256, ORCA_255_SIZE),
         ("orcaslicer", REVIEWED_ORCA_253_VERSION, REVIEWED_ORCA_253_TAG,
          REVIEWED_ORCA_253_ASSET, REVIEWED_ORCA_253_SHA256, 215177720),
         ("snapmakerorca", "2.4.0", "v2.4.0",
@@ -527,6 +602,10 @@ def _reviewed_rate_limit_fallback():
          "410338565babf59640d082fae39c1c327034eb98883b597d740eaa587c89b75e", 131983864),
         ("snapmakerorca", SNAPMAKER_VERSION, "v" + SNAPMAKER_VERSION,
          SNAPMAKER_ASSET, SNAPMAKER_SHA256, SNAPMAKER_SIZE),
+        ("snapmakerorca", "2.4.2", "v2.4.2", SNAPMAKER_242_ASSET, SNAPMAKER_242_SHA256, SNAPMAKER_242_SIZE),
+        ("snapmakerorca", SNAPMAKER_243_VERSION, "v" + SNAPMAKER_243_VERSION,
+         SNAPMAKER_243_ASSET, SNAPMAKER_243_SHA256, SNAPMAKER_243_SIZE),
+        ("snapmakerorca", "2.5.0-beta", "v2.5.0-beta", SNAPMAKER_BETA_ASSET, SNAPMAKER_BETA_SHA256, SNAPMAKER_BETA_SIZE),
         ("elegooslicer", "1.5.3.4", "v1.5.3.4",
          "ElegooSlicer_Linux_V1.5.3.4.AppImage",
          "5f7a31d6da5700f75d9b6aa0c8135a8cffdb210afd7f0eb59de7930104c5b323", 153848312),
@@ -545,10 +624,94 @@ def _reviewed_rate_limit_fallback():
             "architecture": "linux/amd64", "asset_size": size,
             "notes": "Reviewed release metadata (GitHub rate-limit fallback)",
         }
+        if engine == "snapmakerorca" and "-" in version:
+            row["prerelease"] = True
         if reviewed:
             row["source"] = "makervault-reviewed-release"
         rows.append(row)
     return rows
+
+
+ORCA_FUTURE_VERSION = re.compile(r"([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})(-(?:alpha|beta|rc)[0-9]{0,3})?")
+
+
+def _future_orca_version(version):
+    match = ORCA_FUTURE_VERSION.fullmatch(version) if isinstance(version, str) else None
+    # Do not replace the reviewed pre-2.5.5 builds or admit a prerelease
+    # predating the release containing the K2 retraction fix.
+    return bool(match and tuple(map(int, match.groups()[:3])) > (2, 5, 5))
+
+
+def _discover_future_orca(documents):
+    """Only exact publisher AMD64 Ubuntu 24.04 identities, never nightly."""
+    if not isinstance(documents, list):
+        raise ValueError("Invalid official Orca release catalogue.")
+    rows = []
+    for release in documents:
+        if not isinstance(release, dict) or release.get("draft") is not False:
+            continue
+        tag = release.get("tag_name")
+        if not isinstance(tag, str) or not tag.startswith("v"):
+            continue
+        version = tag[1:]
+        if not _future_orca_version(version):
+            continue
+        prerelease = "-" in version
+        if release.get("prerelease") is not prerelease:
+            continue
+        filename = f"OrcaSlicer_Linux_AppImage_Ubuntu2404_V{version}.AppImage"
+        expected = f"https://github.com/OrcaSlicer/OrcaSlicer/releases/download/{tag}/{filename}"
+        assets = release.get("assets")
+        if not isinstance(assets, list):
+            continue
+        matches = [item for item in assets if isinstance(item, dict) and item.get("name") == filename]
+        if len(matches) != 1:
+            continue
+        asset = matches[0]
+        digest, size = asset.get("digest"), asset.get("size")
+        if (not isinstance(digest, str) or not digest.startswith("sha256:")
+                or not HEX.fullmatch(digest[7:]) or asset.get("browser_download_url") != expected
+                or type(size) is not int or not 10_000_000 <= size <= MAX_BYTES):
+            continue
+        rows.append({"engine": "orcaslicer", "version": version,
+                     "bundle_sha256": digest[7:], "bundle_url": expected,
+                     "binary_sha256": digest[7:], "architecture": "linux/amd64",
+                     "notes": "Official OrcaSlicer " + version + " (native feature qualification pending)",
+                     "asset_size": size, "prerelease": prerelease})
+    # An ambiguous repeated identity is not selectable.
+    return [row for row in rows if sum(other["version"] == row["version"] for other in rows) == 1]
+
+
+def _future_orca_profile_commit(version):
+    """Require an immutable, version-specific native profile manifest before staging."""
+    repo = "OrcaSlicer/OrcaSlicer"
+    def fetch(url, maximum):
+        with _request(url) as response:
+            raw = response.read(maximum + 1)
+        if len(raw) > maximum:
+            raise ValueError("Oversized official Orca profile source metadata.")
+        value = json.loads(raw)
+        if not isinstance(value, dict):
+            raise ValueError("Invalid official Orca profile source metadata.")
+        return value
+    tag = "v" + version
+    obj = fetch(f"https://api.github.com/repos/{repo}/git/ref/tags/{tag}", 128 * 1024).get("object", {})
+    for _ in range(4):
+        sha = obj.get("sha")
+        if not isinstance(sha, str) or not re.fullmatch(r"[a-f0-9]{40}", sha):
+            raise ValueError("Invalid official Orca profile source commit.")
+        if obj.get("type") == "commit":
+            break
+        if obj.get("type") != "tag":
+            raise ValueError("Invalid official Orca profile source tag.")
+        obj = fetch(f"https://api.github.com/repos/{repo}/git/tags/{sha}", 128 * 1024).get("object", {})
+    else:
+        raise ValueError("Official Orca profile source tag chain is too deep.")
+    index = fetch(f"https://raw.githubusercontent.com/{repo}/{sha}/resources/profiles/Creality.json", 512 * 1024)
+    if any(not isinstance(index.get(key), list) or not index[key] or len(index[key]) > 5000
+           for key in ("machine_list", "process_list", "filament_list")):
+        raise ValueError("Matching official Orca profile source is incomplete.")
+    return sha
 
 
 def _refresh_release_catalogue():
@@ -557,7 +720,7 @@ def _refresh_release_catalogue():
         return []
     with LOCK:
         if _catalogue_is_fresh():
-            return list(RELEASE_CACHE["items"])
+            return _available_downloads(RELEASE_CACHE["items"])
     releases = []
     failed_engines = set()
     with LOCK:
@@ -612,6 +775,13 @@ def _refresh_release_catalogue():
                 failed_engines.discard(engine)
             continue
         if engine == "prusaslicer":
+            from .prusa3_release_policy import reviewed_release
+            try:
+                beta = reviewed_release(_request)
+                if beta is not None:
+                    releases.append(beta)
+            except (OSError, ValueError, urllib.error.URLError):
+                failed_engines.add(engine)
             # Show reviewed fallback choices before slow independent history.
             if time.time() < GITHUB_RETRY_AT:
                 identities = {(row["engine"], row["version"]) for row in releases}
@@ -652,7 +822,7 @@ def _refresh_release_catalogue():
         if engine == "bambustudio":
             # Retain the reviewed release and discover newer official AMD64
             # Ubuntu 24 AppImages. No arbitrary hosts, filenames or digests.
-            url = f"https://api.github.com/repos/{repo}/releases?per_page=30"
+            url = f"https://api.github.com/repos/{repo}/releases?per_page=100"
             try:
                 with _request(url) as response:
                     raw = response.read(8 * 1024 * 1024 + 1)
@@ -668,8 +838,8 @@ def _refresh_release_catalogue():
             if not isinstance(documents, list):
                 failed_engines.add(engine)
                 continue
-            for release in documents[:30]:
-                if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+            for release in documents[:100]:
+                if not isinstance(release, dict) or release.get("draft"):
                     continue
                 tag = release.get("tag_name", "")
                 if not isinstance(tag, str) or not tag.startswith("v") or not BAMBU_RELEASE_VERSION.fullmatch(tag[1:]):
@@ -681,7 +851,7 @@ def _refresh_release_catalogue():
                         continue
                     name = item.get("name", "")
                     if not isinstance(name, str) or not re.fullmatch(
-                            r"BambuStudio_(?:ubu24|ubuntu-?24\\.04)[-_]v" + re.escape(version) + r"-[0-9]{8,14}\.AppImage", name):
+                            r"BambuStudio_(?:ubu24|ubuntu-?24\.04)[-_]v" + re.escape(version) + r"-[0-9]{8,14}\.AppImage", name):
                         continue
                     digest = item.get("digest")
                     expected_url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
@@ -703,6 +873,7 @@ def _refresh_release_catalogue():
                     "binary_sha256": BAMBU_RUNTIME_SHA256 if version == BAMBU_VERSION else None,
                     "architecture": "linux/amd64",
                     "notes": "Bambu Studio " + version,
+                    "prerelease": bool(release.get("prerelease")),
                     "asset_size": item["size"],
                 })
             continue
@@ -784,19 +955,26 @@ def _refresh_release_catalogue():
                 continue
             seen_versions = set()
             for release in documents:
-                if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+                if not isinstance(release, dict) or release.get("draft"):
                     continue
                 tag = release.get("tag_name")
                 if (not isinstance(tag, str) or not tag.startswith(("v", "V"))
-                        or not VERSION.fullmatch(tag[1:])):
+                        or not SNAPMAKER_RELEASE_VERSION.fullmatch(tag[1:])):
                     continue
                 version = tag[1:]
+                prerelease = "-" in version
+                if release.get("prerelease") is not prerelease:
+                    continue
                 if version in seen_versions:
                     continue
                 expected_names = {
                     f"Snapmaker_Orca_Linux_AppImage_Ubuntu2404_V{version}.AppImage",
                     f"Snapmaker_Orca_Linux_ubuntu_2404_V{version}.AppImage",
+                    f"Snapmaker_Orca_Linux_ubuntu_V{version}_x86_64.AppImage",
+                    f"Snapmaker_Orca_linux_x86_x64_AppImage_Ubuntu2404_v{version}.AppImage",
                 }
+                if version in SNAPMAKER_REVIEWED_IDENTITIES:
+                    expected_names = {SNAPMAKER_REVIEWED_IDENTITIES[version][0]}
                 for asset in release.get("assets", []):
                     if not isinstance(asset, dict) or asset.get("name") not in expected_names:
                         continue
@@ -808,16 +986,15 @@ def _refresh_release_catalogue():
                             or asset.get("browser_download_url") != expected_url
                             or type(size) is not int or not 10_000_000 <= size <= MAX_BYTES):
                         continue
-                    if (version == SNAPMAKER_VERSION and
-                            (name, digest[7:], size) !=
-                            (SNAPMAKER_ASSET, SNAPMAKER_SHA256, SNAPMAKER_SIZE)):
+                    if (version in SNAPMAKER_REVIEWED_IDENTITIES and
+                            (name, digest[7:], size) != SNAPMAKER_REVIEWED_IDENTITIES[version]):
                         continue
                     releases.append({
                         "engine": engine, "version": version,
                         "bundle_sha256": digest[7:], "bundle_url": expected_url,
                         "binary_sha256": None, "architecture": "linux/amd64",
                         "notes": f"Official Snapmaker Orca {version}",
-                        "asset_size": size,
+                        "asset_size": size, "prerelease": prerelease,
                     })
                     seen_versions.add(version)
                     break
@@ -872,10 +1049,12 @@ def _refresh_release_catalogue():
                 except (OSError, ValueError, urllib.error.URLError):
                     failed_engines.add(engine)
                     continue
-                if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+                if (not isinstance(release, dict) or release.get("tag_name") != tag
+                        or release.get("draft") is not False or release.get("prerelease") is not False
+                        or not isinstance(release.get("assets"), list)):
                     continue
                 expected_url = f"https://github.com/{repo}/releases/download/{tag}/{asset_name}"
-                matches = [item for item in release.get("assets", []) if isinstance(item, dict)
+                matches = [item for item in release["assets"] if isinstance(item, dict)
                            and item.get("name") == asset_name]
                 if len(matches) != 1:
                     continue
@@ -883,7 +1062,8 @@ def _refresh_release_catalogue():
                 if (item.get("digest") != "sha256:" + approved_digest
                         or item.get("browser_download_url") != expected_url
                         or type(item.get("size")) is not int
-                        or not 10_000_000 <= item["size"] <= MAX_BYTES):
+                        or not 10_000_000 <= item["size"] <= MAX_BYTES
+                        or (version == ORCA_255_VERSION and item["size"] != ORCA_255_SIZE)):
                     continue
                 releases.append({
                     "engine": engine, "version": version,
@@ -891,8 +1071,18 @@ def _refresh_release_catalogue():
                     "binary_sha256": approved_digest, "architecture": "linux/amd64",
                     "notes": "OrcaSlicer " + version, "asset_size": item["size"],
                 })
+            # Once the upstream 2.5.5 fix has been established, discover
+            # newer exact publisher releases without a MakerVault code update.
+            try:
+                with _request(f"https://api.github.com/repos/{repo}/releases?per_page=100") as response:
+                    raw = response.read(8 * 1024 * 1024 + 1)
+                if len(raw) > 8 * 1024 * 1024:
+                    raise ValueError("Oversized Orca release catalogue.")
+                releases.extend(_discover_future_orca(json.loads(raw)))
+            except (OSError, ValueError, urllib.error.URLError):
+                failed_engines.add(engine)
             continue
-        url = "https://api.github.com/repos/" + repo + "/releases?per_page=10"
+        url = "https://api.github.com/repos/" + repo + "/releases?per_page=100"
         try:
             with _request(url) as response:
                 data = json.load(response)
@@ -903,33 +1093,49 @@ def _refresh_release_catalogue():
             LOGGER.warning("Release discovery failed for %s (%s); continuing with other engines.",
                            engine, type(exc).__name__)
             continue
-        for release in data:
-            if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+        for release in data[:100]:
+            if not isinstance(release, dict) or release.get("draft"):
                 continue
             tag = release.get("tag_name", "")
-            version_match = VERSION.fullmatch(tag)
+            version_match = VERSION.fullmatch(tag) if isinstance(tag, str) else None
             if not version_match:
                 continue
+            version = version_match.group(1)
+            candidates = []
             for asset in release.get("assets", []):
-                name = asset.get("name", "")
-                digest = asset.get("digest", "")
-                download = asset.get("browser_download_url", "")
-                if (not name.startswith("CrealityPrint-") or not name.endswith("-x86_64-Release.AppImage")
-                        or not isinstance(digest, str) or not digest.startswith("sha256:")
-                        or not HEX.fullmatch(digest[7:])
-                        or not isinstance(asset.get("size"), int)
-                        or not 10_000_000 <= asset["size"] <= MAX_BYTES
-                        or not isinstance(download, str)
-                        or not download.startswith("https://github.com/" + repo + "/releases/download/")):
+                if not isinstance(asset, dict):
                     continue
-                releases.append({
-                    "engine": engine, "version": version_match.group(1),
-                    "bundle_sha256": digest[7:], "bundle_url": download,
-                    "binary_sha256": digest[7:], "architecture": "linux/amd64",
-                    "notes": str(release.get("name", ""))[:160],
-                    "asset_size": asset["size"],
-                })
-                break
+                name = asset.get("name", "")
+                match = re.fullmatch(
+                    r"CrealityPrint(?:[-_](ubuntu(?:2004|2204|2404)))?-V"
+                    + re.escape(version) + r"\.([0-9]{1,8})-x86_64-Release\.AppImage",
+                    name, flags=re.IGNORECASE) if isinstance(name, str) else None
+                digest, size = asset.get("digest"), asset.get("size")
+                download = f"https://github.com/{repo}/releases/download/{tag}/{name}"
+                if (not match or not isinstance(digest, str)
+                        or not digest.startswith("sha256:") or not HEX.fullmatch(digest[7:])
+                        or type(size) is not int or not 10_000_000 <= size <= MAX_BYTES
+                        or asset.get("browser_download_url") != download):
+                    continue
+                distro = (match.group(1) or "").lower()
+                rank = (int(match.group(2)), {"ubuntu2404": 3, "": 2,
+                                               "ubuntu2204": 1, "ubuntu2004": 0}[distro])
+                candidates.append((rank, digest[7:], download, size))
+            if not candidates:
+                continue
+            best = max(item[0] for item in candidates)
+            selected = set(item for item in candidates if item[0] == best)
+            if len(selected) != 1:
+                continue
+            _, digest, download, size = selected.pop()
+            releases.append({
+                "engine": engine, "version": version,
+                "bundle_sha256": digest, "bundle_url": download,
+                "binary_sha256": digest, "architecture": "linux/amd64",
+                "notes": str(release.get("name", ""))[:160],
+                "prerelease": bool(release.get("prerelease")) or "-" in version,
+                "build": best[0], "asset_size": size,
+            })
     if time.time() < GITHUB_RETRY_AT:
         identities = {(row["engine"], row["version"]) for row in releases}
         releases.extend(row for row in _reviewed_rate_limit_fallback()
@@ -944,7 +1150,7 @@ def _refresh_release_catalogue():
         RELEASE_CACHE["retry_at"] = GITHUB_RETRY_AT if time.time() < GITHUB_RETRY_AT else 0
         RELEASE_CACHE["items"] = list(releases)
         RELEASE_CACHE["time"] = time.monotonic()
-    return releases
+        return _available_downloads(releases)
 
 
 def _download(release, destination, progress):
@@ -963,22 +1169,36 @@ def _download(release, destination, progress):
     sha = hashlib.sha256()
     total = 0
     last_progress = None
-    with opener.open(req, timeout=35) as response, destination.open("xb") as output:
-        while True:
-            chunk = response.read(1024 * 1024)
-            if not chunk:
-                break
-            total += len(chunk)
-            if total > MAX_BYTES or total > release["asset_size"]:
-                raise ValueError("Release exceeded its published size.")
-            sha.update(chunk)
-            output.write(chunk)
-            percent = min(65, int(total * 65 / release["asset_size"]))
-            # A repeated percentage adds no information but would fsync the
-            # same operation journal while holding the shared progress lock.
-            if percent != last_progress:
-                progress(percent)
-                last_progress = percent
+    try:
+        with opener.open(req, timeout=35) as response, destination.open("xb") as output:
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_BYTES or total > release["asset_size"]:
+                    raise ValueError("Release exceeded its published size.")
+                sha.update(chunk)
+                output.write(chunk)
+                percent = min(65, int(total * 65 / release["asset_size"]))
+                # A repeated percentage adds no information but would fsync the
+                # same operation journal while holding the shared progress lock.
+                if percent != last_progress:
+                    progress(percent)
+                    last_progress = percent
+    except urllib.error.HTTPError as exc:
+        if exc.code in {404, 410}:
+            _mark_download_missing(release)
+            raise ValueError(
+                "Publisher download is no longer reachable (HTTP " + str(exc.code)
+                + "). Existing installed versions are unchanged. Choose another release or retry later."
+            ) from exc
+        if exc.code in {403, 429} or exc.code >= 500:
+            raise ValueError(
+                "Publisher download temporarily unavailable (HTTP " + str(exc.code)
+                + "). Existing installed versions are unchanged; retry later."
+            ) from exc
+        raise
     if total != release["asset_size"] or sha.hexdigest() != release["bundle_sha256"]:
         raise ValueError("Official release download failed SHA-256 verification.")
 
@@ -998,6 +1218,10 @@ def _install(op_id, release):
             return _install_community_anycubic(op_id, release)
         return _install_official_anycubic(op_id, release)
     if engine == "prusaslicer":
+        from .prusa3_release_policy import SOURCE
+        if release.get("source") == SOURCE:
+            with PRUSA_FLATPAK_LOCK:
+                return _install_reviewed_prusa3(op_id, release)
         # Existing legacy installations remain active through engine_store
         # identity and version management. New installations use only the
         # publisher's GPG-verified Flathub content; never download the
@@ -1008,6 +1232,12 @@ def _install(op_id, release):
     target = base / version
     stage = None
     try:
+        if engine == "snapmakerorca" and version in SNAPMAKER_REVIEWED_IDENTITIES:
+            asset, digest, size = SNAPMAKER_REVIEWED_IDENTITIES[version]
+            expected_url = f"https://github.com/Snapmaker/OrcaSlicer/releases/download/v{version}/{asset}"
+            if (release.get("bundle_url"), release.get("bundle_sha256"), release.get("asset_size")) != (
+                    expected_url, digest, size):
+                raise ValueError(f"Snapmaker Orca {version} release identity is not approved.")
         bundled_orca = (
             engine == "orcaslicer"
             and version == REVIEWED_ORCA_VERSION
@@ -1024,6 +1254,27 @@ def _install(op_id, release):
                     or release.get("binary_sha256") != release_sha
                     or release.get("bundle_url") != expected_url):
                 raise ValueError(f"Reviewed Orca {version} release identity is not approved.")
+        if engine == "orcaslicer" and version == ORCA_255_VERSION:
+            expected_url = (
+                "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v"
+                + ORCA_255_VERSION + "/" + ORCA_255_ASSET)
+            if (release.get("bundle_sha256") != ORCA_255_SHA256
+                    or release.get("binary_sha256") != ORCA_255_SHA256
+                    or release.get("asset_size") != ORCA_255_SIZE
+                    or release.get("bundle_url") != expected_url):
+                raise ValueError("Official Orca 2.5.5 release identity is not approved.")
+        if engine == "orcaslicer" and _future_orca_version(version):
+            name = f"OrcaSlicer_Linux_AppImage_Ubuntu2404_V{version}.AppImage"
+            expected_url = f"https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v{version}/{name}"
+            if (release.get("bundle_url") != expected_url
+                    or release.get("prerelease") is not ("-" in version)
+                    or not isinstance(release.get("bundle_sha256"), str)
+                    or not HEX.fullmatch(release["bundle_sha256"])
+                    or release.get("bundle_sha256") != release.get("binary_sha256")
+                    or type(release.get("asset_size")) is not int
+                    or not 10_000_000 <= release["asset_size"] <= MAX_BYTES):
+                raise ValueError("Future official Orca release identity is invalid.")
+            _future_orca_profile_commit(version)
         _write_operation(op_id, status="verifying" if bundled_orca else "downloading",
                          progress=2, message=("Checking bundled MakerVault-reviewed Orca"
                                               if bundled_orca else "Downloading official release"))
@@ -1121,11 +1372,19 @@ def _install(op_id, release):
             raise ValueError("Bambu native runtime differs from the reviewed exact release.")
         if not HEX.fullmatch(binary_hash):
             raise ValueError("Engine runtime digest unavailable.")
+        if engine == "crealityprint" and version == "8.0.0":
+            from .creality_installed_profiles import publish_profile_receipt
+            publish_profile_receipt(stage, release)
         (stage / IDENTITY).write_text(json.dumps({
             "engine": engine, "version": version,
             "binary": str(target / "squashfs-root" / "AppRun"),
             "binary_sha256": binary_hash,
         }, separators=(",", ":")), encoding="utf-8")
+        if release.get("prerelease") is True or re.search(r"-(?:alpha|beta|rc)(?:[.-]?[0-9]{1,4})?$", version):
+            (stage / "release-channel.json").write_text(json.dumps({
+                "engine": engine, "version": version,
+                "binary_sha256": binary_hash, "prerelease": True,
+            }, separators=(",", ":")), encoding="utf-8")
         write_qualification(stage, qualification_record(
             engine, version, binary_hash, cli_passed=True))
         # mkdtemp creates a 0700 staging root. The installer (UID 10002)
@@ -1150,9 +1409,9 @@ def _install(op_id, release):
         }
         # Install but do not silently replace any already active slicer.
         # This is shared across AppImage, Prusa Flatpak and Anycubic DEB.
-        if not automatically_activate_installed_engine(existing, engine):
+        if not automatically_activate_installed_engine(existing, engine, prerelease=release.get("prerelease") is True or "-" in version):
             _write_operation(op_id, status="completed", progress=100,
-                             message="New version installed; existing engine version remains active",
+                             message=("Experimental version installed; select explicitly to activate" if release.get("prerelease") is True or "-" in version else "New version installed; existing engine version remains active"),
                              binary_sha256=binary_hash)
             return
         new_manifest = {"schema_version": 1,
@@ -1166,13 +1425,28 @@ def _install(op_id, release):
         _write_operation(op_id, status="completed", progress=100,
                          message="Installed and activated", binary_sha256=binary_hash)
     except Exception as exc:
+        # Remove a failed, unpublished stage before attempting to persist
+        # failure. Extraction can exhaust the volume and prevent the status
+        # journal from being written until its scratch directory is reclaimed.
+        if stage is not None:
+            shutil.rmtree(stage, ignore_errors=True)
+            stage = None
         # No raw paths, URLs, command output or credentials in the UI.
-        reason = str(exc) if isinstance(exc, ValueError) else (
-            f"Installer failed during {OPERATIONS.get(op_id, {}).get('status', 'unknown')} "
-            f"({type(exc).__name__})."
-        )
+        if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+            reason = ("Not enough free space in the engine store. Existing versions have not "
+                      "been removed. Free space and check installed versions before retrying.")
+        else:
+            reason = str(exc) if isinstance(exc, ValueError) else (
+                f"Installer failed during {OPERATIONS.get(op_id, {}).get('status', 'unknown')} "
+                f"({type(exc).__name__})."
+            )
         LOGGER.error("Engine installation %s %s failed: %s", engine, version, reason[:180])
-        _write_operation(op_id, status="failed", message=reason[:180], progress=0)
+        try:
+            _write_operation(op_id, status="failed", message=reason[:180], progress=0)
+        except OSError:
+            # The in-memory operation is already marked failed. On restart
+            # the existing journal's unfinished operation is marked failed.
+            LOGGER.error("Could not persist failed engine installation status.")
     finally:
         if stage is not None:
             shutil.rmtree(stage, ignore_errors=True)
@@ -1478,6 +1752,50 @@ def _install_official_anycubic(op_id, release):
             shutil.rmtree(stage, ignore_errors=True)
 
 
+def _install_reviewed_prusa3(op_id, release):
+    """Install only the independently reviewed permanent prerelease asset.
+
+    No download is possible while the code-owned permanent asset pin is
+    unset. Never activate a beta automatically, even on a first install.
+    """
+    from .prusa3_release_policy import reviewed_release, reviewed_split_package
+    from .prusa3_worker_contract import REVIEWED, verify_staged_prusa3
+    from .prusa3_candidate_staging import stage_reviewed_prusa3
+    try:
+        approved = reviewed_release(_request)
+        if approved is None or release != approved:
+            raise ValueError("Reviewed Prusa 3 release is not available or approved.")
+        _write_operation(op_id, status="downloading", progress=2,
+                         message="Downloading reviewed Prusa 3 beta package")
+        if STORE.is_symlink() or not STORE.is_dir():
+            raise ValueError("Unsafe Prusa 3 engine store.")
+        with tempfile.TemporaryDirectory(prefix=".prusa3-download-", dir=STORE) as tmp:
+            archive = Path(tmp) / "candidate.tar.gz"
+            _download(approved, archive, lambda percent: _write_operation(
+                op_id, status="downloading", progress=percent))
+            _write_operation(op_id, status="verifying", progress=70,
+                             message="Checking exact Prusa 3 package and native CLI")
+            split = reviewed_split_package()
+            if split is not None:
+                from .prusa3_split_distribution import stage_split_prusa3
+                _write_operation(op_id, status="verifying", progress=70,
+                                 message="Fetching exact publisher runtime and material data")
+                stage_split_prusa3(STORE, archive, REVIEWED, app_digest=split[0],
+                                   app_size=split[1], full_tree_digest=split[2],
+                                   qualify=verify_staged_prusa3)
+            else:
+                stage_reviewed_prusa3(STORE, archive, REVIEWED, approved_digest=REVIEWED.archive_sha256,
+                                      qualify=verify_staged_prusa3)
+        _write_operation(op_id, status="completed", progress=100,
+                         message="Experimental Prusa 3 installed; select explicitly to activate",
+                         binary_sha256=REVIEWED.binary_sha256)
+    except Exception as exc:
+        reason = str(exc) if isinstance(exc, ValueError) else (
+            "Reviewed Prusa 3 installation failed (" + type(exc).__name__ + ").")
+        LOGGER.error("Reviewed Prusa 3 installation failed: %s", reason[:180])
+        _write_operation(op_id, status="failed", progress=0, message=reason[:180])
+
+
 def _install_official_prusa(op_id, release):
     """Install unmodified upstream Prusa app+GNOME files into the shared store.
 
@@ -1559,9 +1877,9 @@ def _install_official_prusa(op_id, release):
         _write_operation(op_id, status="activating", progress=94,
                          message="Checking official PrusaSlicer version activation")
         current = _manifest(STORE)
-        if not automatically_activate_installed_engine(current["engines"], engine):
+        if not automatically_activate_installed_engine(current["engines"], engine, prerelease=release.get("prerelease") is True or "-" in version):
             _write_operation(op_id, status="completed", progress=100,
-                             message="New version installed; existing engine version remains active",
+                             message=("Experimental version installed; select explicitly to activate" if release.get("prerelease") is True or "-" in version else "New version installed; existing engine version remains active"),
                              binary_sha256=metadata["binary_sha256"])
             return
         if current["engines"]:
@@ -1643,9 +1961,9 @@ def start_cura_preview(version):
 def start_install(engine, version, digest):
     version_ok = (isinstance(version, str) and bool(ELEGOO_RELEASE_VERSION.fullmatch(version)) if engine in {"elegooslicer", "anycubicslicernext"}
                   else isinstance(version, str) and bool(BAMBU_RELEASE_VERSION.fullmatch(version)) if engine == "bambustudio"
-                  else isinstance(version, str) and bool(VERSION.fullmatch(version)) if engine == "prusaslicer"
+                  else isinstance(version, str) and (bool(VERSION.fullmatch(version)) or version == "3.0.0-beta1") if engine == "prusaslicer"
                   else isinstance(version, str) and bool(VERSION.fullmatch(version)))
-    if engine not in SUPPORTED or not version_ok or not isinstance(digest, str) or not HEX.fullmatch(digest):
+    if engine not in SUPPORTED or not version_ok or version.startswith("v") or not isinstance(digest, str) or not HEX.fullmatch(digest):
         raise ValueError("Unknown engine release.")
     with LOCK:
         if any(op["status"] not in {"completed", "failed"} for op in OPERATIONS.values()):
@@ -1656,9 +1974,11 @@ def start_install(engine, version, digest):
     release = next((row for row in releases if row["engine"] == engine and
                     row["version"] == version and row["bundle_sha256"] == digest), None)
     if not release:
-        raise ValueError("This engine version is not in the approved release catalogue.")
+        raise ValueError("This engine version is not in the approved release catalogue. Refresh releases or retry later.")
     op_id = str(uuid.uuid4())
     with LOCK:
+        if not _available_downloads([release]):
+            raise ValueError("The publisher download is temporarily unavailable. Refresh and choose another release or retry later.")
         if any(op["status"] not in {"completed", "failed"} for op in OPERATIONS.values()):
             raise ValueError("Another engine install is running.")
         OPERATIONS[op_id] = {"id": op_id, "engine": engine, "version": version,
@@ -1669,7 +1989,13 @@ def start_install(engine, version, digest):
             if OPERATIONS[key]["status"] not in {"completed", "failed"}:
                 break
             OPERATIONS.pop(key)
-        _persist_operations()
+        try:
+            _persist_operations()
+        except OSError as exc:
+            # No worker has started; don't leave a permanently queued
+            # operation blocking future installs when the journal is full.
+            OPERATIONS.pop(op_id, None)
+            raise ValueError("Could not save installation request. Check free space and installer storage.") from exc
         queued = dict(OPERATIONS[op_id])
     Thread(target=_install, args=(op_id, release), daemon=True).start()
     return queued
@@ -1742,6 +2068,7 @@ def start_lifecycle(engine, version, action):
     if action not in {"activate", "uninstall"} or engine not in INSTALLED_ENGINE_TYPES:
         raise ValueError("Unsupported engine operation.")
     if not isinstance(version, str) or (action == "activate" and not (VERSION.fullmatch(version) or (engine == "bambustudio" and BAMBU_RELEASE_VERSION.fullmatch(version))
+                                                                          or (engine == "prusaslicer" and version == "3.0.0-beta1")
                                                                           or (engine in {"elegooslicer", "anycubicslicernext"} and ELEGOO_RELEASE_VERSION.fullmatch(version)))):
         raise ValueError("Invalid installed engine version.")
     if action == "uninstall" and version != "all":
@@ -1785,9 +2112,10 @@ class Handler(BaseHTTPRequestHandler):
         from backend.core.slicer_cura_preview_contract import cura_removal_enabled
         if not self.authenticated():
             return self.respond(403, {"error": "Unauthorized"})
-        if self.path == "/catalog":
+        if self.path in {"/catalog", "/catalog?refresh=1"}:
             try:
-                return self.respond(200, catalogue_response())
+                return self.respond(200, catalogue_response(force=True) if self.path.endswith("?refresh=1")
+                                    else catalogue_response())
             except Exception:
                 return self.respond(503, {"error": "Official engine releases are unavailable."})
         if self.path == "/cura-preview-releases":
@@ -1893,26 +2221,11 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Invalid native catalogue request size.")
                 data = json.loads(self.rfile.read(length))
                 from .anycubic_profile_service import read_installed_anycubic_catalogue
-                from .anycubic_profile_bundle import AnycubicBundleError
-                result = read_installed_anycubic_catalogue(STORE, data)
-                encoded = json.dumps(result, separators=(",", ":")).encode()
-                if len(encoded) > 6 * 1024 * 1024:
-                    raise ValueError("Native catalogue response exceeds its size limit.")
-                return self.respond(200, result)
-            except (ValueError, TypeError, OSError, UnicodeError):
-                return self.respond(422, {"error": "Native installed profile selection unavailable."})
-        if self.path == "/native-profiles":
-            # Read-only, auth-protected native-profile IPC. Browser clients
-            # supply only exact typed selectors, never paths or URLs; the
-            # approved engine store owns the source identity.
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-                if not 0 < length <= 2048:
-                    raise ValueError("Invalid native catalogue request size.")
-                data = json.loads(self.rfile.read(length))
-                from .anycubic_profile_service import read_installed_anycubic_catalogue
-                from .anycubic_profile_bundle import AnycubicBundleError
-                result = read_installed_anycubic_catalogue(STORE, data)
+                if isinstance(data, dict) and data.get("engine") == "crealityprint":
+                    from .creality_installed_profiles import read_installed_creality_catalogue
+                    result = read_installed_creality_catalogue(STORE, data)
+                else:
+                    result = read_installed_anycubic_catalogue(STORE, data)
                 encoded = json.dumps(result, separators=(",", ":")).encode()
                 if len(encoded) > 6 * 1024 * 1024:
                     raise ValueError("Native catalogue response exceeds its size limit.")

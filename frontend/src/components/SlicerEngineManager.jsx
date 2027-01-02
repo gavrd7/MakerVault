@@ -16,14 +16,15 @@ function EngineReleasePicker({engine, releases, installedVersions, installed, di
   const activeVersion = engine.installed_version || installedVersions.find(row=>row.active)?.version;
   const chosen = chooseEngineVersionOption(available, selection, activeVersion, installed);
 
-  if (!chosen) return emptyMessage || (engine.key === "anycubicslicernext"
+  if (!available.length) return emptyMessage || (engine.key === "anycubicslicernext"
     ? <small role="status">No approved Anycubic Linux release is currently available. Official packages are preferred; independently reviewed community AppImages can be offered if available. <a href="https://github.com/ANYCUBIC-3D/AnycubicSlicerNext/issues/21" target="_blank" rel="noopener noreferrer">Publisher repository issue</a></small>
     : <small>Installation package not yet available.</small>);
-  const current = installed && chosen.local && chosen.version === activeVersion;
+  const current = installed && chosen?.local && chosen.version === activeVersion;
   const sourceLabel = row => {
     const origin = row.source==="community-anycubic-appimage"
       ? "community: "+(row.provider||"reviewed")
       : row.source==="official-anycubic-apt" ? "official Anycubic"
+      : row.source==="makervault-reviewed-prusa3" ? "MakerVault-reviewed Prusa beta"
       : row.source==="official-cura-signed" ? "official signed release" : "official release";
     return row.local ? (row.source && row.source!=="installed" ? "installed · "+origin : "installed") : origin;
   };
@@ -32,24 +33,25 @@ function EngineReleasePicker({engine, releases, installedVersions, installed, di
     <label className="slicerEngineManagerRelease"
       style={{display:"flex",alignItems:"center",gap:"0.5rem",minWidth:0}}>
       <span>Version</span>
-      <select aria-label={engine.label+" version"} value={chosen.id}
+      <select aria-label={engine.label+" version"} value={chosen?.id || ""}
         onChange={event=>setSelection(available.find(row=>row.id===event.target.value))}
         disabled={disabled || !canSelect}
         style={{flex:"1 1 auto",minWidth:0,width:"100%"}}>
+        {!chosen && <option value="" disabled>Select an experimental release</option>}
         {available.map(row=><option key={row.id} value={row.id}>
-          {row.version} ({sourceLabel(row)}){row.local && activeVersion===row.version ? " — active" : ""}
+          {row.version}{row.build ? "."+row.build : ""} ({sourceLabel(row)}{row.prerelease ? " · pre-release" : ""}){row.local && activeVersion===row.version ? " — active" : ""}
         </option>)}
       </select>
     </label>
     <div className="slicerEngineManagerActions"
       style={{display:"grid",gridTemplateColumns:installed?"1fr 1fr":"1fr",gap:"0.5rem",minWidth:0}}>
-      {!current ? <button type="button" disabled={disabled}
+      {!current && chosen ? <button type="button" disabled={disabled}
         onClick={()=>onRequest(engine.key, chosen.version,
-          chosen.local ? "activate" : installed ? "update" : "install",chosen.digest,chosen.source)}>
+          chosen.local ? "activate" : installed ? "update" : "install",chosen.digest,chosen.source,chosen.prerelease)}>
         {chosen.local ? "Switch" : installed ? "Install version" : "Install"}
       </button> : installed ? <span aria-hidden="true"/> : null}
       {installed && <button type="button" disabled={disabled || !removalAvailable ||
-        (removeVersion && (!chosen.local || pendingRemovals.includes(chosen.version)))}
+        (removeVersion && (!chosen?.local || pendingRemovals.includes(chosen.version)))}
         className="secondary" onClick={()=>removeVersion ? removeVersion(chosen.version) : onRequest(engine.key,"all","uninstall","")}>
         Uninstall
       </button>}
@@ -71,6 +73,15 @@ export default function SlicerEngineManager({engines = [], onChanged, onOperatio
   const hasCuraCard = engines.some(engine=>engine.key === "cura");
   const lastInstalledSnapshot = useRef(null);
   const refreshing = useRef(null);
+  const operationWasActive = useRef(false);
+  // A completed/failed download can change the verified catalogue and local
+  // choices. Refresh now rather than leave a withdrawn asset selectable for
+  // another idle catalogue polling interval.
+  useEffect(()=>{
+    if (operationWasActive.current && !activeOperation)
+      setCatalogueRefresh(value=>value+1);
+    operationWasActive.current = activeOperation;
+  },[activeOperation]);
   const onChangedRef = useRef(onChanged);
   useEffect(()=>{onChangedRef.current = onChanged;},[onChanged]);
 
@@ -126,14 +137,16 @@ export default function SlicerEngineManager({engines = [], onChanged, onOperatio
   useEffect(()=>{
     // Do not wait for local inventory, and never hold up an operation poll.
     if (!catalogueEnabled) return;
+    let force = catalogueRefresh > 0;
     const controller = new AbortController();
     let timer;
     const check = async()=>{
       let delay = 60000;
       try {
-        const result = await engineRequest(engineOperationsUrl + "?view=releases",
+        const result = await engineRequest(engineOperationsUrl + "?view=releases" + (force ? "&refresh=1" : ""),
           {signal:controller.signal,timeout:20000});
         if (controller.signal.aborted) return;
+        force = false;
         setReleaseCatalogue(result);
         if (result.catalogue_status === "refreshing") delay = 5000;
       } catch {
@@ -171,12 +184,14 @@ export default function SlicerEngineManager({engines = [], onChanged, onOperatio
   const canManage=state?.can_manage === true;
   const canOperate=!!state?.host_updater_connected && !refreshError && !busy && !operation && canManage;
 
-  const request=async(engine,version,action,digest,source)=>{
+  const request=async(engine,version,action,digest,source,prerelease=false)=>{
     const curaPreview = engine === "cura" && ["install", "update"].includes(action);
     const curaSelect = engine === "cura" && ["activate", "rollback"].includes(action);
     if(!canOperate || (curaPreview ? !state?.cura_preview_install_available : curaSelect ? !state?.cura_preview_can_select : (action!=="activate" && action!=="uninstall" && !releaseCatalogue.installation_available)))return;
     const label=engines.find(row=>row.key===engine)?.label||engine;
-    const question=curaPreview
+    const question=source==="makervault-reviewed-prusa3" && ["install","update"].includes(action)
+      ? "Install "+label+" "+version+" from the experimental MakerVault-reviewed source build? MakerVault will verify its exact archive and native CLI. Existing versions remain installed and any active version stays selected until you explicitly switch. Physical printer submission is not qualified."
+      : curaPreview
       ? "Download and check the signed Cura "+version+" preview? This will not enable production slicing or change other engines."
       : curaSelect
       ? "Select signed Cura "+version+" for preview? This does not enable production slicing."
@@ -190,7 +205,7 @@ export default function SlicerEngineManager({engines = [], onChanged, onOperatio
             " alongside the current version? Your active version stays selected until you explicitly switch. Existing jobs and versions are preserved."
           : "Install "+label+" "+version+"? MakerVault will verify the "+
             (source==="community-anycubic-appimage" ? "reviewed community archive and native compatibility." : "official download and compatibility.");
-    if(!window.confirm(question))return;
+    if(!window.confirm((prerelease ? "Experimental pre-release: compatibility and print quality may differ from stable releases. " : "") + question))return;
     setBusy(true);setError("");setNotice("");
     try {
       const result=await engineRequest(engineOperationsUrl,{
@@ -231,7 +246,7 @@ export default function SlicerEngineManager({engines = [], onChanged, onOperatio
     <div className="slicerEngineManagerHeading">
       <div>
         <h4>Installed engines and versions</h4>
-        <p>Install, change versions or uninstall individual engines. An update installs alongside the active version; switch to it separately after its compatibility checks are reviewed.</p>
+        <p>Install, change versions or uninstall individual engines. An update installs alongside the active version; switch to it separately after its compatibility checks are reviewed. A verified download does not mean every native slicing feature has been qualified for that version.</p>
       </div>
       <button type="button" onClick={()=>{setError(""); refresh(true); setCatalogueRefresh(value=>value+1);}} disabled={busy}>Refresh</button>
     </div>
