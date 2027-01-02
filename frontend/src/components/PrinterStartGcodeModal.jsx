@@ -24,6 +24,8 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
   const [bambuPin, setBambuPin] = useState("");
   const [filamentAnalysis, setFilamentAnalysis] = useState(null);
   const [slicedPrintSetup, setSlicedPrintSetup] = useState(null);
+  const [printabilityResult,setPrintability]=useState(null);
+  const printability=source==="makervault"&&printabilityResult?.assetId===assetId?printabilityResult.report:null;
   const [printerInspection, setPrinterInspection] = useState(null);
   const [printerInspectNotice, setPrinterInspectNotice] = useState("");
   const [printerInspecting, setPrinterInspecting] = useState(false);
@@ -167,6 +169,7 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
     setVerdict(null);
     setFilamentAnalysis(null);
     setSlicedPrintSetup(null);
+    setPrintability(null);
     setCfsAssignments({});
     setSupervisedConfirmed(false);
     setSnapmakerNative(false);
@@ -175,7 +178,7 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
     if (source !== "makervault" || !assetId) return () => { active = false; };
     setChecking(true);
     apiFetch("/api/files/" + assetId + "/gcode/inspect/?printer_id=" + encodeURIComponent(printer.id))
-      .then(data => { if (active) { setVerdict(data.compatibility); setFilamentAnalysis(data.analysis?.filaments || null); setSlicedPrintSetup(data.analysis?.print_setup || null); setSnapmakerNative(data.snapmaker_native === true); } })
+      .then(data => { if (active) { setVerdict(data.compatibility); setFilamentAnalysis(data.analysis?.filaments || null); setSlicedPrintSetup(data.analysis?.print_setup || null); setSnapmakerNative(data.snapmaker_native === true); setPrintability({assetId,report:data.printability || null}); } })
       .catch(err => { if (active) setError(err.message); })
       .finally(() => { if (active) setChecking(false); });
     return () => { active = false; };
@@ -279,6 +282,7 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
 
       (legacyCrealityTest ? "\n\nSUPERVISED TEST: This will upload the G-code and start the physical printer. Stay with the K2 and verify every selected spool." : "") +
       (snapmakerNative ? "\n\nUNVERIFIED SNAPMAKER U1: Native firmware and independent toolhead mapping have not been tested on physical hardware. Review the G-code and verify the selected printer before proceeding." : "") +
+      (source==="makervault"&&printability?.status==="warning" ? "\n\nPRINTABILITY ADVISORY: Possible disconnected extrusion at Z "+printability.layers_mm.join(", ")+" mm. Review the sliced regions. Continue only if intentional or confirmed printable." : "") +
       "\n\nContinue?")) return;
     if (legacyCrealityTest && window.prompt(
       "Supervised Creality K2 test: type START K2 TEST to authorise a single physical print-start."
@@ -404,6 +408,8 @@ export default function PrinterStartGcodeModal({ printer, connection, canEdit, o
         </select></label>
         <button type="button" disabled={busy} onClick={() => load()}>Refresh printer storage</button>
       </>}
+    {source==="makervault"&&printability?.status==="warning"&&
+      <div className="settingsCallout" role="status"><strong>Printability advisory</strong><p>Possible disconnected extrusion at Z {printability.layers_mm.join(", ")} mm. Review the G-code before continuing. This is not a hard print restriction.</p></div>}
     {source !== "new" && (source === "printer" ? !!printerInspection : !!assetId) && <div className="settingsCallout">
       <strong>Sliced print settings</strong>
       <p><strong>Nozzle:</strong> {selectedSetup?.nozzle_diameters_mm?.length

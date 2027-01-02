@@ -194,6 +194,13 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                     job.owner, job.settings or {}, "colour_paint")
             combined_native_test = sum(bool(flag) for flag in
                 (variable_test, support_test, seam_test, fuzzy_test)) > 1
+            # Read-only, bounded printability advisory; never invalidate an otherwise valid slice.
+            from .slicer_printability import audit_generated_printability
+            try:
+                printability = audit_generated_printability(original_raw)
+            except Exception:
+                # This advisory must not invalidate an authenticated output.
+                printability = {"status": "not_checked", "reason": "analysis_unavailable"}
             stored = FileAsset(
                 owner=job.owner,
                 project=job.input_asset.project,
@@ -212,6 +219,7 @@ def store_generated_gcode(job_id, raw: bytes, *, mesh_pngs=None, allow_path_fall
                     "input_asset_id": str(job.input_asset_id),
                     "printer_id": str(job.printer_id),
                     "source_review": report.get("target_review", {}),
+                    "printability": {**printability, "sha256": hashlib.sha256(raw).hexdigest()},
                     **({"cura_offline_native": True, "printer_submission_verified": False,
                         "cura_recipe": selection, "cura_source_receipt": provenance["receipt"],
                         **({"cura_machine_name": cura_machine_name} if cura_machine_name else {}),

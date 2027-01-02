@@ -1,4 +1,5 @@
 """Owner-scoped slicer drafts and engine discovery; no execution endpoints yet."""
+from .slicer_printability import printability_for_asset
 import json
 import io
 import zipfile
@@ -211,6 +212,7 @@ def serialise(job, installed=None, temp_assets=None, *, list_view=False, cura_av
                     and (job.output_asset.metadata or {}).get("printer_submission_verified") is False)
                 else None,
             "size_bytes": job.output_asset.file.size if job.output_asset.file else None,
+            "printability": printability_for_asset(job.output_asset),
             **({"printer_submission_verified": False,
                 "cura_submission_available": not _cura_target_review(job.output_asset, job.printer, job=job)["blocking"]}
                if job.engine == "cura" else {}),

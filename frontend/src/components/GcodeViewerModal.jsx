@@ -119,6 +119,10 @@ export default function GcodeViewerModal({ file, canEdit = false, onClose, onSav
     {embedded && <h3>G-code preview · {file.name}</h3>}
     {error && <div className="formError">{error}</div>}
     {loading ? <p>Inspecting G-code…</p> : report && <>
+      {report.printability?.status==="warning"&&
+        <div role="status" className="settingsCallout"><strong>Printability advisory</strong><p>Possible disconnected extrusion at Z {report.printability.layers_mm.join(", ")} mm. Inspect these layers before printing.</p></div>}
+      {report.printability?.status==="not_checked"&&
+        <small>Floating-region analysis unavailable for this output. Inspect the sliced layers.</small>}
       {compact && <div className="slicerPreviewNav" role="toolbar" aria-label="G-code preview sections">
         <button type="button" className={mode === "visual" ? "primary" : ""} onClick={() => setMode("visual")}>Preview</button>
         <button type="button" aria-expanded={mobileDetails} onClick={() => setMobileDetails(true)}>Details</button>
