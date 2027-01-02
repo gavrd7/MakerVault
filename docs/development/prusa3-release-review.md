@@ -189,3 +189,52 @@ the stable-default/pre-release guard or reviewed-source warning. All 697
 frontend tests and build, and 50 focused native/installer contract tests,
 passed in that combined tree. Full required CI and publication remain
 independent gates.
+
+## Application source retrieval evidence (review only)
+
+The exact x86_64 embedded app manifest has now been retrieved and checked
+against the actual publisher URLs:
+
+- All 57 selected unique archive/file inputs downloaded and matched their
+  recorded SHA-256 digests (650,636,894 bytes). This includes two build-only
+  binary tools (CMake and mold); they are not represented as corresponding
+  program source.
+- Git was fetched at the exact Prusa source commit; the full tree identity
+  matched and contained no Git submodule links. Its commit-archived source
+  is 96,412,186 bytes, SHA-256
+  `ecaf47e98e5bbb6efd4b5f2ba1a5646c5afbc49b7c37e6b2fdb1f60a930ddeec`.
+- All 58 selected remote input identities were thus retrieved (747,049,080
+  bytes total). A bounded archive-name scan recorded 540 license/copyright/
+  notice file identities; no sources were executed or published. The
+  pinned local recipe paths were verified above.
+- Three inputs did not contain a standalone notice matching the scan:
+  GLU's exact `include/GL/glu.h` header contains SGI Free Software License
+  B v2.0; Lua 5.4.8's `doc/readme.html` contains MIT license terms.
+  These notices need explicit inclusion alongside the other applicable
+  dependency notices. The pinned vendor `matdb.zip` data archive had no
+  standalone license/terms. The separately [MIT-licensed OpenPrintTag
+  database](https://github.com/OpenPrintTag/openprinttag-database) is not
+  by itself proof of the legal status or exact source of the specific
+  Prusa-distributed compiled archive; verify it before republishing.
+
+The reproducible review tool is
+`scripts/prusa3_source_review.py DISTRIBUTION_EVIDENCE_ZIP OUTPUT --retrieve-app`.
+It accepts only the exact reviewed application and runtime manifests,
+verifies the archive hashes and exact source commit, never extracts or
+runs downloaded files, records notice identities, and does not publish.
+The bounded, durable metadata-only result is
+`docs/development/prusa3-source-review-index.json.gz`
+(SHA-256 `20327cf7153f4ede3d85b21894bb8fcd35a4c62e7bfcebef13163970caf306f7`).
+It also preserves the 1,814 unique runtime remote source identities and
+121 local records; it does **not** claim those runtime source bytes have
+all been retrieved. The actual local downloads were ephemeral review
+inputs, not permanent source delivery.
+
+Do not bundle or publish third-party data or source archives until
+their applicable terms and the full source delivery are reviewed.
+The alternative of fetching the exact signed runtime from its original
+publisher during install, rather than redistributing its entire binary
+tree, could reduce distribution maintenance; it would require a new
+split-package receipt, source-delivery review for the app/data, and the
+same normal native lifecycle and rollback qualification. This is an
+option, not an approved replacement for the verified candidate.
