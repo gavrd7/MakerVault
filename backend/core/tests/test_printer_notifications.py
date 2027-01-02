@@ -1,6 +1,7 @@
 """Exercise the production refresh and poll paths without printer or provider traffic."""
 import json
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
@@ -156,7 +157,10 @@ class PrinterNotificationTests(TestCase):
         self.assertFalse(PrintJob.objects.exists())
 
     def test_preprint_error_during_london_quiet_hours(self):
-        now = timezone.now().replace(month=12, day=13, hour=3, minute=5)
+        # Keep the simulated quiet hours on the current London calendar day so
+        # the authenticated test session is not advanced beyond its expiry.
+        now = timezone.now().astimezone(ZoneInfo("Europe/London")).replace(
+            hour=3, minute=5, second=0, microsecond=0)
         self.prefs.time_zone = "Europe/London"
         self.prefs.enabled_since = now
         self.prefs.options.update(start="00:00", end="07:00", events=["printer_error"])
